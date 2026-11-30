@@ -61,6 +61,10 @@
                         </figure>
                     {% endif %}
                 </div>
+                {# Unreleased issues can't be rated yet, so they get no rating row #}
+                {% if issue.is_released %}
+                    {% include "comicsdb/partials/card_rating.html" with average_rating=issue.average_rating rating_count=issue.rating_count %}
+                {% endif %}
                 {# Card Footer — publisher + cover date #}
                 <footer class="card-footer">
                     <span class="card-footer-item is-size-7"

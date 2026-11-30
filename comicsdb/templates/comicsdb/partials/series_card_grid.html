@@ -42,6 +42,7 @@
                         </a>
                     </figure>
                 </div>
+                {% include "comicsdb/partials/card_rating.html" with average_rating=series.average_rating rating_count=series.rating_count %}
                 {# Card Footer #}
                 <footer class="card-footer">
                     {% if series.publisher %}

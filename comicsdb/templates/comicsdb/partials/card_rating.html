@@ -1,0 +1,30 @@
+{% load humanize i18n rating_tags %}
+{% comment %}
+    Average star rating row shown on issue and series cards.
+
+    Required context:
+        average_rating - average of the 1-5 star ratings, or None
+        rating_count   - int, or None when there are no ratings
+{% endcomment %}
+<div class="card-rating is-size-7">
+    {% if rating_count %}
+        <span class="is-sr-only">
+            {% blocktrans count counter=rating_count with avg=average_rating|floatformat:1 %}Average rating {{ avg }} out of 5 from {{ counter }} rating{% plural %}Average rating {{ avg }} out of 5 from {{ counter }} ratings{% endblocktrans %}
+        </span>
+        <span aria-hidden="true">
+            {% for star_num in "12345" %}
+                <span class="card-rating-star">
+                    <i class="far fa-star"></i>
+                    <span class="card-rating-star-fill"
+                          style="width: {{ average_rating|star_fill_percent:star_num }}%">
+                        <i class="fas fa-star"></i>
+                    </span>
+                </span>
+            {% endfor %}
+            <strong class="ml-1">{{ average_rating|floatformat:1 }}</strong>
+            <span class="has-text-grey">({{ rating_count|intcomma }})</span>
+        </span>
+    {% else %}
+        <span class="has-text-grey">{% trans "No ratings yet" %}</span>
+    {% endif %}
+</div>

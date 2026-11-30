@@ -451,7 +451,9 @@ if not DEBUG:
 
     STORAGES = {
         "default": {"BACKEND": "metron.storage_backends.MediaStorage"},
-        "staticfiles": {"BACKEND": "storages.backends.s3boto3.S3Boto3Storage"},
+        # Adds a content hash to every static file name, so a changed file gets a new URL
+        # instead of waiting out browser caches. collectstatic writes the name manifest.
+        "staticfiles": {"BACKEND": "storages.backends.s3.S3ManifestStaticStorage"},
         # Private storage for heggra's pending uploads, so they aren't public-read like media.
         "heggra": {"BACKEND": "metron.storage_backends.TemporaryUploadStorage"},
     }

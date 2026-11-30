@@ -40,6 +40,7 @@ from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
 from comicsdb.views.history import HistoryListView
 from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import FilterableIssueListMixin, LazyLoadMixin, SlugRedirectView
+from comicsdb.views.rating_annotations import annotate_issue_ratings
 from issue_ratings.models import IssueRating
 from wish_list.models import WishListItem
 
@@ -54,6 +55,7 @@ class IssueList(FilterableIssueListMixin, ListView):
         queryset = Issue.objects.select_related(
             "series", "series__series_type", "series__publisher"
         )
+        queryset = annotate_issue_ratings(queryset)
         # Apply filters
         filtered = IssueViewFilter(self.request.GET, queryset=queryset)
         return apply_sort(filtered.qs, self.request)
@@ -597,6 +599,7 @@ class _ReleaseWeekListBase(FilterableIssueListMixin, ListView):
         else:
             queryset = Issue.objects.filter(store_date__gte=week_start, store_date__lte=week_end)
         queryset = queryset.select_related("series", "series__series_type", "series__publisher")
+        queryset = annotate_issue_ratings(queryset)
         filtered = IssueViewFilter(self.request.GET, queryset=queryset)
         return apply_sort(filtered.qs, self.request)
 

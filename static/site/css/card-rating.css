@@ -1,0 +1,24 @@
+/* Average rating row on issue and series cards */
+.card-rating {
+    border-top: 1px solid var(--bulma-border-weak, #ededed);
+    padding: 0.5rem;
+    text-align: center;
+}
+
+.card-rating-star {
+    display: inline-block;
+    position: relative;
+}
+
+.card-rating-star .far {
+    color: #dbdbdb;
+}
+
+.card-rating-star-fill {
+    color: #ffce54;
+    left: 0;
+    overflow: hidden;
+    position: absolute;
+    top: 0;
+    white-space: nowrap;
+}
