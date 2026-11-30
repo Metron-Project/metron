@@ -7735,3 +7735,18 @@ msgstr "Rivedi"
 #~ msgid_plural "%(counter|intcomma)s issues"
 #~ msgstr[0] "%(counter)s albo"
 #~ msgstr[1] "%(counter)s albi"
+
+#, python-format
+msgid "Review %(name)s"
+msgstr "Controlla %(name)s"
+
+#, python-format
+msgid "%(age)s ago"
+msgstr "%(age)s fa"
+
+#, python-format
+msgid "Edit %(name)s"
+msgstr "Modifica %(name)s"
+
+msgid "Back to Maintenance"
+msgstr "Torna alla manutenzione"

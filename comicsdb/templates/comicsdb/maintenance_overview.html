@@ -6,34 +6,37 @@
 {% block content %}
     <header class="block has-text-centered">
         <h1 class="title is-3">{% trans "Database Maintenance" %}</h1>
-        <p class="subtitle is-6">
-            {% trans "Records that may have gone out of date since they were added. Each list is a suggestion, so please check before changing anything. An item leaves its list once its data has been corrected." %}
-        </p>
     </header>
-    <section class="section pt-0">
-        <div class="container">
-            <div class="columns is-multiline">
-                {% for check, count in checks %}
-                    <div class="column is-4">
-                        <div class="card">
-                            <div class="card-content">
-                                <p class="title is-5">{{ check.title }}</p>
-                                <p class="content">{{ check.description }}</p>
-                                <span class="tag is-medium {% if count %}is-warning{% else %}is-success{% endif %}">
-                                    {% blocktrans with amount=count|intcomma count counter=count %}{{ amount }} item{% plural %}{{ amount }} items{% endblocktrans %}
-                                </span>
-                            </div>
-                            <footer class="card-footer">
-                                <a class="card-footer-item"
-                                   href="{% url 'maintenance:check' check.slug %}">
-                                    <span class="icon" aria-hidden="true"><i class="fas fa-broom"></i></span>
-                                    <span>{% trans "Review" %}</span>
-                                </a>
-                            </footer>
-                        </div>
-                    </div>
-                {% endfor %}
-            </div>
+    <div class="columns is-centered">
+        <div class="column is-8">
+            <p class="has-text-centered">
+                {% trans "Records that may have gone out of date since they were added. Each list is a suggestion, so please check before changing anything. An item leaves its list once its data has been corrected." %}
+            </p>
         </div>
-    </section>
+    </div>
+    <div class="columns is-multiline mt-4">
+        {% for check, count in checks %}
+            <div class="column is-6-tablet is-4-desktop is-flex">
+                <div class="card is-flex is-flex-direction-column is-flex-grow-1">
+                    <div class="card-content is-flex-grow-1">
+                        <h2 class="title is-5">{{ check.title }}</h2>
+                        <p class="block">
+                            <span class="tag is-medium {% if count %}is-warning{% else %}is-success{% endif %}">
+                                {% blocktrans with amount=count|intcomma count counter=count %}{{ amount }} item{% plural %}{{ amount }} items{% endblocktrans %}
+                            </span>
+                        </p>
+                        <p>{{ check.description }}</p>
+                    </div>
+                    <footer class="card-footer">
+                        <a class="card-footer-item"
+                           href="{% url 'maintenance:check' check.slug %}"
+                           aria-label="{% blocktrans with name=check.title %}Review {{ name }}{% endblocktrans %}">
+                            <span class="icon mr-1" aria-hidden="true"><i class="fas fa-broom"></i></span>
+                            <span>{% trans "Review" %}</span>
+                        </a>
+                    </footer>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
 {% endblock content %}
