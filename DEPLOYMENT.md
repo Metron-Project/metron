@@ -868,11 +868,11 @@ systemctl --user start metron-web
 
 ### Minor version updates
 
-Minor releases (e.g. 16.4 → 16.10) never change the on-disk format, so updating
+Minor releases (e.g. 18.1 → 18.7) never change the on-disk format, so updating
 is just a pull and restart:
 
 ```bash
-podman pull docker.io/library/postgres:16
+podman pull docker.io/library/postgres:18
 systemctl --user restart metron-postgres
 podman exec metron-postgres postgres --version
 ```
