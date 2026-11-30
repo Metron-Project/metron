@@ -4727,6 +4727,14 @@ msgid_plural "%(avg)s &middot; %(counter)s ratings"
 msgstr[0] "%(avg)s &middot; %(counter)s valutazione"
 msgstr[1] "%(avg)s &middot; %(counter)s valutazioni"
 
+#: comicsdb/templates/comicsdb/partials/card_rating.html:12
+#, python-format
+msgid "Average rating %(avg)s out of 5 from %(counter)s rating"
+msgid_plural "Average rating %(avg)s out of 5 from %(counter)s ratings"
+msgstr[0] "Valutazione media %(avg)s su 5 da %(counter)s valutazione"
+msgstr[1] "Valutazione media %(avg)s su 5 da %(counter)s valutazioni"
+
+#: comicsdb/templates/comicsdb/partials/card_rating.html:32
 #: reading_lists/templates/reading_lists/readinglist_detail.html:51
 #: templates/partials/rating_widget.html:31
 msgid "No ratings yet"

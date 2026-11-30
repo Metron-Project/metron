@@ -24,6 +24,7 @@ from comicsdb.views.mixins import (
     SearchMixin,
     SlugRedirectView,
 )
+from comicsdb.views.rating_annotations import annotate_series_ratings
 
 LOGGER = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ class PublisherSeriesList(ListView):
 
     def get_queryset(self):
         self.publisher = get_object_or_404(Publisher, slug=self.kwargs["slug"])
-        return (
+        return annotate_series_ratings(
             Series.objects.select_related("series_type")
             .filter(publisher=self.publisher)
             .prefetch_related("issues")

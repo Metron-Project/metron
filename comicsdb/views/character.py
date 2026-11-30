@@ -21,6 +21,7 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
+from comicsdb.views.rating_annotations import annotate_issue_ratings
 
 LOGGER = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ class CharacterSeriesList(SortableIssueListMixin, ListView):
         queryset = Issue.objects.select_related("series").filter(
             characters=self.character, series=self.series
         )
-        return apply_sort(queryset, self.request)
+        return apply_sort(annotate_issue_ratings(queryset), self.request)
 
 
 _issue_count_qs = (
@@ -60,7 +61,7 @@ class CharacterIssueList(SortableIssueListMixin, ListView):
     def get_queryset(self):
         self.character = get_object_or_404(Character, slug=self.kwargs["slug"])
         queryset = self.character.issues.all().select_related("series", "series__series_type")
-        return apply_sort(queryset, self.request)
+        return apply_sort(annotate_issue_ratings(queryset), self.request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

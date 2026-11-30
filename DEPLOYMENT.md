@@ -431,7 +431,9 @@ systemctl --user start metron-nginx
 >
 > When restoring from an existing droplet the schema and static files are
 > already in place — `migrate` is a no-op and static files live on
-> DigitalOcean Spaces, so `collectstatic` is not needed either.
+> DigitalOcean Spaces, so `collectstatic` is only needed if Spaces holds no
+> `static/staticfiles.json` manifest yet. If you run it after `metron-web` has
+> started, restart `metron-web` afterwards so it reads the new manifest.
 
 The container services start automatically on boot without needing
 `systemctl enable` — the `WantedBy=default.target` line in each `.container`
@@ -558,11 +560,16 @@ cp ~/metron/.quadlet/* ~/.config/containers/systemd/
 systemctl --user daemon-reload
 
 podman build -t localhost/metron:latest .
+
+# Upload static files with the new image BEFORE restarting. Static file names
+# carry a content hash, and the app looks them up in the manifest that
+# collectstatic writes; a page that uses a file missing from it returns a 500.
+podman run --rm --network=host --env-file ~/.config/containers/metron.env \
+    localhost/metron:latest python manage.py collectstatic --no-input
+
 systemctl --user restart metron-web metron-anubis
 
 podman exec metron-web python manage.py migrate
-# Re-run collectstatic only if static assets changed:
-# podman exec metron-web python manage.py collectstatic --no-input
 ```
 
 ---
