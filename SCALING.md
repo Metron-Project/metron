@@ -65,8 +65,8 @@ Steps:
    POSTGRES_PASSWORD=<new-password>
    POSTGRES_DB=metron
    ```
-4. Remove the `metron-postgres.container` Quadlet file and `metron-postgres.volume` — the managed DB replaces them.
-5. Update `metron-web.container` to remove the `Wants=metron-postgres.service` dependency line, since the DB is now external.
+4. Remove the `metron-postgres.container` Quadlet file and `metron-postgres18.volume` — the managed DB replaces them.
+5. Update `metron-web.container` to remove `metron-postgres.service` from its `After=` and `Requires=` lines, since the DB is now external.
 
 Config file to change: `.quadlet/metron-web.container`, `metron.env`.
 

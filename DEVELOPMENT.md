@@ -17,11 +17,13 @@ podman run -d \
   -e POSTGRES_USER=<DB User> \
   -e POSTGRES_PASSWORD=<DB Password> \
   -p 5432:5432 \
-  -v metron-pgdata:/var/lib/postgresql/data \
-  postgres:16
+  -v metron-pg18data:/var/lib/postgresql \
+  postgres:18
 ```
 
-The named volume (`metron-pgdata`) ensures data persists even if the container is removed.
+The named volume (`metron-pg18data`) ensures data persists even if the container is removed.
+PostgreSQL 18 images keep their data in `/var/lib/postgresql/18/docker`, so the
+volume must be mounted at `/var/lib/postgresql`, not `/var/lib/postgresql/data`.
 
 ### Redis
 
