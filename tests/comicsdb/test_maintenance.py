@@ -261,3 +261,15 @@ def test_check_page_count_uses_intcomma(auto_login_user, make_series, make_issue
     with patch.object(Paginator, "count", new_callable=PropertyMock, return_value=12345):
         resp = client.get(reverse("maintenance:check", args=["unreleased-issues"]))
     assert "<strong>12,345</strong> items" in resp.content.decode()
+
+
+def test_check_page_labels_edit_link_and_shows_publisher(auto_login_user, make_series, make_issue):
+    issue = make_issue(
+        make_series(),
+        store_date=timezone.localdate() - timedelta(days=UNRELEASED_GRACE_DAYS + 1),
+    )
+    client, _ = auto_login_user()
+    resp = client.get(reverse("maintenance:check", args=["unreleased-issues"]))
+    content = resp.content.decode()
+    assert f'aria-label="Edit {issue}"' in content
+    assert issue.series.publisher.name in content

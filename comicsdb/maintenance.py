@@ -78,7 +78,7 @@ def unreleased_issues(today: date) -> QuerySet:
         .exclude(series__series_type_id=SeriesType.DIGITAL_CHAPTERS)
         .annotate(credit_count=Count("credits"))
         .filter(credit_count=0)
-        .select_related("series", "series__series_type")
+        .select_related("series", "series__series_type", "series__publisher")
         .order_by("-store_date", "series__sort_name", "id")
     )
 
