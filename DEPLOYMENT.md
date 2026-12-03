@@ -1208,6 +1208,7 @@ sudo systemctl restart fail2ban
 | `metron-nginx-comictagger` | 1 comictagger user-agent request | 60 s | 24 hours |
 | `metron-nginx-id-walk` | 15 numeric issue requests answered 302 or 429 | 10 min | 7 days |
 | `metron-nginx-detail-flood` | 5 detail-page requests rate-limited (429) by nginx's per-IP `detail` zone | 1 hour | 7 days |
+| `metron-nginx-anubis-resolve` | 8 successful Anubis challenge passes (scraper starting fresh browser sessions) | 2 hours | 7 days |
 | `metron-nginx-h1-load-more` | 3 HTMX load-more requests over HTTP/1.x (refused 403 by nginx) | 1 hour | 7 days |
 
 ### Useful fail2ban commands
@@ -1225,6 +1226,7 @@ sudo fail2ban-client status metron-nginx-comictagger
 sudo fail2ban-client status metron-nginx-id-walk
 sudo fail2ban-client status metron-nginx-detail-flood
 sudo fail2ban-client status metron-nginx-h1-load-more
+sudo fail2ban-client status metron-nginx-anubis-resolve
 
 # Manually ban an IP
 sudo fail2ban-client set metron-nginx-401 banip <ip-address>
