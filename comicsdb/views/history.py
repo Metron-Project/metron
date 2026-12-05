@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import models
+from django.utils.text import capfirst
 from django.views.generic import ListView
 
 
@@ -12,6 +13,9 @@ class HistoryListView(LoginRequiredMixin, ListView):
     template_name = "comicsdb/history_list.html"
     paginate_by = 25
     context_object_name = "history_list"
+    #: ``(child_model, fk_name)`` pairs whose history is merged into this object's timeline,
+    #: e.g. ``[(Variant, "issue")]``. Child models must be tracked by django-simple-history.
+    related_histories = ()
 
     def setup(self, request, *args, **kwargs):
         """Initialize attributes shared by all view methods."""
@@ -20,9 +24,41 @@ class HistoryListView(LoginRequiredMixin, ListView):
         self.obj = self.model.objects.get(slug=self.kwargs["slug"])
 
     def get_queryset(self):
-        """Get the history for the object with optimized queries."""
+        """Get the history for the object with optimized queries.
+
+        With ``related_histories`` this is a list merging the object's history with its
+        children's (deleted children included), newest first.
+        """
         # Use select_related to avoid N+1 queries on history_user
-        return self.obj.history.select_related("history_user").all()
+        queryset = self.obj.history.select_related("history_user").all()
+        if not self.related_histories:
+            return queryset
+        records = list(queryset)
+        for child_model, fk_name in self.related_histories:
+            records.extend(
+                child_model.history.select_related("history_user").filter(
+                    **{f"{fk_name}_id": self.obj.pk}
+                )
+            )
+        records.sort(key=lambda record: record.history_date, reverse=True)
+        return records
+
+    @staticmethod
+    def _record_key(record):
+        """Identify the object a history record belongs to: ``(model, pk)``."""
+        model = record.instance_type
+        return model, getattr(record, model._meta.pk.attname)
+
+    def _label_records(self, history_list):
+        """Set ``record.history_target`` to a label for the object each record belongs to."""
+        for record in history_list:
+            model = record.instance_type
+            if model is self.model:
+                record.history_target = capfirst(model._meta.verbose_name)
+            else:
+                pk = getattr(record, model._meta.pk.attname)
+                name = str(record.instance) or f"#{pk}"
+                record.history_target = f"{capfirst(model._meta.verbose_name)}: {name}"
 
     def _extract_m2m_ids(self, field_name, value):
         """
@@ -50,12 +86,16 @@ class HistoryListView(LoginRequiredMixin, ListView):
 
         return ids if ids else None
 
-    def _get_field(self, field_name, field_class):
-        """Return the model field ``field_name`` if it is a ``field_class``, else ``None``."""
-        if not self.model:
+    def _get_field(self, field_name, field_class, model=None):
+        """Return ``model``'s field ``field_name`` if it is a ``field_class``, else ``None``.
+
+        ``model`` defaults to the view's model.
+        """
+        model = model or self.model
+        if not model:
             return None
         try:
-            field = self.model._meta.get_field(field_name)
+            field = model._meta.get_field(field_name)
         except Exception:  # noqa: BLE001
             return None
         return field if isinstance(field, field_class) else None
@@ -82,7 +122,7 @@ class HistoryListView(LoginRequiredMixin, ListView):
             if not record.delta or not record.delta.changes:
                 continue
             for change in record.delta.changes:
-                field = self._get_field(change.field, field_class)
+                field = self._get_field(change.field, field_class, record.instance_type)
                 if field is None:
                     continue
                 for value in (change.old, change.new):
@@ -108,7 +148,7 @@ class HistoryListView(LoginRequiredMixin, ListView):
             history_list, models.ManyToManyField, self._extract_m2m_ids
         )
 
-    def _resolve_m2m_value(self, field_name, value, m2m_cache):
+    def _resolve_m2m_value(self, field_name, value, m2m_cache, model=None):
         """
         Convert many-to-many field IDs to their string representations using cache.
 
@@ -116,12 +156,13 @@ class HistoryListView(LoginRequiredMixin, ListView):
             field_name: The name of the field
             value: The value (could be a list of dicts with IDs, or other formats)
             m2m_cache: Prefetched cache of M2M object names
+            model: The model the field belongs to (default: the view's model)
 
         Returns:
             A formatted string with object names instead of IDs, or the original
             value if it can't be resolved
         """
-        field = self._get_field(field_name, models.ManyToManyField)
+        field = self._get_field(field_name, models.ManyToManyField, model)
         ids = self._extract_m2m_ids(field_name, value) if field is not None else None
         if not ids:
             return value
@@ -131,7 +172,7 @@ class HistoryListView(LoginRequiredMixin, ListView):
         names = [id_to_name[id_] for id_ in ids if id_ in id_to_name]
         return ", ".join(names) if names else value
 
-    def _resolve_fk_value(self, field_name, value, fk_cache):
+    def _resolve_fk_value(self, field_name, value, fk_cache, model=None):
         """
         Convert foreign key field ID to its string representation using cache.
 
@@ -139,11 +180,12 @@ class HistoryListView(LoginRequiredMixin, ListView):
             field_name: The name of the field
             value: The value (should be an integer ID)
             fk_cache: Prefetched cache of FK object names
+            model: The model the field belongs to (default: the view's model)
 
         Returns:
             The object name string or the original value if not resolvable
         """
-        field = self._get_field(field_name, models.ForeignKey)
+        field = self._get_field(field_name, models.ForeignKey, model)
         if field is None or not isinstance(value, int):
             return value
         return fk_cache.get((field.related_model, field_name), {}).get(value, value)
@@ -169,12 +211,29 @@ class HistoryListView(LoginRequiredMixin, ListView):
             older = history_list[i + 1] if i + 1 < len(history_list) else next_record
             record.delta = record.diff_against(older) if older else None
 
-    def _resolve_change(self, change, fk_cache, m2m_cache):
+    def _attach_merged_deltas(self, history_list, all_records):
+        """Set ``record.delta`` to the diff against the same object's previous record.
+
+        Used for merged timelines, where neighbouring records can belong to different
+        objects. ``all_records`` is the full, unpaginated list (newest first), so a page's
+        records find their predecessors on later pages too.
+        """
+        older_by_record = {}
+        last_seen = {}
+        for record in reversed(all_records):
+            key = self._record_key(record)
+            older_by_record[id(record)] = last_seen.get(key)
+            last_seen[key] = record
+        for record in history_list:
+            older = older_by_record.get(id(record))
+            record.delta = record.diff_against(older) if older else None
+
+    def _resolve_change(self, change, fk_cache, m2m_cache, model=None):
         """Return ``change`` with FK and M2M ids in old/new replaced by object names."""
-        resolved_old = self._resolve_fk_value(change.field, change.old, fk_cache)
-        resolved_new = self._resolve_fk_value(change.field, change.new, fk_cache)
-        resolved_old = self._resolve_m2m_value(change.field, resolved_old, m2m_cache)
-        resolved_new = self._resolve_m2m_value(change.field, resolved_new, m2m_cache)
+        resolved_old = self._resolve_fk_value(change.field, change.old, fk_cache, model)
+        resolved_new = self._resolve_fk_value(change.field, change.new, fk_cache, model)
+        resolved_old = self._resolve_m2m_value(change.field, resolved_old, m2m_cache, model)
+        resolved_new = self._resolve_m2m_value(change.field, resolved_new, m2m_cache, model)
         if resolved_old == change.old and resolved_new == change.new:
             return change
         return replace(change, old=resolved_old, new=resolved_new)
@@ -188,9 +247,15 @@ class HistoryListView(LoginRequiredMixin, ListView):
         context["object"] = self.obj
         context["model_name"] = self.model._meta.verbose_name
 
+        context["has_related_history"] = bool(self.related_histories)
+
         history_list = list(context["history_list"])
-        next_record = self._get_next_record(context.get("page_obj"), history_list)
-        self._attach_deltas(history_list, next_record)
+        if self.related_histories:
+            self._attach_merged_deltas(history_list, self.object_list)
+            self._label_records(history_list)
+        else:
+            next_record = self._get_next_record(context.get("page_obj"), history_list)
+            self._attach_deltas(history_list, next_record)
 
         # Prefetch all FK and M2M names in batch to avoid N+1 queries
         fk_cache = self._prefetch_fk_names(history_list)
@@ -198,7 +263,7 @@ class HistoryListView(LoginRequiredMixin, ListView):
         for record in history_list:
             if record.delta and record.delta.changes:
                 changes = [
-                    self._resolve_change(change, fk_cache, m2m_cache)
+                    self._resolve_change(change, fk_cache, m2m_cache, record.instance_type)
                     for change in record.delta.changes
                 ]
                 record.delta = replace(record.delta, changes=changes)

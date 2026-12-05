@@ -20,6 +20,7 @@
                         <tr>
                             <th>{% trans "Date" %}</th>
                             <th>{% trans "User" %}</th>
+                            {% if has_related_history %}<th>{% trans "Item" %}</th>{% endif %}
                             <th>{% trans "Change Type" %}</th>
                             <th>{% trans "Actions" %}</th>
                         </tr>
@@ -37,6 +38,7 @@
                                         <span class="has-text-grey-light">{% trans "Unknown" %}</span>
                                     {% endif %}
                                 </td>
+                                {% if has_related_history %}<td>{{ history.history_target }}</td>{% endif %}
                                 <td>
                                     {% if history.history_type == "+" %}
                                         <span class="tag is-success">{% trans "Created" %}</span>
@@ -50,13 +52,13 @@
                                     {% if history.delta %}
                                         <a href="javascript:void(0);"
                                            class="button is-small is-light"
-                                           onclick="showChanges('{{ history.history_id }}')">{% trans "View Changes" %}</a>
+                                           onclick="showChanges('{{ forloop.counter }}')">{% trans "View Changes" %}</a>
                                     {% endif %}
                                 </td>
                             </tr>
                             {% if history.delta %}
-                                <tr id="changes-{{ history.history_id }}" style="display: none;">
-                                    <td colspan="4">
+                                <tr id="changes-{{ forloop.counter }}" style="display: none;">
+                                    <td colspan="{% if has_related_history %}5{% else %}4{% endif %}">
                                         <div class="content">
                                             <h4 class="title is-6">{% trans "Changed Fields:" %}</h4>
                                             <ul>

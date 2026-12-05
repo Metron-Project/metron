@@ -2,6 +2,7 @@
 
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
+from django.urls import reverse
 
 from comicsdb.models import (
     Arc,
@@ -16,6 +17,7 @@ from comicsdb.models import (
     Universe,
 )
 from comicsdb.models.rating import Rating
+from comicsdb.models.variant import Variant
 from comicsdb.views.universe import UniverseHistory
 
 User = get_user_model()
@@ -928,3 +930,106 @@ def test_fk_and_m2m_changes_together(create_user, john_byrne):
     character.save()
 
     assert character.history.count() == 3  # Create + M2M + FK change
+
+
+# Merged Issue + Variant Timeline Tests
+
+
+def _issue_history(client, issue, page=None):
+    url = reverse("issue:history", kwargs={"slug": issue.slug})
+    return client.get(url, {"page": page} if page else {})
+
+
+def test_issue_history_merges_variant_records(auto_login_user, basic_issue):
+    """Issue and variant records share one timeline, newest first, with labels."""
+    client, _ = auto_login_user()
+    Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
+    basic_issue.title = "New Title"
+    basic_issue.save()
+    unnamed = Variant.objects.create(issue=basic_issue, image="variants/c.jpg")
+
+    resp = _issue_history(client, basic_issue)
+
+    assert resp.context["has_related_history"] is True
+    targets = [record.history_target for record in resp.context["history_list"]]
+    assert targets == ["Variant: #" + str(unnamed.pk), "Issue", "Variant: Cover B", "Issue"]
+    assert b"Variant: Cover B" in resp.content
+    assert b"<th>Item</th>" in resp.content
+
+
+def test_issue_history_variant_delta_compares_same_variant(auto_login_user, basic_issue):
+    """A variant's delta is against its own previous record, not an interleaved one."""
+    client, _ = auto_login_user()
+    variant = Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
+    other = Variant.objects.create(issue=basic_issue, name="Cover X", image="variants/x.jpg")
+    basic_issue.title = "New Title"
+    basic_issue.save()
+    variant.name = "Cover C"
+    variant.save()
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    latest = history_list[0]
+    assert latest.instance_type is Variant
+    assert [(c.field, c.old, c.new) for c in latest.delta.changes] == [
+        ("name", "Cover B", "Cover C")
+    ]
+    issue_update = history_list[1]
+    assert issue_update.instance_type is Issue
+    assert "title" in {c.field for c in issue_update.delta.changes}
+    # Each object's first record has nothing to diff against.
+    other_create = next(r for r in history_list if r.instance_type is Variant and r.id == other.pk)
+    assert other_create.delta is None
+
+
+def test_issue_history_includes_deleted_variants(auto_login_user, basic_issue):
+    client, _ = auto_login_user()
+    variant = Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
+    variant.delete()
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    assert [(r.history_type, r.history_target) for r in history_list[:2]] == [
+        ("-", "Variant: Cover B"),
+        ("+", "Variant: Cover B"),
+    ]
+
+
+def test_issue_history_merged_pagination(auto_login_user, basic_issue):
+    """A page's last record diffs against its predecessor on the next page."""
+    client, _ = auto_login_user()
+    variant = Variant.objects.create(issue=basic_issue, name="V0", image="variants/v.jpg")
+    for i in range(1, 30):
+        variant.name = f"V{i}"
+        variant.save()
+    # 1 issue + 30 variant records = 31 records over 2 pages of 25.
+
+    page1 = _issue_history(client, basic_issue)
+    page2 = _issue_history(client, basic_issue, page=2)
+
+    assert page1.context["is_paginated"]
+    page1_list = page1.context["history_list"]
+    assert len(page1_list) == 25
+    # Page 1 ends with V5, whose predecessor V4 is on page 2.
+    assert [(c.old, c.new) for c in page1_list[-1].delta.changes] == [("V4", "V5")]
+    page2_list = page2.context["history_list"]
+    assert len(page2_list) == 6
+    # Page 2's first record is V4; it diffs against V3 on the same page.
+    assert [(c.old, c.new) for c in page2_list[0].delta.changes] == [("V3", "V4")]
+    # The last variant record (V0) and the issue's creation have no delta.
+    assert page2_list[-2].delta is None
+    assert page2_list[-1].history_target == "Issue"
+    assert page2_list[-1].delta is None
+
+
+def test_history_view_without_related_histories_unchanged(auto_login_user, dc_comics):
+    """Views without related_histories keep the queryset and omit the Item column."""
+    client, _ = auto_login_user()
+    dc_comics.name = "DC"
+    dc_comics.save()
+
+    resp = client.get(reverse("publisher:history", kwargs={"slug": dc_comics.slug}))
+
+    assert resp.context["has_related_history"] is False
+    assert b"<th>Item</th>" not in resp.content
+    assert resp.context["history_list"][0].delta is not None
