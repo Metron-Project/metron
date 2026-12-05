@@ -14,13 +14,14 @@ from sorl.thumbnail import ImageField
 
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo, pre_save_slug
+from metron.storage_backends import UniqueUploadTo
 from users.models import CustomUser
 
 LOGGER = logging.getLogger(__name__)
 
 
 class Arc(CommonInfo):
-    image = ImageField(upload_to="arc/%Y/%m/%d/", blank=True)
+    image = ImageField(upload_to=UniqueUploadTo("arc/%Y/%m/%d/"), blank=True)
     attribution = GenericRelation(Attribution, related_query_name="arcs")
     created_by = models.ForeignKey(
         CustomUser, default=1, on_delete=models.SET_DEFAULT, related_name="arcs_created"

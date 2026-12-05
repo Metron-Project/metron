@@ -9,6 +9,7 @@ from sorl.thumbnail import ImageField
 from comicsdb.models.common import AbstractRating, CommonInfo, pre_save_slug
 from comicsdb.models.issue import Issue
 from comicsdb.models.publisher import Publisher
+from metron.storage_backends import UniqueUploadTo
 from users.models import CustomUser
 
 READING_LIST_EDITOR_GROUP = "reading list editor"
@@ -120,7 +121,7 @@ class ReadingList(CommonInfo):
         blank=True,
         help_text=_("URL of the specific page where this reading list was obtained"),
     )
-    image = ImageField(upload_to="reading_list/%Y/%m/%d/", blank=True)
+    image = ImageField(upload_to=UniqueUploadTo("reading_list/%Y/%m/%d/"), blank=True)
     issues = models.ManyToManyField(
         Issue,
         through="ReadingListItem",

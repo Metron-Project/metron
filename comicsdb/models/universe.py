@@ -15,6 +15,7 @@ from sorl.thumbnail import ImageField
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo, pre_save_slug
 from comicsdb.models.publisher import Publisher
+from metron.storage_backends import UniqueUploadTo
 from users.models import CustomUser
 
 LOGGER = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ LOGGER = logging.getLogger(__name__)
 
 class Universe(CommonInfo):
     publisher = models.ForeignKey(Publisher, on_delete=models.CASCADE, related_name="universes")
-    image = ImageField(upload_to="universe/%Y/%m/%d/", blank=True)
+    image = ImageField(upload_to=UniqueUploadTo("universe/%Y/%m/%d/"), blank=True)
     designation = models.CharField(max_length=255, blank=True)
     attribution = GenericRelation(Attribution, related_query_name="universes")
     created_by = models.ForeignKey(

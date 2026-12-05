@@ -18,6 +18,7 @@ from sorl.thumbnail import ImageField
 from comicsdb.db_functions import ArrayToString
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo, pre_save_slug
+from metron.storage_backends import UniqueUploadTo
 from users.models import CustomUser
 
 LOGGER = logging.getLogger(__name__)
@@ -32,7 +33,7 @@ class Publisher(CommonInfo):
         verbose_name=_("Alternative Names"),
     )
     country = CountryField(default="US")
-    image = ImageField("Logo", upload_to="publisher/%Y/%m/%d/", blank=True)
+    image = ImageField("Logo", upload_to=UniqueUploadTo("publisher/%Y/%m/%d/"), blank=True)
     attribution = GenericRelation(Attribution, related_query_name="publishers")
     created_by = models.ForeignKey(
         CustomUser, default=1, on_delete=models.SET_DEFAULT, related_name="publishers_created"

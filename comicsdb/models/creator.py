@@ -15,6 +15,7 @@ from sorl.thumbnail import ImageField
 
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo, pre_save_slug
+from metron.storage_backends import UniqueUploadTo
 from users.models import CustomUser
 
 LOGGER = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ LOGGER = logging.getLogger(__name__)
 class Creator(CommonInfo):
     birth = models.DateField("Date of Birth", null=True, blank=True)
     death = models.DateField("Date of Death", null=True, blank=True)
-    image = ImageField(upload_to="creator/%Y/%m/%d/", blank=True)
+    image = ImageField(upload_to=UniqueUploadTo("creator/%Y/%m/%d/"), blank=True)
     alias = ArrayField(models.CharField(max_length=100), blank=True, default=list)
     attribution = GenericRelation(Attribution, related_query_name="creators")
     created_by = models.ForeignKey(

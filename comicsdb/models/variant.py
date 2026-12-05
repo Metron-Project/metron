@@ -8,13 +8,14 @@ from sorl.thumbnail import ImageField
 
 from comicsdb.models.issue import Issue
 from comicsdb.validators import clean_upc, validate_upc_format
+from metron.storage_backends import UniqueUploadTo
 
 LOGGER = logging.getLogger(__name__)
 
 
 class Variant(models.Model):
     issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="variants")
-    image = ImageField("Variant Cover", upload_to="variants/%Y/%m/%d/")
+    image = ImageField("Variant Cover", upload_to=UniqueUploadTo("variants/%Y/%m/%d/"))
     name = models.CharField("Name", max_length=255, blank=True)
     price = MoneyField("Price", max_digits=8, decimal_places=2, blank=True, null=True)
     sku = models.CharField("Distributor SKU", max_length=12, blank=True)

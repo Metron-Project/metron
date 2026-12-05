@@ -28,6 +28,7 @@ from comicsdb.models.series import Series, SeriesType
 from comicsdb.models.team import Team
 from comicsdb.models.universe import Universe
 from comicsdb.validators import clean_upc, validate_upc_format
+from metron.storage_backends import UniqueUploadTo
 from users.models import CustomUser
 
 LOGGER = logging.getLogger(__name__)
@@ -81,7 +82,7 @@ class Issue(CommonInfo):
         _("UPC Code"), max_length=20, blank=True, validators=[validate_upc_format]
     )
     page = models.PositiveSmallIntegerField(_("Page Count"), null=True, blank=True)
-    image = ImageField(_("Cover"), upload_to="issue/%Y/%m/%d/", blank=True)
+    image = ImageField(_("Cover"), upload_to=UniqueUploadTo("issue/%Y/%m/%d/"), blank=True)
     cover_hash = models.CharField(_("Cover Hash"), max_length=16, blank=True)
     # cover_hash as a 64-bit integer for fast Hamming-distance search; NULL when the hash is
     # blank or malformed. Indexed (covering id) so near-match searches can scan the small index

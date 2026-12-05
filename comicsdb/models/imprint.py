@@ -15,6 +15,7 @@ from sorl.thumbnail import ImageField
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo, pre_save_slug
 from comicsdb.models.publisher import Publisher
+from metron.storage_backends import UniqueUploadTo
 from users.models import CustomUser
 
 LOGGER = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ LOGGER = logging.getLogger(__name__)
 class Imprint(CommonInfo):
     publisher = models.ForeignKey(Publisher, on_delete=models.CASCADE, related_name="imprints")
     founded = models.PositiveSmallIntegerField("Year Founded", null=True, blank=True)
-    image = ImageField("Logo", upload_to="imprint/%Y/%m/%d", null=True, blank=True)
+    image = ImageField("Logo", upload_to=UniqueUploadTo("imprint/%Y/%m/%d"), null=True, blank=True)
     attribution = GenericRelation(Attribution, related_query_name="imprints")
     created_by = models.ForeignKey(
         CustomUser, default=1, on_delete=models.SET_DEFAULT, related_name="imprints_created"
