@@ -961,7 +961,6 @@ def test_issue_history_merges_variant_records(auto_login_user, basic_issue, no_h
 
     resp = _issue_history(client, basic_issue)
 
-    assert resp.context["has_related_history"] is True
     targets = [record.history_target for record in resp.context["history_list"]]
     assert targets == ["Variant: #" + str(unnamed.pk), "Issue", "Variant: Cover B", "Issue"]
     assert b"Variant: Cover B" in resp.content
@@ -1061,7 +1060,6 @@ def test_publisher_history_shows_attributions(auto_login_user, dc_comics, marvel
 
     resp = client.get(reverse("publisher:history", kwargs={"slug": dc_comics.slug}))
 
-    assert resp.context["has_related_history"] is True
     assert b"<th>Item</th>" in resp.content
     entries = [
         (r.history_target, r.display_history_type)

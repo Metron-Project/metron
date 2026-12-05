@@ -17,7 +17,11 @@ ATTRIBUTION_HISTORY = (Attribution, "content_object", "source")
 
 
 class HistoryListView(LoginRequiredMixin, ListView):
-    """Generic view to display edit history for models with django-simple-history."""
+    """Generic view to display edit history for models with django-simple-history.
+
+    The timeline merges the object's history with its children's (``related_histories``)
+    and shows each edit as one entry (see ``_merge_records``).
+    """
 
     template_name = "comicsdb/history_list.html"
     paginate_by = 25
@@ -29,8 +33,8 @@ class HistoryListView(LoginRequiredMixin, ListView):
     #: field with choices its display value); without it the label is ``str(child)``.
     #: Child models must be tracked by django-simple-history.
     related_histories = ()
-    #: In merged timelines, an object's records by the same user this close together are
-    #: shown as one change, e.g. a credit's save followed by its role updates.
+    #: An object's records by the same user this close together are shown as one change,
+    #: e.g. a credit's save followed by its role updates.
     merge_window = timedelta(seconds=5)
 
     def setup(self, request, *args, **kwargs):
@@ -40,16 +44,11 @@ class HistoryListView(LoginRequiredMixin, ListView):
         self.obj = self.model.objects.get(slug=self.kwargs["slug"])
 
     def get_queryset(self):
-        """Get the history for the object with optimized queries.
-
-        With ``related_histories`` this is a list merging the object's history with its
-        children's (deleted children included), newest first.
+        """Return the object's and its children's history (deleted children included) as a
+        list of merged edits, newest first.
         """
         # Use select_related to avoid N+1 queries on history_user
-        queryset = self.obj.history.select_related("history_user").all()
-        if not self.related_histories:
-            return queryset
-        records = list(queryset)
+        records = list(self.obj.history.select_related("history_user"))
         for child_model, fk_name, *_label_field in self.related_histories:
             records.extend(
                 child_model.history.select_related("history_user").filter(
@@ -317,34 +316,12 @@ class HistoryListView(LoginRequiredMixin, ListView):
             return value
         return fk_cache.get((field.related_model, field_name), {}).get(value, value)
 
-    def _get_next_record(self, page_obj, history_list):
-        """Return the record just after this page (to diff the page's last record against)."""
-        if not (page_obj and page_obj.has_next() and history_list):
-            return None
-        # Index instead of paginating again, to avoid an expensive count() query.
-        try:
-            return self.get_queryset()[page_obj.number * self.paginate_by]
-        except IndexError, AttributeError:
-            return None
-
-    @staticmethod
-    def _attach_deltas(history_list, next_record):
-        """Set ``record.delta`` to the diff against the previous (older) record.
-
-        The page's last record is diffed against ``next_record`` (the first record
-        of the next page), or gets no delta if there isn't one.
-        """
-        for i, record in enumerate(history_list):
-            older = history_list[i + 1] if i + 1 < len(history_list) else next_record
-            record.delta = record.diff_against(older) if older else None
-
     @staticmethod
     def _attach_merged_deltas(history_list):
         """Set ``record.delta`` to the diff against ``record.diff_base`` (see _merge_records).
 
-        Used for merged timelines, where neighbouring records can belong to different
-        objects; ``diff_base`` was found in the full, unpaginated timeline, so it can be on
-        another page.
+        Neighbouring records can belong to different objects; ``diff_base`` was found in the
+        full, unpaginated timeline, so it can be on another page.
         """
         for record in history_list:
             record.delta = record.diff_against(record.diff_base) if record.diff_base else None
@@ -368,17 +345,9 @@ class HistoryListView(LoginRequiredMixin, ListView):
         context["object"] = self.obj
         context["model_name"] = self.model._meta.verbose_name
 
-        context["has_related_history"] = bool(self.related_histories)
-
         history_list = list(context["history_list"])
-        if self.related_histories:
-            self._attach_merged_deltas(history_list)
-            self._label_records(history_list)
-        else:
-            next_record = self._get_next_record(context.get("page_obj"), history_list)
-            self._attach_deltas(history_list, next_record)
-            for record in history_list:
-                record.display_history_type = record.history_type
+        self._attach_merged_deltas(history_list)
+        self._label_records(history_list)
 
         # Prefetch all FK and M2M names in batch to avoid N+1 queries
         fk_cache = self._prefetch_fk_names(history_list)
