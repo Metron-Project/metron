@@ -1279,3 +1279,25 @@ def test_issue_history_labels_credit_of_deleted_creator(
         f"Credit: #{creator_id} (deleted)",
         "Issue",
     ]
+
+
+def test_history_shows_choice_display_values(auto_login_user, dc_comics):
+    """A source change shows "Wikipedia -> Grand Comics Database", not "W -> G"."""
+    client, _ = auto_login_user()
+    attribution = Attribution.objects.create(
+        content_type=ContentType.objects.get_for_model(Publisher),
+        object_id=dc_comics.pk,
+        url="https://en.wikipedia.org/wiki/DC_Comics",
+    )
+    _age_history(Attribution.history.all())
+    attribution.source = Attribution.Source.GCD
+    attribution.save()
+
+    resp = client.get(reverse("publisher:history", kwargs={"slug": dc_comics.slug}))
+
+    edit = resp.context["history_list"][0]
+    assert edit.history_target == "Attribution: Grand Comics Database"
+    assert [(c.field, str(c.old), str(c.new)) for c in edit.delta.changes] == [
+        ("source", "Wikipedia", "Grand Comics Database")
+    ]
+    assert b"Grand Comics Database" in resp.content

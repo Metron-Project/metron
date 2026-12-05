@@ -180,7 +180,7 @@ class HistoryListView(LoginRequiredMixin, ListView):
                         _("#%(id)s (deleted)") % {"id": value}
                     )
                 elif field.choices:
-                    name = dict(field.flatchoices).get(value, value)
+                    name = self._choice_display(field, value)
                 else:
                     name = value
             pk = getattr(record, model._meta.pk.attname)
@@ -326,12 +326,26 @@ class HistoryListView(LoginRequiredMixin, ListView):
         for record in history_list:
             record.delta = record.diff_against(record.diff_base) if record.diff_base else None
 
+    @staticmethod
+    def _choice_display(field, value):
+        """Return the display value of ``value`` for a field with choices, e.g. "Wikipedia"."""
+        return dict(field.flatchoices).get(value, value)
+
+    def _resolve_choice_value(self, field_name, value, model=None):
+        """Replace a choices field's stored value (e.g. "W") with its display value."""
+        field = self._get_field(field_name, models.Field, model)
+        if field is None or not field.choices:
+            return value
+        return self._choice_display(field, value)
+
     def _resolve_change(self, change, fk_cache, m2m_cache, model=None):
-        """Return ``change`` with FK and M2M ids in old/new replaced by object names."""
+        """Return ``change`` with FK and M2M ids, and choice values, replaced by names."""
         resolved_old = self._resolve_fk_value(change.field, change.old, fk_cache, model)
         resolved_new = self._resolve_fk_value(change.field, change.new, fk_cache, model)
         resolved_old = self._resolve_m2m_value(change.field, resolved_old, m2m_cache, model)
         resolved_new = self._resolve_m2m_value(change.field, resolved_new, m2m_cache, model)
+        resolved_old = self._resolve_choice_value(change.field, resolved_old, model)
+        resolved_new = self._resolve_choice_value(change.field, resolved_new, model)
         if resolved_old == change.old and resolved_new == change.new:
             return change
         return replace(change, old=resolved_old, new=resolved_new)
