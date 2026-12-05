@@ -7,15 +7,20 @@ Precondition checks raise or return the user-facing message for the view to show
 import logging
 from dataclasses import dataclass, field
 
+from django.apps import apps
 from django.contrib import messages
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
+from django.utils.text import Truncator
 from django.utils.translation import gettext as _
 
 from comicsdb.models import Credits, Issue, Role
 from comicsdb.models.series import SeriesType
 
 LOGGER = logging.getLogger(__name__)
+
+# django-simple-history's history_change_reason is a CharField(max_length=100).
+CHANGE_REASON_MAX_LENGTH = 100
 
 
 # Publishers whose credits must not be copied between issues.
@@ -102,22 +107,48 @@ def split_variant_cover_credits(source_credits: list[Credits], issue: Issue):
     return to_copy, skipped
 
 
-def copy_credits(issue: Issue, source_credits: list[Credits], user) -> None:
+def copy_credits(
+    issue: Issue, source_credits: list[Credits], user, change_reason: str = ""
+) -> None:
     """Copy ``source_credits`` (creator and roles) onto ``issue`` and record ``user`` as editor.
 
     Uses bulk inserts, which skip the per-credit cache signals; the final
     ``issue.save()`` updates the issue's ``modified`` and bumps the issue cache
     version itself, which is everything those signals would have done.
+
+    Bulk inserts also skip django-simple-history's signals, so the new credits' history
+    records (with ``user`` and ``change_reason``) and their role snapshots are written here.
     """
     through = Credits.role.through
+    role_history = apps.get_model("comicsdb", "HistoricalCredits_role")
     with transaction.atomic():
         new_credits = Credits.objects.bulk_create(
             Credits(issue=issue, creator=credit.creator) for credit in source_credits
         )
-        through.objects.bulk_create(
+        new_roles = through.objects.bulk_create(
             through(credits=new_credit, role=role)
             for new_credit, credit in zip(new_credits, source_credits, strict=True)
             for role in credit.role.all()
+        )
+        # Returns None when django-simple-history is disabled.
+        history = (
+            Credits.history.bulk_history_create(
+                new_credits,
+                default_user=user,
+                default_change_reason=Truncator(change_reason).chars(CHANGE_REASON_MAX_LENGTH),
+            )
+            or []
+        )
+        history_by_credit = {record.id: record for record in history}
+        role_history.objects.bulk_create(
+            role_history(
+                history=history_by_credit[row.credits_id],
+                id=row.id,
+                credits_id=row.credits_id,
+                role_id=row.role_id,
+            )
+            for row in new_roles
+            if row.credits_id in history_by_credit
         )
         issue.edited_by = user
         issue.save(update_fields=["edited_by", "modified"])

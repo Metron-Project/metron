@@ -1,13 +1,21 @@
 """Tests for django-simple-history integration."""
 
+from datetime import timedelta
+
+import pytest
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.db.models import F
 from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from comicsdb.models import (
     Arc,
     Character,
     Creator,
+    Credits,
     Genre,
     Imprint,
     Issue,
@@ -16,6 +24,7 @@ from comicsdb.models import (
     Team,
     Universe,
 )
+from comicsdb.models.credits import Role
 from comicsdb.models.rating import Rating
 from comicsdb.models.variant import Variant
 from comicsdb.views.universe import UniverseHistory
@@ -940,7 +949,7 @@ def _issue_history(client, issue, page=None):
     return client.get(url, {"page": page} if page else {})
 
 
-def test_issue_history_merges_variant_records(auto_login_user, basic_issue):
+def test_issue_history_merges_variant_records(auto_login_user, basic_issue, no_history_merge):
     """Issue and variant records share one timeline, newest first, with labels."""
     client, _ = auto_login_user()
     Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
@@ -957,7 +966,9 @@ def test_issue_history_merges_variant_records(auto_login_user, basic_issue):
     assert b"<th>Item</th>" in resp.content
 
 
-def test_issue_history_variant_delta_compares_same_variant(auto_login_user, basic_issue):
+def test_issue_history_variant_delta_compares_same_variant(
+    auto_login_user, basic_issue, no_history_merge
+):
     """A variant's delta is against its own previous record, not an interleaved one."""
     client, _ = auto_login_user()
     variant = Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
@@ -982,7 +993,7 @@ def test_issue_history_variant_delta_compares_same_variant(auto_login_user, basi
     assert other_create.delta is None
 
 
-def test_issue_history_includes_deleted_variants(auto_login_user, basic_issue):
+def test_issue_history_includes_deleted_variants(auto_login_user, basic_issue, no_history_merge):
     client, _ = auto_login_user()
     variant = Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
     variant.delete()
@@ -1000,7 +1011,7 @@ def test_issue_history_includes_deleted_variants(auto_login_user, basic_issue):
     assert b'onclick="showChanges(' not in resp.content
 
 
-def test_issue_history_merged_pagination(auto_login_user, basic_issue):
+def test_issue_history_merged_pagination(auto_login_user, basic_issue, no_history_merge):
     """A page's last record diffs against its predecessor on the next page."""
     client, _ = auto_login_user()
     variant = Variant.objects.create(issue=basic_issue, name="V0", image="variants/v.jpg")
@@ -1038,3 +1049,214 @@ def test_history_view_without_related_histories_unchanged(auto_login_user, dc_co
     assert resp.context["has_related_history"] is False
     assert b"<th>Item</th>" not in resp.content
     assert resp.context["history_list"][0].delta is not None
+
+
+# Credits in the Issue Timeline
+
+
+def test_issue_history_labels_credits_by_creator(
+    auto_login_user, basic_issue, john_byrne, walter_simonson
+):
+    client, _ = auto_login_user()
+    Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    Credits.objects.create(issue=basic_issue, creator=walter_simonson)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    assert [r.history_target for r in history_list] == [
+        "Credit: Walter Simonson",
+        "Credit: John Byrne",
+        "Issue",
+    ]
+
+
+def _age_history(queryset, minutes=10):
+    """Move records back in time, so later edits fall outside the merge window."""
+    queryset.update(history_date=F("history_date") - timedelta(minutes=minutes))
+
+
+@pytest.fixture
+def writer_and_artist(db):
+    return Role.objects.create(name="Writer", order=10), Role.objects.create(
+        name="Artist", order=20
+    )
+
+
+def test_issue_history_credit_role_change_is_one_entry(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    """role.set() writes a remove and an add record; they show as one Writer -> Artist change."""
+    writer, artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    credit.role.add(writer)
+    _age_history(Credits.history.all())
+    _age_history(basic_issue.history.all(), minutes=20)
+    credit.role.set([artist])
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    edit, create, _issue = history_list
+    assert (edit.history_target, edit.display_history_type) == ("Credit: John Byrne", "~")
+    assert [(c.field, c.old, c.new) for c in edit.delta.changes] == [("role", "Writer", "Artist")]
+    # The credit's creation and first role add are one "Created" entry showing the role.
+    assert create.display_history_type == "+"
+    assert [(c.field, c.old, c.new) for c in create.delta.changes] == [("role", [], "Writer")]
+
+
+def test_issue_history_new_credit_via_form_is_one_entry(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    writer, _artist = writer_and_artist
+    _age_history(basic_issue.history.all())
+    client, user = auto_login_user()
+    data = {
+        "series": basic_issue.series.pk,
+        "number": basic_issue.number,
+        "cover_date": basic_issue.cover_date,
+        "rating": basic_issue.rating.pk,
+        **{
+            f"{prefix}-{field}": "0"
+            for prefix in ("credits", "variants", "attribution")
+            for field in ("TOTAL_FORMS", "INITIAL_FORMS")
+        },
+        "credits-TOTAL_FORMS": "1",
+        "credits-0-creator": john_byrne.pk,
+        "credits-0-role": [writer.pk],
+    }
+    client.post(reverse("issue:update", kwargs={"slug": basic_issue.slug}), data=data)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    credit_entries = [r for r in history_list if r.instance_type is Credits]
+    assert len(credit_entries) == 1
+    (entry,) = credit_entries
+    assert entry.display_history_type == "+"
+    assert entry.history_user == user
+    assert [(c.field, c.new) for c in entry.delta.changes] == [("role", "Writer")]
+
+
+def test_issue_history_does_not_merge_other_users_or_later_edits(
+    auto_login_user, basic_issue, john_byrne, create_user, writer_and_artist
+):
+    writer, artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    _age_history(Credits.history.all())
+    # Outside the merge window: a separate entry.
+    credit.role.add(writer)
+    # Inside the window but by another user: also separate.
+    credit._history_user = create_user()
+    credit.role.add(artist)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    credit_entries = [r for r in history_list if r.instance_type is Credits]
+    assert [r.display_history_type for r in credit_entries] == ["~", "~", "+"]
+    assert [[(c.old, c.new) for c in r.delta.changes] for r in credit_entries[:2]] == [
+        [("Writer", "Writer, Artist")],
+        [([], "Writer")],
+    ]
+    assert credit_entries[2].delta is None
+
+
+def test_issue_history_deleted_credit_shows_deleted(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    writer, _artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    credit.role.add(writer)
+    _age_history(Credits.history.all())
+    credit.delete()
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    deleted = history_list[0]
+    assert (deleted.history_target, deleted.display_history_type) == ("Credit: John Byrne", "-")
+    # Deleting a credit removes its roles first, so the deletion shows them going.
+    assert [(c.field, c.old, c.new) for c in deleted.delta.changes] == [("role", "Writer", [])]
+
+
+def test_issue_history_credit_labels_constant_queries(auto_login_user, basic_issue, create_user):
+    """Labelling credits looks up creator names in one query, however many credits."""
+    client, _ = auto_login_user()
+    user = create_user()
+
+    def query_count():
+        with CaptureQueriesContext(connection) as ctx:
+            _issue_history(client, basic_issue)
+        return len(ctx)
+
+    def add_credits(start, count):
+        for i in range(start, start + count):
+            creator = Creator.objects.create(
+                name=f"Creator {i}", slug=f"creator-{i}", created_by=user, edited_by=user
+            )
+            Credits.objects.create(issue=basic_issue, creator=creator)
+
+    add_credits(0, 2)
+    baseline = query_count()
+    add_credits(2, 8)
+    assert query_count() == baseline
+
+
+def test_issue_history_untracked_credit_first_edit_has_no_diff(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    """A credit from before tracking has no baseline: its first edit shows no (wrong) diff."""
+    writer, artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    credit.role.add(writer)
+    Credits.history.filter(id=credit.pk).delete()
+    credit.role.set([artist])  # A remove record, then an add record.
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    (entry,) = [r for r in history_list if r.instance_type is Credits]
+    assert entry.display_history_type == "~"
+    assert entry.delta is None
+
+
+def test_issue_history_merge_window_measured_from_first_record(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    """Edits a few seconds apart can't chain into one entry spanning longer than the window."""
+    writer, artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    _age_history(Credits.history.all())
+    _age_history(basic_issue.history.all(), minutes=20)
+    start = timezone.now()
+    for seconds, change in ((0, "save"), (3, writer), (6, artist)):
+        credit._history_date = start + timedelta(seconds=seconds)
+        if change == "save":
+            credit.save()
+        else:
+            credit.role.add(change)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    edits = [r for r in history_list if r.instance_type is Credits][:-1]  # Drop the creation.
+    assert [[(c.old, c.new) for c in r.delta.changes] for r in edits] == [
+        [("Writer", "Writer, Artist")],
+        [([], "Writer")],
+    ]
+
+
+def test_issue_history_labels_credit_of_deleted_creator(
+    auto_login_user, basic_issue, john_byrne, no_history_merge
+):
+    client, _ = auto_login_user()
+    Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    creator_id = john_byrne.pk
+    john_byrne.delete()  # Cascades to the credit.
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    assert [r.history_target for r in history_list] == [
+        f"Credit: #{creator_id} (deleted)",
+        f"Credit: #{creator_id} (deleted)",
+        "Issue",
+    ]

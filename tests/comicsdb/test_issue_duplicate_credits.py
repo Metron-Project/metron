@@ -256,6 +256,14 @@ def test_duplicate_credits_success(auto_login_user, create_user, john_byrne, wal
     issue2.refresh_from_db()
     assert issue2.edited_by == logged_in_user
 
+    # Each copied credit has one history record with the user, reason and roles.
+    for credit, roles in ((byrne_credit, {writer, penciller}), (simonson_credit, {penciller})):
+        record = credit.history.get()
+        assert record.history_type == "+"
+        assert record.history_user == logged_in_user
+        assert record.history_change_reason == f"Copied from {issue1}"
+        assert {row.role for row in record.role.all()} == roles
+
 
 def test_duplicate_credits_skips_cover_only_credits(auto_login_user, create_user, john_byrne):
     """Test that duplicate credits skips variant cover credits (Cover role only)."""

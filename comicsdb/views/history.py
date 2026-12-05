@@ -1,9 +1,11 @@
 from collections import defaultdict
 from dataclasses import replace
+from datetime import timedelta
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import models
 from django.utils.text import capfirst
+from django.utils.translation import gettext as _
 from django.views.generic import ListView
 
 
@@ -13,9 +15,15 @@ class HistoryListView(LoginRequiredMixin, ListView):
     template_name = "comicsdb/history_list.html"
     paginate_by = 25
     context_object_name = "history_list"
-    #: ``(child_model, fk_name)`` pairs whose history is merged into this object's timeline,
-    #: e.g. ``[(Variant, "issue")]``. Child models must be tracked by django-simple-history.
+    #: ``(child_model, fk_name)`` or ``(child_model, fk_name, label_field)`` entries whose
+    #: history is merged into this object's timeline, e.g. ``[(Credits, "issue", "creator")]``.
+    #: ``label_field`` names the field shown in a child's label (a ForeignKey shows the
+    #: related object's name); without it the label is ``str(child)``. Child models must be
+    #: tracked by django-simple-history.
     related_histories = ()
+    #: In merged timelines, an object's records by the same user this close together are
+    #: shown as one change, e.g. a credit's save followed by its role updates.
+    merge_window = timedelta(seconds=5)
 
     def setup(self, request, *args, **kwargs):
         """Initialize attributes shared by all view methods."""
@@ -34,14 +42,73 @@ class HistoryListView(LoginRequiredMixin, ListView):
         if not self.related_histories:
             return queryset
         records = list(queryset)
-        for child_model, fk_name in self.related_histories:
+        for child_model, fk_name, *_label_field in self.related_histories:
             records.extend(
                 child_model.history.select_related("history_user").filter(
                     **{f"{fk_name}_id": self.obj.pk}
                 )
             )
         records.sort(key=lambda record: record.history_date, reverse=True)
-        return records
+        return self._merge_records(records)
+
+    def _merge_records(self, records):
+        """Collapse each object's records from one edit into a single record.
+
+        One edit can write several records for an object: saving a credit writes one, then
+        each role add/remove writes another. Records of the same object by the same user,
+        all within ``merge_window`` of the group's first record, form a group shown as its
+        newest record, with:
+
+        - ``display_history_type``: "-" if the group ends with a deletion, "+" if it starts
+          with a creation, otherwise "~";
+        - ``diff_base``: the record to diff against -- the object's record before the
+          group, or the group's creation record for a new object, so a new credit's roles
+          still show; ``None`` when there is nothing to compare with (e.g. the first edit
+          of an object created before it was tracked).
+
+        Args:
+            records: History records, newest first.
+
+        Returns:
+            The groups' newest records, newest first.
+        """
+        groups = []  # Oldest first; each group is oldest first.
+        latest_group = {}  # (model, pk) -> that object's most recent group so far.
+        bases = {}  # id(group) -> the object's record before the group.
+        for record in reversed(records):
+            key = self._record_key(record)
+            group = latest_group.get(key)
+            if (
+                group
+                and record.history_user_id == group[-1].history_user_id
+                # Within the window of the group's first record, so a stream of quick
+                # edits can't chain into one long entry.
+                and record.history_date - group[0].history_date <= self.merge_window
+            ):
+                group.append(record)
+                continue
+            new_group = [record]
+            bases[id(new_group)] = group[-1] if group else None
+            latest_group[key] = new_group
+            groups.append(new_group)
+
+        merged = []
+        for group in groups:
+            newest = group[-1]
+            if newest.history_type == "-":
+                newest.display_history_type = "-"
+            elif group[0].history_type == "+":
+                newest.display_history_type = "+"
+            else:
+                newest.display_history_type = "~"
+            base = bases[id(group)]
+            if base is None and len(group) > 1 and group[0].history_type == "+":
+                # A new object: diff against its creation, so e.g. a new credit's roles show.
+                base = group[0]
+            newest.diff_base = base
+            merged.append(newest)
+        merged.sort(key=lambda record: record.history_date, reverse=True)
+        return merged
 
     @staticmethod
     def _record_key(record):
@@ -49,16 +116,54 @@ class HistoryListView(LoginRequiredMixin, ListView):
         model = record.instance_type
         return model, getattr(record, model._meta.pk.attname)
 
+    def _label_fields(self):
+        """Map each child model in ``related_histories`` to its label field (or ``None``)."""
+        return {
+            child_model: label_field[0] if label_field else None
+            for child_model, _fk_name, *label_field in self.related_histories
+        }
+
+    @staticmethod
+    def _prefetch_label_names(history_list, label_fields):
+        """Map ``(model, id) -> name`` for ForeignKey label fields, one query per model."""
+        ids_by_model = defaultdict(set)
+        for record in history_list:
+            label_field = label_fields.get(record.instance_type)
+            if label_field is None:
+                continue
+            field = record.instance_type._meta.get_field(label_field)
+            if isinstance(field, models.ForeignKey):
+                ids_by_model[field.related_model].add(getattr(record, field.attname))
+        return {
+            (related_model, obj.pk): str(obj)
+            for related_model, ids in ids_by_model.items()
+            for obj in related_model.objects.filter(pk__in=ids)
+        }
+
     def _label_records(self, history_list):
         """Set ``record.history_target`` to a label for the object each record belongs to."""
+        label_fields = self._label_fields()
+        names = self._prefetch_label_names(history_list, label_fields)
         for record in history_list:
             model = record.instance_type
             if model is self.model:
                 record.history_target = capfirst(model._meta.verbose_name)
+                continue
+            label_field = label_fields.get(model)
+            if label_field is None:
+                name = str(record.instance)
             else:
-                pk = getattr(record, model._meta.pk.attname)
-                name = str(record.instance) or f"#{pk}"
-                record.history_target = f"{capfirst(model._meta.verbose_name)}: {name}"
+                field = model._meta.get_field(label_field)
+                value = getattr(record, field.attname)
+                if isinstance(field, models.ForeignKey):
+                    # The related object may have been deleted since.
+                    name = names.get((field.related_model, value)) or (
+                        _("#%(id)s (deleted)") % {"id": value}
+                    )
+                else:
+                    name = value
+            pk = getattr(record, model._meta.pk.attname)
+            record.history_target = f"{capfirst(model._meta.verbose_name)}: {name or f'#{pk}'}"
 
     def _extract_m2m_ids(self, field_name, value):
         """
@@ -211,22 +316,16 @@ class HistoryListView(LoginRequiredMixin, ListView):
             older = history_list[i + 1] if i + 1 < len(history_list) else next_record
             record.delta = record.diff_against(older) if older else None
 
-    def _attach_merged_deltas(self, history_list, all_records):
-        """Set ``record.delta`` to the diff against the same object's previous record.
+    @staticmethod
+    def _attach_merged_deltas(history_list):
+        """Set ``record.delta`` to the diff against ``record.diff_base`` (see _merge_records).
 
         Used for merged timelines, where neighbouring records can belong to different
-        objects. ``all_records`` is the full, unpaginated list (newest first), so a page's
-        records find their predecessors on later pages too.
+        objects; ``diff_base`` was found in the full, unpaginated timeline, so it can be on
+        another page.
         """
-        older_by_record = {}
-        last_seen = {}
-        for record in reversed(all_records):
-            key = self._record_key(record)
-            older_by_record[id(record)] = last_seen.get(key)
-            last_seen[key] = record
         for record in history_list:
-            older = older_by_record.get(id(record))
-            record.delta = record.diff_against(older) if older else None
+            record.delta = record.diff_against(record.diff_base) if record.diff_base else None
 
     def _resolve_change(self, change, fk_cache, m2m_cache, model=None):
         """Return ``change`` with FK and M2M ids in old/new replaced by object names."""
@@ -251,11 +350,13 @@ class HistoryListView(LoginRequiredMixin, ListView):
 
         history_list = list(context["history_list"])
         if self.related_histories:
-            self._attach_merged_deltas(history_list, self.object_list)
+            self._attach_merged_deltas(history_list)
             self._label_records(history_list)
         else:
             next_record = self._get_next_record(context.get("page_obj"), history_list)
             self._attach_deltas(history_list, next_record)
+            for record in history_list:
+                record.display_history_type = record.history_type
 
         # Prefetch all FK and M2M names in batch to avoid N+1 queries
         fk_cache = self._prefetch_fk_names(history_list)
