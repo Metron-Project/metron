@@ -276,11 +276,13 @@ class Command(BaseCommand):
                     cleared_count += 1
                     change_reason = f"Cleared invalid UPC '{obj.upc}' ({reason})"
                 obj.upc = repaired or ""
+                obj._change_reason = change_reason
                 if isinstance(obj, Issue):
-                    obj._change_reason = change_reason
                     obj.edited_by = system_user
                     obj.save(update_fields=["upc", "edited_by", "modified"])
                 else:
+                    # Variants have no edited_by, so record the system user on their history.
+                    obj._history_user = system_user
                     # Variant saves bump their issue's modified timestamp via a post_save signal.
                     obj.save(update_fields=["upc"])
 

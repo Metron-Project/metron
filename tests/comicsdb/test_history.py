@@ -987,12 +987,17 @@ def test_issue_history_includes_deleted_variants(auto_login_user, basic_issue):
     variant = Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
     variant.delete()
 
-    history_list = _issue_history(client, basic_issue).context["history_list"]
+    resp = _issue_history(client, basic_issue)
+    history_list = resp.context["history_list"]
 
     assert [(r.history_type, r.history_target) for r in history_list[:2]] == [
         ("-", "Variant: Cover B"),
         ("+", "Variant: Cover B"),
     ]
+    # A deletion changes no fields, so it offers no "View Changes" toggle.
+    assert history_list[0].delta is not None
+    assert not history_list[0].delta.changes
+    assert b'onclick="showChanges(' not in resp.content
 
 
 def test_issue_history_merged_pagination(auto_login_user, basic_issue):

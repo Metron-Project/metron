@@ -410,7 +410,13 @@ def test_invalid_upcs_clear(system_user, upc_issues, upc_variants, tmp_path):
     assert valid.modified > before[valid.pk]
 
     assert Variant.objects.get(pk=upc_variants[0].pk).upc == "123456789012"
-    assert Variant.objects.get(pk=upc_variants[1].pk).upc == ""
+    cleared_variant = Variant.objects.get(pk=upc_variants[1].pk)
+    assert cleared_variant.upc == ""
+    variant_history = cleared_variant.history.first()
+    assert variant_history.history_user == system_user
+    assert variant_history.history_change_reason == (
+        "Cleared invalid UPC '12345' (upc_invalid_length)"
+    )
 
 
 @pytest.mark.parametrize(

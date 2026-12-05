@@ -49,14 +49,14 @@
                                     {% endif %}
                                 </td>
                                 <td>
-                                    {% if history.delta %}
+                                    {% if history.delta.changes %}
                                         <a href="javascript:void(0);"
                                            class="button is-small is-light"
                                            onclick="showChanges('{{ forloop.counter }}')">{% trans "View Changes" %}</a>
                                     {% endif %}
                                 </td>
                             </tr>
-                            {% if history.delta %}
+                            {% if history.delta.changes %}
                                 <tr id="changes-{{ forloop.counter }}" style="display: none;">
                                     <td colspan="{% if has_related_history %}5{% else %}4{% endif %}">
                                         <div class="content">
