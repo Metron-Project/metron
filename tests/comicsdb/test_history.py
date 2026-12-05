@@ -1,13 +1,16 @@
 """Tests for django-simple-history integration."""
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from comicsdb.models import (
     Arc,
     Character,
     Creator,
+    Credits,
     Genre,
     Imprint,
     Issue,
@@ -16,6 +19,7 @@ from comicsdb.models import (
     Team,
     Universe,
 )
+from comicsdb.models.credits import Role
 from comicsdb.models.rating import Rating
 from comicsdb.models.variant import Variant
 from comicsdb.views.universe import UniverseHistory
@@ -1038,3 +1042,68 @@ def test_history_view_without_related_histories_unchanged(auto_login_user, dc_co
     assert resp.context["has_related_history"] is False
     assert b"<th>Item</th>" not in resp.content
     assert resp.context["history_list"][0].delta is not None
+
+
+# Credits in the Issue Timeline
+
+
+def test_issue_history_labels_credits_by_creator(
+    auto_login_user, basic_issue, john_byrne, walter_simonson
+):
+    client, _ = auto_login_user()
+    Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    Credits.objects.create(issue=basic_issue, creator=walter_simonson)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    assert [r.history_target for r in history_list] == [
+        "Credit: Walter Simonson",
+        "Credit: John Byrne",
+        "Issue",
+    ]
+
+
+def test_issue_history_credit_role_change_shows_role_names(
+    auto_login_user, basic_issue, john_byrne
+):
+    client, _ = auto_login_user()
+    writer = Role.objects.create(name="Writer", order=10)
+    artist = Role.objects.create(name="Artist", order=20)
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    credit.role.add(writer)
+    credit.role.set([artist])
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    role_changes = [
+        (c.old, c.new)
+        for record in history_list
+        if record.delta
+        for c in record.delta.changes
+        if c.field == "role"
+    ]
+    # Each role add/remove is its own record; role ids are shown as names.
+    assert role_changes == [([], "Artist"), ("Writer", []), ([], "Writer")]
+
+
+def test_issue_history_credit_labels_constant_queries(auto_login_user, basic_issue, create_user):
+    """Labelling credits looks up creator names in one query, however many credits."""
+    client, _ = auto_login_user()
+    user = create_user()
+
+    def query_count():
+        with CaptureQueriesContext(connection) as ctx:
+            _issue_history(client, basic_issue)
+        return len(ctx)
+
+    def add_credits(start, count):
+        for i in range(start, start + count):
+            creator = Creator.objects.create(
+                name=f"Creator {i}", slug=f"creator-{i}", created_by=user, edited_by=user
+            )
+            Credits.objects.create(issue=basic_issue, creator=creator)
+
+    add_credits(0, 2)
+    baseline = query_count()
+    add_credits(2, 8)
+    assert query_count() == baseline

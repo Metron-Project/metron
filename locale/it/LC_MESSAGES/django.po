@@ -1631,6 +1631,10 @@ msgstr "Elemento"
 msgid "variant"
 msgstr "variante"
 
+#: comicsdb/models/credits.py:49
+msgid "credit"
+msgstr "credito"
+
 #: comicsdb/templates/comicsdb/history_list.html:24
 msgid "Change Type"
 msgstr "Tipo di Modifica"

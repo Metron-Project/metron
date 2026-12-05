@@ -577,7 +577,7 @@ class IssueDelete(PermissionRequiredMixin, DeleteView):
 
 class IssueHistory(HistoryListView):
     model = Issue
-    related_histories = [(Variant, "issue")]
+    related_histories = [(Variant, "issue", "name"), (Credits, "issue", "creator")]
 
 
 class _ReleaseWeekListBase(FilterableIssueListMixin, ListView):

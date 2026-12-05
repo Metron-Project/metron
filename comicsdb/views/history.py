@@ -13,8 +13,11 @@ class HistoryListView(LoginRequiredMixin, ListView):
     template_name = "comicsdb/history_list.html"
     paginate_by = 25
     context_object_name = "history_list"
-    #: ``(child_model, fk_name)`` pairs whose history is merged into this object's timeline,
-    #: e.g. ``[(Variant, "issue")]``. Child models must be tracked by django-simple-history.
+    #: ``(child_model, fk_name)`` or ``(child_model, fk_name, label_field)`` entries whose
+    #: history is merged into this object's timeline, e.g. ``[(Credits, "issue", "creator")]``.
+    #: ``label_field`` names the field shown in a child's label (a ForeignKey shows the
+    #: related object's name); without it the label is ``str(child)``. Child models must be
+    #: tracked by django-simple-history.
     related_histories = ()
 
     def setup(self, request, *args, **kwargs):
@@ -34,7 +37,7 @@ class HistoryListView(LoginRequiredMixin, ListView):
         if not self.related_histories:
             return queryset
         records = list(queryset)
-        for child_model, fk_name in self.related_histories:
+        for child_model, fk_name, *_label_field in self.related_histories:
             records.extend(
                 child_model.history.select_related("history_user").filter(
                     **{f"{fk_name}_id": self.obj.pk}
@@ -49,16 +52,51 @@ class HistoryListView(LoginRequiredMixin, ListView):
         model = record.instance_type
         return model, getattr(record, model._meta.pk.attname)
 
+    def _label_fields(self):
+        """Map each child model in ``related_histories`` to its label field (or ``None``)."""
+        return {
+            child_model: label_field[0] if label_field else None
+            for child_model, _fk_name, *label_field in self.related_histories
+        }
+
+    @staticmethod
+    def _prefetch_label_names(history_list, label_fields):
+        """Map ``(model, id) -> name`` for ForeignKey label fields, one query per model."""
+        ids_by_model = defaultdict(set)
+        for record in history_list:
+            label_field = label_fields.get(record.instance_type)
+            if label_field is None:
+                continue
+            field = record.instance_type._meta.get_field(label_field)
+            if isinstance(field, models.ForeignKey):
+                ids_by_model[field.related_model].add(getattr(record, field.attname))
+        return {
+            (related_model, obj.pk): str(obj)
+            for related_model, ids in ids_by_model.items()
+            for obj in related_model.objects.filter(pk__in=ids)
+        }
+
     def _label_records(self, history_list):
         """Set ``record.history_target`` to a label for the object each record belongs to."""
+        label_fields = self._label_fields()
+        names = self._prefetch_label_names(history_list, label_fields)
         for record in history_list:
             model = record.instance_type
             if model is self.model:
                 record.history_target = capfirst(model._meta.verbose_name)
+                continue
+            label_field = label_fields.get(model)
+            if label_field is None:
+                name = str(record.instance)
             else:
-                pk = getattr(record, model._meta.pk.attname)
-                name = str(record.instance) or f"#{pk}"
-                record.history_target = f"{capfirst(model._meta.verbose_name)}: {name}"
+                field = model._meta.get_field(label_field)
+                value = getattr(record, field.attname)
+                if isinstance(field, models.ForeignKey):
+                    name = names.get((field.related_model, value), value)
+                else:
+                    name = value
+            pk = getattr(record, model._meta.pk.attname)
+            record.history_target = f"{capfirst(model._meta.verbose_name)}: {name or f'#{pk}'}"
 
     def _extract_m2m_ids(self, field_name, value):
         """
