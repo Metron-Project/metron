@@ -11,7 +11,7 @@ from comicsdb.forms.team import TeamForm
 from comicsdb.models import Issue
 from comicsdb.models.team import Team
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
-from comicsdb.views.history import HistoryListView
+from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
@@ -109,6 +109,7 @@ class TeamDelete(PermissionRequiredMixin, DeleteView):
 
 class TeamHistory(HistoryListView):
     model = Team
+    related_histories = [ATTRIBUTION_HISTORY]
 
 
 class TeamMembersLoadMore(LazyLoadMixin):

@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.db.models import F
 from django.test import RequestFactory
@@ -13,6 +14,7 @@ from django.utils import timezone
 
 from comicsdb.models import (
     Arc,
+    Attribution,
     Character,
     Creator,
     Credits,
@@ -745,7 +747,7 @@ def test_issue_rating_fk_tracked(create_user, fc_series):
 # ForeignKey History View Resolution Tests
 
 
-def test_history_view_resolves_fk_names(create_user, dc_comics, marvel):
+def test_history_view_resolves_fk_names(create_user, dc_comics, marvel, no_history_merge):
     """Test that HistoryListView resolves ForeignKey IDs to names."""
 
     user = create_user()
@@ -795,7 +797,7 @@ def test_history_view_resolves_fk_names(create_user, dc_comics, marvel):
     assert change.new == str(marvel)
 
 
-def test_history_view_prefetch_fk_names(create_user, dc_comics, marvel):
+def test_history_view_prefetch_fk_names(create_user, dc_comics, marvel, no_history_merge):
     """Test that _prefetch_fk_names correctly batches queries."""
 
     user = create_user()
@@ -1038,17 +1040,35 @@ def test_issue_history_merged_pagination(auto_login_user, basic_issue, no_histor
     assert page2_list[-1].delta is None
 
 
-def test_history_view_without_related_histories_unchanged(auto_login_user, dc_comics):
-    """Views without related_histories keep the queryset and omit the Item column."""
+def test_publisher_history_shows_attributions(auto_login_user, dc_comics, marvel):
+    """Attributions show on their own object's page only, matched by content type and id."""
     client, _ = auto_login_user()
-    dc_comics.name = "DC"
-    dc_comics.save()
+    dc_type = ContentType.objects.get_for_model(Publisher)
+    attribution = Attribution.objects.create(
+        content_type=dc_type, object_id=dc_comics.pk, url="https://en.wikipedia.org/wiki/DC"
+    )
+    # Same object id, different content type: an Arc's attribution, not the publisher's.
+    Attribution.objects.create(
+        content_type=ContentType.objects.get_for_model(Arc),
+        object_id=dc_comics.pk,
+        source=Attribution.Source.GCD,
+        url="https://www.comics.org/",
+    )
+    Attribution.objects.create(
+        content_type=dc_type, object_id=marvel.pk, url="https://en.wikipedia.org/wiki/Marvel"
+    )
+    attribution.delete()
 
     resp = client.get(reverse("publisher:history", kwargs={"slug": dc_comics.slug}))
 
-    assert resp.context["has_related_history"] is False
-    assert b"<th>Item</th>" not in resp.content
-    assert resp.context["history_list"][0].delta is not None
+    assert resp.context["has_related_history"] is True
+    assert b"<th>Item</th>" in resp.content
+    entries = [
+        (r.history_target, r.display_history_type)
+        for r in resp.context["history_list"]
+        if r.instance_type is Attribution
+    ]
+    assert entries == [("Attribution: Wikipedia", "-")]
 
 
 # Credits in the Issue Timeline
@@ -1196,6 +1216,7 @@ def test_issue_history_credit_labels_constant_queries(auto_login_user, basic_iss
             Credits.objects.create(issue=basic_issue, creator=creator)
 
     add_credits(0, 2)
+    query_count()  # Warm caches, such as ContentType's.
     baseline = query_count()
     add_credits(2, 8)
     assert query_count() == baseline

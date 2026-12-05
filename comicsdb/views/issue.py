@@ -37,7 +37,7 @@ from comicsdb.services import (
     supports_reprint_sync,
 )
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
-from comicsdb.views.history import HistoryListView
+from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import FilterableIssueListMixin, LazyLoadMixin, SlugRedirectView
 from comicsdb.views.rating_annotations import annotate_issue_ratings
@@ -577,7 +577,11 @@ class IssueDelete(PermissionRequiredMixin, DeleteView):
 
 class IssueHistory(HistoryListView):
     model = Issue
-    related_histories = [(Variant, "issue", "name"), (Credits, "issue", "creator")]
+    related_histories = [
+        (Variant, "issue", "name"),
+        (Credits, "issue", "creator"),
+        ATTRIBUTION_HISTORY,
+    ]
 
 
 class _ReleaseWeekListBase(FilterableIssueListMixin, ListView):

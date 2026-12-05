@@ -10,7 +10,7 @@ from django.views.generic.edit import CreateView, DeleteView, UpdateView
 from comicsdb.forms.creator import CreatorForm
 from comicsdb.models import Creator, Credits, Issue, Series
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
-from comicsdb.views.history import HistoryListView
+from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
@@ -136,6 +136,7 @@ class CreatorDelete(PermissionRequiredMixin, DeleteView):
 
 class CreatorHistory(HistoryListView):
     model = Creator
+    related_histories = [ATTRIBUTION_HISTORY]
 
 
 class CreatorSeriesLoadMore(LazyLoadMixin):

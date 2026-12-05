@@ -234,7 +234,7 @@ def test_arc_history_shows_initial_creation(auto_login_user, create_user):
     assert resp.context["history_list"][0].history_type == "+"
 
 
-def test_arc_history_shows_updates(auto_login_user, create_user):
+def test_arc_history_shows_updates(auto_login_user, create_user, no_history_merge):
     """Test that history shows update records."""
     user = create_user()
     arc = Arc.objects.create(name="Test Arc", slug="test-arc", edited_by=user, created_by=user)
@@ -275,7 +275,7 @@ def test_arc_history_has_delta_information(auto_login_user, create_user):
     assert "desc" in field_names
 
 
-def test_arc_history_pagination(auto_login_user, create_user):
+def test_arc_history_pagination(auto_login_user, create_user, no_history_merge):
     """Test that history view is paginated correctly."""
     user = create_user()
     arc = Arc.objects.create(name="Test Arc", slug="test-arc", edited_by=user, created_by=user)
@@ -292,7 +292,7 @@ def test_arc_history_pagination(auto_login_user, create_user):
     assert len(resp.context["history_list"]) == 25
 
 
-def test_arc_history_second_page(auto_login_user, create_user):
+def test_arc_history_second_page(auto_login_user, create_user, no_history_merge):
     """Test that second page of history works correctly."""
     user = create_user()
     arc = Arc.objects.create(name="Test Arc", slug="test-arc", edited_by=user, created_by=user)

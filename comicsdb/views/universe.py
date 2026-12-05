@@ -12,7 +12,7 @@ from comicsdb.models.series import Series
 from comicsdb.models.team import Team
 from comicsdb.models.universe import Universe
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
-from comicsdb.views.history import HistoryListView
+from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
@@ -174,6 +174,7 @@ class UniverseDelete(PermissionRequiredMixin, DeleteView):
 
 class UniverseHistory(HistoryListView):
     model = Universe
+    related_histories = [ATTRIBUTION_HISTORY]
 
 
 class UniverseCharactersLoadMore(LazyLoadMixin):

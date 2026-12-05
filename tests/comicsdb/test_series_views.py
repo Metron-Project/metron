@@ -394,7 +394,9 @@ def test_series_history_context(auto_login_user, fc_series):
     assert resp.context["model_name"] == "series"
 
 
-def test_series_history_m2m_shows_names(auto_login_user, create_user, dc_comics, single_issue_type):
+def test_series_history_m2m_shows_names(
+    auto_login_user, create_user, dc_comics, single_issue_type, no_history_merge
+):
     """Test that M2M field changes show object names instead of IDs."""
     user = create_user()
     genre1 = Genre.objects.create(name="Action")

@@ -10,7 +10,7 @@ from comicsdb.forms.imprint import ImprintForm
 from comicsdb.models import Imprint, Series
 from comicsdb.models.issue import Issue
 from comicsdb.views.constants import PAGINATE_BY
-from comicsdb.views.history import HistoryListView
+from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
     AttributionUpdateMixin,
@@ -103,3 +103,4 @@ class ImprintDelete(PermissionRequiredMixin, DeleteView):
 
 class ImprintHistory(HistoryListView):
     model = Imprint
+    related_histories = [ATTRIBUTION_HISTORY]

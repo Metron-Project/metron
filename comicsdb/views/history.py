@@ -3,10 +3,17 @@ from dataclasses import replace
 from datetime import timedelta
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
 from django.views.generic import ListView
+
+from comicsdb.models.attribution import Attribution
+
+#: ``related_histories`` entry for the source attributions every catalog model can have.
+ATTRIBUTION_HISTORY = (Attribution, "content_object", "source")
 
 
 class HistoryListView(LoginRequiredMixin, ListView):
@@ -17,9 +24,10 @@ class HistoryListView(LoginRequiredMixin, ListView):
     context_object_name = "history_list"
     #: ``(child_model, fk_name)`` or ``(child_model, fk_name, label_field)`` entries whose
     #: history is merged into this object's timeline, e.g. ``[(Credits, "issue", "creator")]``.
-    #: ``label_field`` names the field shown in a child's label (a ForeignKey shows the
-    #: related object's name); without it the label is ``str(child)``. Child models must be
-    #: tracked by django-simple-history.
+    #: ``fk_name`` may name a ForeignKey or a GenericForeignKey. ``label_field`` names the
+    #: field shown in a child's label (a ForeignKey shows the related object's name, a
+    #: field with choices its display value); without it the label is ``str(child)``.
+    #: Child models must be tracked by django-simple-history.
     related_histories = ()
     #: In merged timelines, an object's records by the same user this close together are
     #: shown as one change, e.g. a credit's save followed by its role updates.
@@ -45,11 +53,23 @@ class HistoryListView(LoginRequiredMixin, ListView):
         for child_model, fk_name, *_label_field in self.related_histories:
             records.extend(
                 child_model.history.select_related("history_user").filter(
-                    **{f"{fk_name}_id": self.obj.pk}
+                    **self._child_filter(child_model, fk_name)
                 )
             )
         records.sort(key=lambda record: record.history_date, reverse=True)
         return self._merge_records(records)
+
+    def _child_filter(self, child_model, fk_name):
+        """Filter kwargs selecting ``child_model`` history that belongs to this object.
+
+        ``fk_name`` is a ForeignKey to this object, or a GenericForeignKey (e.g.
+        Attribution's ``content_object``), which is matched on content type and object id.
+        """
+        field = child_model._meta.get_field(fk_name)
+        if isinstance(field, GenericForeignKey):
+            content_type = ContentType.objects.get_for_model(self.model)
+            return {f"{field.ct_field}_id": content_type.pk, field.fk_field: self.obj.pk}
+        return {f"{fk_name}_id": self.obj.pk}
 
     def _merge_records(self, records):
         """Collapse each object's records from one edit into a single record.
@@ -160,6 +180,8 @@ class HistoryListView(LoginRequiredMixin, ListView):
                     name = names.get((field.related_model, value)) or (
                         _("#%(id)s (deleted)") % {"id": value}
                     )
+                elif field.choices:
+                    name = dict(field.flatchoices).get(value, value)
                 else:
                     name = value
             pk = getattr(record, model._meta.pk.attname)
