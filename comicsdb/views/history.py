@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import models
 from django.utils.text import capfirst
+from django.utils.translation import gettext as _
 from django.views.generic import ListView
 
 
@@ -55,14 +56,15 @@ class HistoryListView(LoginRequiredMixin, ListView):
 
         One edit can write several records for an object: saving a credit writes one, then
         each role add/remove writes another. Records of the same object by the same user,
-        each within ``merge_window`` of the one before, form a group shown as its newest
-        record, with:
+        all within ``merge_window`` of the group's first record, form a group shown as its
+        newest record, with:
 
         - ``display_history_type``: "-" if the group ends with a deletion, "+" if it starts
           with a creation, otherwise "~";
         - ``diff_base``: the record to diff against -- the object's record before the
-          group, or the group's first record for a new object, so a new credit's roles
-          still show; ``None`` when there is nothing to compare with.
+          group, or the group's creation record for a new object, so a new credit's roles
+          still show; ``None`` when there is nothing to compare with (e.g. the first edit
+          of an object created before it was tracked).
 
         Args:
             records: History records, newest first.
@@ -79,7 +81,9 @@ class HistoryListView(LoginRequiredMixin, ListView):
             if (
                 group
                 and record.history_user_id == group[-1].history_user_id
-                and record.history_date - group[-1].history_date <= self.merge_window
+                # Within the window of the group's first record, so a stream of quick
+                # edits can't chain into one long entry.
+                and record.history_date - group[0].history_date <= self.merge_window
             ):
                 group.append(record)
                 continue
@@ -98,7 +102,10 @@ class HistoryListView(LoginRequiredMixin, ListView):
             else:
                 newest.display_history_type = "~"
             base = bases[id(group)]
-            newest.diff_base = base or (group[0] if len(group) > 1 else None)
+            if base is None and len(group) > 1 and group[0].history_type == "+":
+                # A new object: diff against its creation, so e.g. a new credit's roles show.
+                base = group[0]
+            newest.diff_base = base
             merged.append(newest)
         merged.sort(key=lambda record: record.history_date, reverse=True)
         return merged
@@ -149,7 +156,10 @@ class HistoryListView(LoginRequiredMixin, ListView):
                 field = model._meta.get_field(label_field)
                 value = getattr(record, field.attname)
                 if isinstance(field, models.ForeignKey):
-                    name = names.get((field.related_model, value), value)
+                    # The related object may have been deleted since.
+                    name = names.get((field.related_model, value)) or (
+                        _("#%(id)s (deleted)") % {"id": value}
+                    )
                 else:
                     name = value
             pk = getattr(record, model._meta.pk.attname)

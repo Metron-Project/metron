@@ -9,6 +9,7 @@ from django.db.models import F
 from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from comicsdb.models import (
     Arc,
@@ -1198,3 +1199,64 @@ def test_issue_history_credit_labels_constant_queries(auto_login_user, basic_iss
     baseline = query_count()
     add_credits(2, 8)
     assert query_count() == baseline
+
+
+def test_issue_history_untracked_credit_first_edit_has_no_diff(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    """A credit from before tracking has no baseline: its first edit shows no (wrong) diff."""
+    writer, artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    credit.role.add(writer)
+    Credits.history.filter(id=credit.pk).delete()
+    credit.role.set([artist])  # A remove record, then an add record.
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    (entry,) = [r for r in history_list if r.instance_type is Credits]
+    assert entry.display_history_type == "~"
+    assert entry.delta is None
+
+
+def test_issue_history_merge_window_measured_from_first_record(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    """Edits a few seconds apart can't chain into one entry spanning longer than the window."""
+    writer, artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    _age_history(Credits.history.all())
+    _age_history(basic_issue.history.all(), minutes=20)
+    start = timezone.now()
+    for seconds, change in ((0, "save"), (3, writer), (6, artist)):
+        credit._history_date = start + timedelta(seconds=seconds)
+        if change == "save":
+            credit.save()
+        else:
+            credit.role.add(change)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    edits = [r for r in history_list if r.instance_type is Credits][:-1]  # Drop the creation.
+    assert [[(c.old, c.new) for c in r.delta.changes] for r in edits] == [
+        [("Writer", "Writer, Artist")],
+        [([], "Writer")],
+    ]
+
+
+def test_issue_history_labels_credit_of_deleted_creator(
+    auto_login_user, basic_issue, john_byrne, no_history_merge
+):
+    client, _ = auto_login_user()
+    Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    creator_id = john_byrne.pk
+    john_byrne.delete()  # Cascades to the credit.
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    assert [r.history_target for r in history_list] == [
+        f"Credit: #{creator_id} (deleted)",
+        f"Credit: #{creator_id} (deleted)",
+        "Issue",
+    ]

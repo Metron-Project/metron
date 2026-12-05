@@ -1627,6 +1627,11 @@ msgstr "Utente"
 msgid "Item"
 msgstr "Elemento"
 
+#: comicsdb/views/history.py:161
+#, python-format
+msgid "#%(id)s (deleted)"
+msgstr "#%(id)s (eliminato)"
+
 #: comicsdb/models/variant.py:28
 msgid "variant"
 msgstr "variante"

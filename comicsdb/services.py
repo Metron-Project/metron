@@ -11,12 +11,16 @@ from django.apps import apps
 from django.contrib import messages
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
+from django.utils.text import Truncator
 from django.utils.translation import gettext as _
 
 from comicsdb.models import Credits, Issue, Role
 from comicsdb.models.series import SeriesType
 
 LOGGER = logging.getLogger(__name__)
+
+# django-simple-history's history_change_reason is a CharField(max_length=100).
+CHANGE_REASON_MAX_LENGTH = 100
 
 
 # Publishers whose credits must not be copied between issues.
@@ -126,8 +130,14 @@ def copy_credits(
             for new_credit, credit in zip(new_credits, source_credits, strict=True)
             for role in credit.role.all()
         )
-        history = Credits.history.bulk_history_create(
-            new_credits, default_user=user, default_change_reason=change_reason
+        # Returns None when django-simple-history is disabled.
+        history = (
+            Credits.history.bulk_history_create(
+                new_credits,
+                default_user=user,
+                default_change_reason=Truncator(change_reason).chars(CHANGE_REASON_MAX_LENGTH),
+            )
+            or []
         )
         history_by_credit = {record.id: record for record in history}
         role_history.objects.bulk_create(
@@ -138,6 +148,7 @@ def copy_credits(
                 role_id=row.role_id,
             )
             for row in new_roles
+            if row.credits_id in history_by_credit
         )
         issue.edited_by = user
         issue.save(update_fields=["edited_by", "modified"])

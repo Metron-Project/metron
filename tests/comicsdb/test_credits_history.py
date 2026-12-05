@@ -5,6 +5,7 @@ from django.urls import reverse
 from rest_framework import status
 
 from comicsdb.models.credits import Credits, Role
+from comicsdb.services import CHANGE_REASON_MAX_LENGTH, copy_credits
 
 HTML_REDIRECT_CODE = 302
 
@@ -130,3 +131,46 @@ def test_api_credit_history_user(
     assert user is not None
     assert user.is_staff
     assert _role_ids(credit.history.first()) == {writer.pk}
+
+
+def test_copy_credits_truncates_long_change_reason(basic_issue, john_byrne, writer, create_user):
+    """A long series name can't push the change reason past the column's 100 characters."""
+    user = create_user()
+    source = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    source.role.add(writer)
+    target = type(basic_issue).objects.create(
+        series=basic_issue.series,
+        number="2",
+        slug="final-crisis-2",
+        cover_date=basic_issue.cover_date,
+        created_by=user,
+        edited_by=user,
+    )
+
+    copy_credits(target, [source], user, change_reason="Copied from " + "X" * 200)
+
+    record = Credits.objects.get(issue=target).history.get()
+    assert len(record.history_change_reason) == CHANGE_REASON_MAX_LENGTH
+    assert record.history_change_reason.startswith("Copied from XXX")
+    assert _role_ids(record) == {writer.pk}
+
+
+def test_copy_credits_without_history(settings, basic_issue, john_byrne, writer, create_user):
+    settings.SIMPLE_HISTORY_ENABLED = False
+    user = create_user()
+    source = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    source.role.add(writer)
+    target = type(basic_issue).objects.create(
+        series=basic_issue.series,
+        number="2",
+        slug="final-crisis-2",
+        cover_date=basic_issue.cover_date,
+        created_by=user,
+        edited_by=user,
+    )
+
+    copy_credits(target, [source], user)
+
+    copied = Credits.objects.get(issue=target)
+    assert list(copied.role.all()) == [writer]
+    assert not copied.history.exists()
