@@ -1624,6 +1624,14 @@ msgid "User"
 msgstr "Utente"
 
 #: comicsdb/templates/comicsdb/history_list.html:23
+msgid "Item"
+msgstr "Elemento"
+
+#: comicsdb/models/variant.py:28
+msgid "variant"
+msgstr "variante"
+
+#: comicsdb/templates/comicsdb/history_list.html:24
 msgid "Change Type"
 msgstr "Tipo di Modifica"
 
