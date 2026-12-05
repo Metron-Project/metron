@@ -3,7 +3,9 @@ import logging
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 from djmoney.models.fields import MoneyField
+from simple_history.models import HistoricalRecords
 from sorl.thumbnail import ImageField
 
 from comicsdb.models.issue import Issue
@@ -19,9 +21,11 @@ class Variant(models.Model):
     price = MoneyField("Price", max_digits=8, decimal_places=2, blank=True, null=True)
     sku = models.CharField("Distributor SKU", max_length=12, blank=True)
     upc = models.CharField("UPC Code", max_length=20, blank=True, validators=[validate_upc_format])
+    history = HistoricalRecords()
 
     class Meta:
         ordering = ["issue", "name"]
+        verbose_name = _("variant")
 
     def __str__(self) -> str:
         return self.name
