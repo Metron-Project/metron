@@ -6,6 +6,8 @@ from django.utils.translation import gettext_lazy as _
 from knox.models import AbstractAuthToken
 from sorl.thumbnail import ImageField
 
+from metron.storage_backends import UniqueUploadTo
+
 # (min_cents, slug, display_name, daily_limit), ordered by descending threshold so
 # tier_for_amount can return on the first match ("round down to the nearest
 # qualifying tier"). Mega Sponsor is a flat ceiling at $25+, not a per-dollar formula.
@@ -58,7 +60,7 @@ class CustomUserManager(BaseUserManager):
 class CustomUser(AbstractUser):
     email_confirmed = models.BooleanField(db_default=False)
     bio = models.TextField(blank=True)
-    image = ImageField(upload_to="user/", blank=True)
+    image = ImageField(upload_to=UniqueUploadTo("user/"), blank=True)
     supporter_until = models.DateTimeField(blank=True, null=True)
     supporter_tier = models.CharField(
         max_length=20,

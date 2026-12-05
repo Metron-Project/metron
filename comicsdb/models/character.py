@@ -18,13 +18,14 @@ from comicsdb.models.common import CommonInfo, pre_save_slug
 from comicsdb.models.creator import Creator
 from comicsdb.models.team import Team
 from comicsdb.models.universe import Universe
+from metron.storage_backends import UniqueUploadTo
 from users.models import CustomUser
 
 LOGGER = logging.getLogger(__name__)
 
 
 class Character(CommonInfo):
-    image = ImageField(upload_to="character/%Y/%m/%d/", blank=True)
+    image = ImageField(upload_to=UniqueUploadTo("character/%Y/%m/%d/"), blank=True)
     alias = ArrayField(models.CharField(max_length=100), blank=True, default=list)
     creators = models.ManyToManyField(Creator, blank=True, related_name="characters")
     teams = models.ManyToManyField(Team, blank=True, related_name="characters")
