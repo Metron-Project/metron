@@ -1,6 +1,6 @@
 # ruff: noqa: PLC0415
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from django.contrib.auth.models import Group, Permission
@@ -17,9 +17,16 @@ from comicsdb.models.issue import Issue
 from comicsdb.models.publisher import Publisher
 from comicsdb.models.series import Series, SeriesType
 from comicsdb.models.team import Team
+from comicsdb.views.history import HistoryListView
 from users.models import CustomUser
 
 NUMBER_OF_ISSUES = 35
+
+
+@pytest.fixture
+def no_history_merge(monkeypatch):
+    """Show every history record separately, for tests that edit in quick succession."""
+    monkeypatch.setattr(HistoryListView, "merge_window", timedelta(0))
 
 
 @pytest.fixture

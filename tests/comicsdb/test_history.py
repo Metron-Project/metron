@@ -1,7 +1,11 @@
 """Tests for django-simple-history integration."""
 
+from datetime import timedelta
+
+import pytest
 from django.contrib.auth import get_user_model
 from django.db import connection
+from django.db.models import F
 from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -944,7 +948,7 @@ def _issue_history(client, issue, page=None):
     return client.get(url, {"page": page} if page else {})
 
 
-def test_issue_history_merges_variant_records(auto_login_user, basic_issue):
+def test_issue_history_merges_variant_records(auto_login_user, basic_issue, no_history_merge):
     """Issue and variant records share one timeline, newest first, with labels."""
     client, _ = auto_login_user()
     Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
@@ -961,7 +965,9 @@ def test_issue_history_merges_variant_records(auto_login_user, basic_issue):
     assert b"<th>Item</th>" in resp.content
 
 
-def test_issue_history_variant_delta_compares_same_variant(auto_login_user, basic_issue):
+def test_issue_history_variant_delta_compares_same_variant(
+    auto_login_user, basic_issue, no_history_merge
+):
     """A variant's delta is against its own previous record, not an interleaved one."""
     client, _ = auto_login_user()
     variant = Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
@@ -986,7 +992,7 @@ def test_issue_history_variant_delta_compares_same_variant(auto_login_user, basi
     assert other_create.delta is None
 
 
-def test_issue_history_includes_deleted_variants(auto_login_user, basic_issue):
+def test_issue_history_includes_deleted_variants(auto_login_user, basic_issue, no_history_merge):
     client, _ = auto_login_user()
     variant = Variant.objects.create(issue=basic_issue, name="Cover B", image="variants/b.jpg")
     variant.delete()
@@ -1004,7 +1010,7 @@ def test_issue_history_includes_deleted_variants(auto_login_user, basic_issue):
     assert b'onclick="showChanges(' not in resp.content
 
 
-def test_issue_history_merged_pagination(auto_login_user, basic_issue):
+def test_issue_history_merged_pagination(auto_login_user, basic_issue, no_history_merge):
     """A page's last record diffs against its predecessor on the next page."""
     client, _ = auto_login_user()
     variant = Variant.objects.create(issue=basic_issue, name="V0", image="variants/v.jpg")
@@ -1063,27 +1069,112 @@ def test_issue_history_labels_credits_by_creator(
     ]
 
 
-def test_issue_history_credit_role_change_shows_role_names(
-    auto_login_user, basic_issue, john_byrne
+def _age_history(queryset, minutes=10):
+    """Move records back in time, so later edits fall outside the merge window."""
+    queryset.update(history_date=F("history_date") - timedelta(minutes=minutes))
+
+
+@pytest.fixture
+def writer_and_artist(db):
+    return Role.objects.create(name="Writer", order=10), Role.objects.create(
+        name="Artist", order=20
+    )
+
+
+def test_issue_history_credit_role_change_is_one_entry(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
 ):
+    """role.set() writes a remove and an add record; they show as one Writer -> Artist change."""
+    writer, artist = writer_and_artist
     client, _ = auto_login_user()
-    writer = Role.objects.create(name="Writer", order=10)
-    artist = Role.objects.create(name="Artist", order=20)
     credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
     credit.role.add(writer)
+    _age_history(Credits.history.all())
+    _age_history(basic_issue.history.all(), minutes=20)
     credit.role.set([artist])
 
     history_list = _issue_history(client, basic_issue).context["history_list"]
 
-    role_changes = [
-        (c.old, c.new)
-        for record in history_list
-        if record.delta
-        for c in record.delta.changes
-        if c.field == "role"
+    edit, create, _issue = history_list
+    assert (edit.history_target, edit.display_history_type) == ("Credit: John Byrne", "~")
+    assert [(c.field, c.old, c.new) for c in edit.delta.changes] == [("role", "Writer", "Artist")]
+    # The credit's creation and first role add are one "Created" entry showing the role.
+    assert create.display_history_type == "+"
+    assert [(c.field, c.old, c.new) for c in create.delta.changes] == [("role", [], "Writer")]
+
+
+def test_issue_history_new_credit_via_form_is_one_entry(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    writer, _artist = writer_and_artist
+    _age_history(basic_issue.history.all())
+    client, user = auto_login_user()
+    data = {
+        "series": basic_issue.series.pk,
+        "number": basic_issue.number,
+        "cover_date": basic_issue.cover_date,
+        "rating": basic_issue.rating.pk,
+        **{
+            f"{prefix}-{field}": "0"
+            for prefix in ("credits", "variants", "attribution")
+            for field in ("TOTAL_FORMS", "INITIAL_FORMS")
+        },
+        "credits-TOTAL_FORMS": "1",
+        "credits-0-creator": john_byrne.pk,
+        "credits-0-role": [writer.pk],
+    }
+    client.post(reverse("issue:update", kwargs={"slug": basic_issue.slug}), data=data)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    credit_entries = [r for r in history_list if r.instance_type is Credits]
+    assert len(credit_entries) == 1
+    (entry,) = credit_entries
+    assert entry.display_history_type == "+"
+    assert entry.history_user == user
+    assert [(c.field, c.new) for c in entry.delta.changes] == [("role", "Writer")]
+
+
+def test_issue_history_does_not_merge_other_users_or_later_edits(
+    auto_login_user, basic_issue, john_byrne, create_user, writer_and_artist
+):
+    writer, artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    _age_history(Credits.history.all())
+    # Outside the merge window: a separate entry.
+    credit.role.add(writer)
+    # Inside the window but by another user: also separate.
+    credit._history_user = create_user()
+    credit.role.add(artist)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    credit_entries = [r for r in history_list if r.instance_type is Credits]
+    assert [r.display_history_type for r in credit_entries] == ["~", "~", "+"]
+    assert [[(c.old, c.new) for c in r.delta.changes] for r in credit_entries[:2]] == [
+        [("Writer", "Writer, Artist")],
+        [([], "Writer")],
     ]
-    # Each role add/remove is its own record; role ids are shown as names.
-    assert role_changes == [([], "Artist"), ("Writer", []), ([], "Writer")]
+    assert credit_entries[2].delta is None
+
+
+def test_issue_history_deleted_credit_shows_deleted(
+    auto_login_user, basic_issue, john_byrne, writer_and_artist
+):
+    writer, _artist = writer_and_artist
+    client, _ = auto_login_user()
+    credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    credit.role.add(writer)
+    _age_history(Credits.history.all())
+    credit.delete()
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    deleted = history_list[0]
+    assert (deleted.history_target, deleted.display_history_type) == ("Credit: John Byrne", "-")
+    # Deleting a credit removes its roles first, so the deletion shows them going.
+    assert [(c.field, c.old, c.new) for c in deleted.delta.changes] == [("role", "Writer", [])]
 
 
 def test_issue_history_credit_labels_constant_queries(auto_login_user, basic_issue, create_user):

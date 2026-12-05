@@ -1,5 +1,6 @@
 from collections import defaultdict
 from dataclasses import replace
+from datetime import timedelta
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import models
@@ -19,6 +20,9 @@ class HistoryListView(LoginRequiredMixin, ListView):
     #: related object's name); without it the label is ``str(child)``. Child models must be
     #: tracked by django-simple-history.
     related_histories = ()
+    #: In merged timelines, an object's records by the same user this close together are
+    #: shown as one change, e.g. a credit's save followed by its role updates.
+    merge_window = timedelta(seconds=5)
 
     def setup(self, request, *args, **kwargs):
         """Initialize attributes shared by all view methods."""
@@ -44,7 +48,60 @@ class HistoryListView(LoginRequiredMixin, ListView):
                 )
             )
         records.sort(key=lambda record: record.history_date, reverse=True)
-        return records
+        return self._merge_records(records)
+
+    def _merge_records(self, records):
+        """Collapse each object's records from one edit into a single record.
+
+        One edit can write several records for an object: saving a credit writes one, then
+        each role add/remove writes another. Records of the same object by the same user,
+        each within ``merge_window`` of the one before, form a group shown as its newest
+        record, with:
+
+        - ``display_history_type``: "-" if the group ends with a deletion, "+" if it starts
+          with a creation, otherwise "~";
+        - ``diff_base``: the record to diff against -- the object's record before the
+          group, or the group's first record for a new object, so a new credit's roles
+          still show; ``None`` when there is nothing to compare with.
+
+        Args:
+            records: History records, newest first.
+
+        Returns:
+            The groups' newest records, newest first.
+        """
+        groups = []  # Oldest first; each group is oldest first.
+        latest_group = {}  # (model, pk) -> that object's most recent group so far.
+        bases = {}  # id(group) -> the object's record before the group.
+        for record in reversed(records):
+            key = self._record_key(record)
+            group = latest_group.get(key)
+            if (
+                group
+                and record.history_user_id == group[-1].history_user_id
+                and record.history_date - group[-1].history_date <= self.merge_window
+            ):
+                group.append(record)
+                continue
+            new_group = [record]
+            bases[id(new_group)] = group[-1] if group else None
+            latest_group[key] = new_group
+            groups.append(new_group)
+
+        merged = []
+        for group in groups:
+            newest = group[-1]
+            if newest.history_type == "-":
+                newest.display_history_type = "-"
+            elif group[0].history_type == "+":
+                newest.display_history_type = "+"
+            else:
+                newest.display_history_type = "~"
+            base = bases[id(group)]
+            newest.diff_base = base or (group[0] if len(group) > 1 else None)
+            merged.append(newest)
+        merged.sort(key=lambda record: record.history_date, reverse=True)
+        return merged
 
     @staticmethod
     def _record_key(record):
@@ -249,22 +306,16 @@ class HistoryListView(LoginRequiredMixin, ListView):
             older = history_list[i + 1] if i + 1 < len(history_list) else next_record
             record.delta = record.diff_against(older) if older else None
 
-    def _attach_merged_deltas(self, history_list, all_records):
-        """Set ``record.delta`` to the diff against the same object's previous record.
+    @staticmethod
+    def _attach_merged_deltas(history_list):
+        """Set ``record.delta`` to the diff against ``record.diff_base`` (see _merge_records).
 
         Used for merged timelines, where neighbouring records can belong to different
-        objects. ``all_records`` is the full, unpaginated list (newest first), so a page's
-        records find their predecessors on later pages too.
+        objects; ``diff_base`` was found in the full, unpaginated timeline, so it can be on
+        another page.
         """
-        older_by_record = {}
-        last_seen = {}
-        for record in reversed(all_records):
-            key = self._record_key(record)
-            older_by_record[id(record)] = last_seen.get(key)
-            last_seen[key] = record
         for record in history_list:
-            older = older_by_record.get(id(record))
-            record.delta = record.diff_against(older) if older else None
+            record.delta = record.diff_against(record.diff_base) if record.diff_base else None
 
     def _resolve_change(self, change, fk_cache, m2m_cache, model=None):
         """Return ``change`` with FK and M2M ids in old/new replaced by object names."""
@@ -289,11 +340,13 @@ class HistoryListView(LoginRequiredMixin, ListView):
 
         history_list = list(context["history_list"])
         if self.related_histories:
-            self._attach_merged_deltas(history_list, self.object_list)
+            self._attach_merged_deltas(history_list)
             self._label_records(history_list)
         else:
             next_record = self._get_next_record(context.get("page_obj"), history_list)
             self._attach_deltas(history_list, next_record)
+            for record in history_list:
+                record.display_history_type = record.history_type
 
         # Prefetch all FK and M2M names in batch to avoid N+1 queries
         fk_cache = self._prefetch_fk_names(history_list)

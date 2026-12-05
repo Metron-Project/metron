@@ -40,11 +40,11 @@
                                 </td>
                                 {% if has_related_history %}<td>{{ history.history_target }}</td>{% endif %}
                                 <td>
-                                    {% if history.history_type == "+" %}
+                                    {% if history.display_history_type == "+" %}
                                         <span class="tag is-success">{% trans "Created" %}</span>
-                                    {% elif history.history_type == "~" %}
+                                    {% elif history.display_history_type == "~" %}
                                         <span class="tag is-info">{% trans "Updated" %}</span>
-                                    {% elif history.history_type == "-" %}
+                                    {% elif history.display_history_type == "-" %}
                                         <span class="tag is-danger">{% trans "Deleted" %}</span>
                                     {% endif %}
                                 </td>
