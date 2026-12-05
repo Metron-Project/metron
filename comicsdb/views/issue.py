@@ -467,7 +467,12 @@ class IssueDuplicateCreditsView(LoginRequiredMixin, View):
             return redirect
 
         to_copy, skipped = split_variant_cover_credits(previous_credits, issue)
-        copy_credits(issue, to_copy, request.user)
+        copy_credits(
+            issue,
+            to_copy,
+            request.user,
+            change_reason=f"Copied from {previous_issue}",
+        )
         LOGGER.info(
             "Duplicated %d credit(s) from %s to %s by %s (skipped %d cover credit(s))",
             len(to_copy),
