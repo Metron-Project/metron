@@ -1640,6 +1640,10 @@ msgstr "variante"
 msgid "credit"
 msgstr "credito"
 
+#: comicsdb/models/attribution.py:26
+msgid "attribution"
+msgstr "attribuzione"
+
 #: comicsdb/templates/comicsdb/history_list.html:24
 msgid "Change Type"
 msgstr "Tipo di Modifica"

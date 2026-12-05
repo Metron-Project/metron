@@ -253,7 +253,7 @@ def test_character_history_context(auto_login_user, superman):
 
 
 def test_character_history_m2m_shows_names(
-    auto_login_user, create_user, john_byrne, walter_simonson
+    auto_login_user, create_user, john_byrne, walter_simonson, no_history_merge
 ):
     """Test that M2M field changes show object names instead of IDs."""
     user = create_user()

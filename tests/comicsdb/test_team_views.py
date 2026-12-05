@@ -206,7 +206,9 @@ def test_team_history_context(auto_login_user, teen_titans):
     assert resp.context["model_name"] == "team"
 
 
-def test_team_history_m2m_shows_names(auto_login_user, create_user, john_byrne, walter_simonson):
+def test_team_history_m2m_shows_names(
+    auto_login_user, create_user, john_byrne, walter_simonson, no_history_merge
+):
     """Test that M2M field changes show object names instead of IDs."""
     user = create_user()
     team = Team.objects.create(

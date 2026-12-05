@@ -15,7 +15,7 @@ from comicsdb.models.publisher import Publisher
 from comicsdb.models.series import Series
 from comicsdb.models.universe import Universe
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
-from comicsdb.views.history import HistoryListView
+from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
     AttributionUpdateMixin,
@@ -162,6 +162,7 @@ class PublisherDelete(PermissionRequiredMixin, DeleteView):
 
 class PublisherHistory(HistoryListView):
     model = Publisher
+    related_histories = [ATTRIBUTION_HISTORY]
 
 
 class PublisherImprintsLoadMore(LazyLoadMixin):

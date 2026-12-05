@@ -20,7 +20,7 @@
                         <tr>
                             <th>{% trans "Date" %}</th>
                             <th>{% trans "User" %}</th>
-                            {% if has_related_history %}<th>{% trans "Item" %}</th>{% endif %}
+                            <th>{% trans "Item" %}</th>
                             <th>{% trans "Change Type" %}</th>
                             <th>{% trans "Actions" %}</th>
                         </tr>
@@ -38,7 +38,7 @@
                                         <span class="has-text-grey-light">{% trans "Unknown" %}</span>
                                     {% endif %}
                                 </td>
-                                {% if has_related_history %}<td>{{ history.history_target }}</td>{% endif %}
+                                <td>{{ history.history_target }}</td>
                                 <td>
                                     {% if history.display_history_type == "+" %}
                                         <span class="tag is-success">{% trans "Created" %}</span>
@@ -58,7 +58,7 @@
                             </tr>
                             {% if history.delta.changes %}
                                 <tr id="changes-{{ forloop.counter }}" style="display: none;">
-                                    <td colspan="{% if has_related_history %}5{% else %}4{% endif %}">
+                                    <td colspan="5">
                                         <div class="content">
                                             <h4 class="title is-6">{% trans "Changed Fields:" %}</h4>
                                             <ul>

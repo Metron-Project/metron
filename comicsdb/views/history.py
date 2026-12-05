@@ -3,26 +3,38 @@ from dataclasses import replace
 from datetime import timedelta
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
 from django.views.generic import ListView
 
+from comicsdb.models.attribution import Attribution
+
+#: ``related_histories`` entry for the source attributions every catalog model can have.
+ATTRIBUTION_HISTORY = (Attribution, "content_object", "source")
+
 
 class HistoryListView(LoginRequiredMixin, ListView):
-    """Generic view to display edit history for models with django-simple-history."""
+    """Generic view to display edit history for models with django-simple-history.
+
+    The timeline merges the object's history with its children's (``related_histories``)
+    and shows each edit as one entry (see ``_merge_records``).
+    """
 
     template_name = "comicsdb/history_list.html"
     paginate_by = 25
     context_object_name = "history_list"
     #: ``(child_model, fk_name)`` or ``(child_model, fk_name, label_field)`` entries whose
     #: history is merged into this object's timeline, e.g. ``[(Credits, "issue", "creator")]``.
-    #: ``label_field`` names the field shown in a child's label (a ForeignKey shows the
-    #: related object's name); without it the label is ``str(child)``. Child models must be
-    #: tracked by django-simple-history.
+    #: ``fk_name`` may name a ForeignKey or a GenericForeignKey. ``label_field`` names the
+    #: field shown in a child's label (a ForeignKey shows the related object's name, a
+    #: field with choices its display value); without it the label is ``str(child)``.
+    #: Child models must be tracked by django-simple-history.
     related_histories = ()
-    #: In merged timelines, an object's records by the same user this close together are
-    #: shown as one change, e.g. a credit's save followed by its role updates.
+    #: An object's records by the same user this close together are shown as one change,
+    #: e.g. a credit's save followed by its role updates.
     merge_window = timedelta(seconds=5)
 
     def setup(self, request, *args, **kwargs):
@@ -32,24 +44,31 @@ class HistoryListView(LoginRequiredMixin, ListView):
         self.obj = self.model.objects.get(slug=self.kwargs["slug"])
 
     def get_queryset(self):
-        """Get the history for the object with optimized queries.
-
-        With ``related_histories`` this is a list merging the object's history with its
-        children's (deleted children included), newest first.
+        """Return the object's and its children's history (deleted children included) as a
+        list of merged edits, newest first.
         """
         # Use select_related to avoid N+1 queries on history_user
-        queryset = self.obj.history.select_related("history_user").all()
-        if not self.related_histories:
-            return queryset
-        records = list(queryset)
+        records = list(self.obj.history.select_related("history_user"))
         for child_model, fk_name, *_label_field in self.related_histories:
             records.extend(
                 child_model.history.select_related("history_user").filter(
-                    **{f"{fk_name}_id": self.obj.pk}
+                    **self._child_filter(child_model, fk_name)
                 )
             )
         records.sort(key=lambda record: record.history_date, reverse=True)
         return self._merge_records(records)
+
+    def _child_filter(self, child_model, fk_name):
+        """Filter kwargs selecting ``child_model`` history that belongs to this object.
+
+        ``fk_name`` is a ForeignKey to this object, or a GenericForeignKey (e.g.
+        Attribution's ``content_object``), which is matched on content type and object id.
+        """
+        field = child_model._meta.get_field(fk_name)
+        if isinstance(field, GenericForeignKey):
+            content_type = ContentType.objects.get_for_model(self.model)
+            return {f"{field.ct_field}_id": content_type.pk, field.fk_field: self.obj.pk}
+        return {f"{fk_name}_id": self.obj.pk}
 
     def _merge_records(self, records):
         """Collapse each object's records from one edit into a single record.
@@ -160,6 +179,8 @@ class HistoryListView(LoginRequiredMixin, ListView):
                     name = names.get((field.related_model, value)) or (
                         _("#%(id)s (deleted)") % {"id": value}
                     )
+                elif field.choices:
+                    name = self._choice_display(field, value)
                 else:
                     name = value
             pk = getattr(record, model._meta.pk.attname)
@@ -295,44 +316,36 @@ class HistoryListView(LoginRequiredMixin, ListView):
             return value
         return fk_cache.get((field.related_model, field_name), {}).get(value, value)
 
-    def _get_next_record(self, page_obj, history_list):
-        """Return the record just after this page (to diff the page's last record against)."""
-        if not (page_obj and page_obj.has_next() and history_list):
-            return None
-        # Index instead of paginating again, to avoid an expensive count() query.
-        try:
-            return self.get_queryset()[page_obj.number * self.paginate_by]
-        except IndexError, AttributeError:
-            return None
-
-    @staticmethod
-    def _attach_deltas(history_list, next_record):
-        """Set ``record.delta`` to the diff against the previous (older) record.
-
-        The page's last record is diffed against ``next_record`` (the first record
-        of the next page), or gets no delta if there isn't one.
-        """
-        for i, record in enumerate(history_list):
-            older = history_list[i + 1] if i + 1 < len(history_list) else next_record
-            record.delta = record.diff_against(older) if older else None
-
     @staticmethod
     def _attach_merged_deltas(history_list):
         """Set ``record.delta`` to the diff against ``record.diff_base`` (see _merge_records).
 
-        Used for merged timelines, where neighbouring records can belong to different
-        objects; ``diff_base`` was found in the full, unpaginated timeline, so it can be on
-        another page.
+        Neighbouring records can belong to different objects; ``diff_base`` was found in the
+        full, unpaginated timeline, so it can be on another page.
         """
         for record in history_list:
             record.delta = record.diff_against(record.diff_base) if record.diff_base else None
 
+    @staticmethod
+    def _choice_display(field, value):
+        """Return the display value of ``value`` for a field with choices, e.g. "Wikipedia"."""
+        return dict(field.flatchoices).get(value, value)
+
+    def _resolve_choice_value(self, field_name, value, model=None):
+        """Replace a choices field's stored value (e.g. "W") with its display value."""
+        field = self._get_field(field_name, models.Field, model)
+        if field is None or not field.choices:
+            return value
+        return self._choice_display(field, value)
+
     def _resolve_change(self, change, fk_cache, m2m_cache, model=None):
-        """Return ``change`` with FK and M2M ids in old/new replaced by object names."""
+        """Return ``change`` with FK and M2M ids, and choice values, replaced by names."""
         resolved_old = self._resolve_fk_value(change.field, change.old, fk_cache, model)
         resolved_new = self._resolve_fk_value(change.field, change.new, fk_cache, model)
         resolved_old = self._resolve_m2m_value(change.field, resolved_old, m2m_cache, model)
         resolved_new = self._resolve_m2m_value(change.field, resolved_new, m2m_cache, model)
+        resolved_old = self._resolve_choice_value(change.field, resolved_old, model)
+        resolved_new = self._resolve_choice_value(change.field, resolved_new, model)
         if resolved_old == change.old and resolved_new == change.new:
             return change
         return replace(change, old=resolved_old, new=resolved_new)
@@ -346,17 +359,9 @@ class HistoryListView(LoginRequiredMixin, ListView):
         context["object"] = self.obj
         context["model_name"] = self.model._meta.verbose_name
 
-        context["has_related_history"] = bool(self.related_histories)
-
         history_list = list(context["history_list"])
-        if self.related_histories:
-            self._attach_merged_deltas(history_list)
-            self._label_records(history_list)
-        else:
-            next_record = self._get_next_record(context.get("page_obj"), history_list)
-            self._attach_deltas(history_list, next_record)
-            for record in history_list:
-                record.display_history_type = record.history_type
+        self._attach_merged_deltas(history_list)
+        self._label_records(history_list)
 
         # Prefetch all FK and M2M names in batch to avoid N+1 queries
         fk_cache = self._prefetch_fk_names(history_list)

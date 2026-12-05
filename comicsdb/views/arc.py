@@ -11,7 +11,7 @@ from comicsdb.forms.arc import ArcForm
 from comicsdb.models.arc import Arc
 from comicsdb.models.issue import Issue
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
-from comicsdb.views.history import HistoryListView
+from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
@@ -109,6 +109,7 @@ class ArcDelete(PermissionRequiredMixin, DeleteView):
 
 class ArcHistory(HistoryListView):
     model = Arc
+    related_histories = [ATTRIBUTION_HISTORY]
 
 
 class ArcIssuesLoadMore(LazyLoadMixin):
