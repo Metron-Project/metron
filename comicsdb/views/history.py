@@ -1,4 +1,5 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.shortcuts import get_object_or_404
 from django.views.generic import ListView
 
 from comicsdb import history_diff
@@ -30,7 +31,7 @@ class HistoryListView(LoginRequiredMixin, ListView):
         """Initialize attributes shared by all view methods."""
         super().setup(request, *args, **kwargs)
         # Cache the object to avoid duplicate queries
-        self.obj = self.model.objects.get(slug=self.kwargs["slug"])
+        self.obj = get_object_or_404(self.model, slug=self.kwargs["slug"])
 
     def get_queryset(self):
         """Return the object's and its children's history (deleted children included) as a

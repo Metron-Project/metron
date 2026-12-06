@@ -101,3 +101,8 @@ def test_lower_accuracy_max_is_checked_against_tiers(settings):
     # The default tiers need up to 95 accuracy.
     ids = _error_ids(settings, ACCURACY_MAX=90, ACCURACY_START=90)
     assert ids == ["moderation.E006", "moderation.E006"]
+
+
+def test_accuracy_above_column_limit_is_an_error(settings):
+    ids = _error_ids(settings, ACCURACY_START=40_000, ACCURACY_MAX=40_000)
+    assert ids == ["moderation.E006", "moderation.E006"]

@@ -9,6 +9,10 @@ from django.core.checks import Error, register
 from moderation import conf
 from moderation.models import Tier
 
+#: The largest accuracy the ``ContributorProfile.accuracy`` column (a SmallIntegerField)
+#: can store.
+MAX_STORED_ACCURACY = 32_767
+
 
 def _is_number(value):
     return isinstance(value, int | float) and not isinstance(value, bool)
@@ -135,6 +139,14 @@ def _check_ranges():
     accuracy_max = ints.get("ACCURACY_MAX")
     if accuracy_max is None:
         return errors
+    for name in ("ACCURACY_START", "ACCURACY_MAX"):
+        if ints.get(name, 0) > MAX_STORED_ACCURACY:
+            errors.append(
+                _range_error(
+                    f"MODERATION[{name!r}] ({ints[name]}) is above {MAX_STORED_ACCURACY}, "
+                    "the most the accuracy column can store."
+                )
+            )
     start = ints.get("ACCURACY_START")
     if start is not None and start > accuracy_max:
         errors.append(

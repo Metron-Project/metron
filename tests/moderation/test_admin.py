@@ -1,6 +1,9 @@
 from django.contrib.admin.sites import site
+from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory
+from django.urls import reverse
 
+from comicsdb.models import Issue
 from moderation.models import ChangeSet, ContributorProfile, Flag, ScoreEvent, Tier
 from moderation.services import get_profile
 
@@ -34,9 +37,47 @@ def test_score_events_are_view_only(create_user):
     assert model_admin.has_view_permission(request)
 
 
-def test_review_outcomes_are_read_only():
-    # Set by the review code, which also scores them.
-    changeset_readonly = set(site._registry[ChangeSet].readonly_fields)
-    assert {"status", "reviewer", "reviewed_at", "points_awarded"} <= changeset_readonly
+def test_changesets_are_read_only(create_user):
+    # Written by the moderation code; staff may only comment on or delete them.
+    model_admin = site._registry[ChangeSet]
+    editable = {
+        field.name
+        for field in ChangeSet._meta.concrete_fields
+        if not field.primary_key and field.name not in model_admin.readonly_fields
+    }
+    assert editable == set()
+    request = RequestFactory().get("/")
+    request.user = create_user(is_superuser=True, is_staff=True)
+    assert not model_admin.has_add_permission(request)
+    assert model_admin.has_delete_permission(request)
+
+
+def test_flag_outcomes_are_read_only():
+    # Set by the review code, which also applies the penalty.
     flag_readonly = set(site._registry[Flag].readonly_fields)
     assert {"upheld", "resolved_by", "resolved_at"} <= flag_readonly
+
+
+def test_moderation_admin_pages_render(client, create_user):
+    admin_user = create_user(is_superuser=True, is_staff=True)
+    client.force_login(admin_user)
+    changeset = ChangeSet.objects.create(
+        contributor=admin_user,
+        content_type=ContentType.objects.get_for_model(Issue),
+        mode=ChangeSet.Mode.LIVE,
+    )
+    flag = Flag.objects.create(
+        changeset=changeset, target=Flag.Target.CHANGE, reporter=admin_user, reason="Wrong."
+    )
+    get_profile(admin_user)
+    pages = [
+        reverse("admin:moderation_changeset_change", args=[changeset.pk]),
+        reverse("admin:moderation_flag_change", args=[flag.pk]),
+        reverse("admin:moderation_flag_add"),
+    ]
+    pages += [
+        reverse(f"admin:moderation_{model._meta.model_name}_changelist")
+        for model in (ChangeSet, Flag, ScoreEvent, ContributorProfile)
+    ]
+    for url in pages:
+        assert client.get(url).status_code == 200, url

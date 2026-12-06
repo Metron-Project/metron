@@ -1273,3 +1273,13 @@ def test_history_shows_choice_display_values(auto_login_user, dc_comics):
         ("source", "Wikipedia", "Grand Comics Database")
     ]
     assert b"Grand Comics Database" in resp.content
+
+
+@pytest.mark.parametrize(
+    "namespace",
+    ["arc", "character", "creator", "imprint", "issue", "publisher", "series", "team", "universe"],
+)
+def test_history_unknown_slug_is_404(auto_login_user, namespace):
+    client, _ = auto_login_user()
+    resp = client.get(reverse(f"{namespace}:history", kwargs={"slug": "does-not-exist"}))
+    assert resp.status_code == 404

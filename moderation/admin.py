@@ -17,6 +17,7 @@ class ContributorProfileAdmin(admin.ModelAdmin):
     # Filters on the stored tier, which can lag behind current_tier until it is next
     # recalculated: a computed value can't be filtered in the database.
     list_filter = ("tier",)
+    list_select_related = ("user",)
     search_fields = ("user__username",)
     # Points and accuracy change only through score events, so the ScoreEvent ledger
     # stays complete, and the tier is computed from them.
@@ -56,18 +57,17 @@ class ChangeSetAdmin(admin.ModelAdmin):
     list_filter = ("status", "mode", "high_impact", "content_type")
     list_select_related = ("content_type", "contributor")
     search_fields = ("contributor__username", "reviewer__username")
-    # The review's outcome is set by the review code, which also scores it; changed here,
-    # the contributor's points and accuracy would not follow.
-    readonly_fields = (
-        "status",
-        "reviewer",
-        "reviewed_at",
-        "points_awarded",
-        "created_on",
-        "modified",
+    # Every field is read-only: changesets are written by the moderation code. Changing
+    # the outcome here would skip its scoring, the contributor would send later penalties
+    # to the wrong user, and the stored form data is what an approval replays. Staff can
+    # still add review comments (the inline) and delete a changeset.
+    readonly_fields = tuple(
+        field.name for field in ChangeSet._meta.concrete_fields if not field.primary_key
     )
-    autocomplete_fields = ["contributor"]
     inlines = [ReviewCommentInline]
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(GuidelineIssue)
@@ -85,7 +85,8 @@ class FlagAdmin(admin.ModelAdmin):
     search_fields = ("reporter__username", "reason")
     # Resolving a flag applies its penalty, so that happens in the review code, not here.
     readonly_fields = ("upheld", "resolved_by", "resolved_at", "created_on")
-    autocomplete_fields = ["reporter"]
+    # A search box rather than a <select> of every changeset.
+    autocomplete_fields = ["changeset", "reporter"]
 
 
 @admin.register(ScoreEvent)
@@ -96,6 +97,7 @@ class ScoreEventAdmin(admin.ModelAdmin):
 
     list_display = ("user", "reason", "points_delta", "accuracy_delta", "created_on")
     list_filter = ("reason",)
+    list_select_related = ("user",)
     search_fields = ("user__username",)
 
     def has_add_permission(self, request):
