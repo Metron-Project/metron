@@ -8,7 +8,6 @@ from moderation.models import (
     ReviewComment,
     ScoreEvent,
 )
-from moderation.services import recalculate_tier
 
 
 @admin.register(ContributorProfile)
@@ -16,13 +15,10 @@ class ContributorProfileAdmin(admin.ModelAdmin):
     list_display = ("user", "tier", "points", "accuracy", "modified")
     list_filter = ("tier",)
     search_fields = ("user__username",)
-    # The tier is computed from points and accuracy (services.recalculate_tier).
-    readonly_fields = ("tier", "created_on", "modified")
+    # Points and accuracy change only through score events, so the ScoreEvent ledger
+    # stays complete, and the tier is computed from them.
+    readonly_fields = ("tier", "points", "accuracy", "created_on", "modified")
     autocomplete_fields = ["user"]
-
-    def save_model(self, request, obj, form, change):
-        super().save_model(request, obj, form, change)
-        recalculate_tier(obj)
 
 
 class ReviewCommentInline(admin.TabularInline):

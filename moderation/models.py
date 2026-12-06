@@ -39,8 +39,9 @@ class ContributorProfile(models.Model):
     points = models.PositiveIntegerField(default=0)
     #: Measures quality; penalties lower it and earning points restores it.
     accuracy = models.SmallIntegerField(default=default_accuracy)
-    #: Cached result of ``moderation.services.compute_tier``; kept current by
-    #: ``recalculate_tier``.
+    #: Last result of ``moderation.services.compute_tier``, saved by ``recalculate_tier``
+    #: for the admin and to detect promotions and demotions. Permission checks don't use
+    #: it: ``effective_tier`` computes the tier afresh.
     tier = models.PositiveSmallIntegerField(choices=Tier, default=Tier.T0)
     modified = models.DateTimeField(auto_now=True)
     created_on = models.DateTimeField(db_default=Now())

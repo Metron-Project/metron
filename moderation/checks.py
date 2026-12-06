@@ -6,28 +6,33 @@ from moderation import conf
 from moderation.models import Tier
 
 
+def _valid_tier_entry(entry):
+    try:
+        tier, min_points, min_accuracy = entry
+    except TypeError, ValueError:
+        return False
+    numbers = (min_points, min_accuracy)
+    return tier in Tier.values and all(
+        isinstance(n, int | float) and not isinstance(n, bool) for n in numbers
+    )
+
+
 @register()
 def check_tiers(app_configs, **kwargs):
-    """Every ``TIERS`` entry must be ``(tier, minimum points, minimum accuracy)`` for a
-    known tier, or ``compute_tier`` fails once a contributor reaches it.
+    """``TIERS`` must be a sequence of ``(tier, minimum points, minimum accuracy)``, with
+    a known tier and numeric minimums, or ``compute_tier`` fails when it reaches them.
     """
-    errors = []
-    for entry in conf.get("TIERS"):
-        try:
-            tier, _min_points, _min_accuracy = entry
-        except TypeError, ValueError:
-            valid = False
-        else:
-            valid = tier in Tier.values
-        if not valid:
-            errors.append(
-                Error(
-                    f"Invalid MODERATION['TIERS'] entry: {entry!r}.",
-                    hint=(
-                        "Each entry must be (tier, minimum points, minimum accuracy), "
-                        f"with tier one of {Tier.values}."
-                    ),
-                    id="moderation.E001",
-                )
-            )
-    return errors
+    hint = (
+        "MODERATION['TIERS'] must be a sequence of (tier, minimum points, minimum "
+        f"accuracy) entries, with tier one of {Tier.values} and numeric minimums."
+    )
+    tiers = conf.get("TIERS")
+    try:
+        entries = list(tiers)
+    except TypeError:
+        return [Error(f"Invalid MODERATION['TIERS']: {tiers!r}.", hint=hint, id="moderation.E001")]
+    return [
+        Error(f"Invalid MODERATION['TIERS'] entry: {entry!r}.", hint=hint, id="moderation.E001")
+        for entry in entries
+        if not _valid_tier_entry(entry)
+    ]

@@ -3,6 +3,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError
 
 from comicsdb.models import Character, Imprint, Issue, Publisher, Series
+from moderation import conf
 from moderation.models import ChangeSet, ContributorProfile, Tier
 from moderation.services import (
     EditMode,
@@ -10,6 +11,7 @@ from moderation.services import (
     can_review_model,
     compute_tier,
     edit_mode,
+    effective_tier,
     get_profile,
     is_high_impact,
     recalculate_tier,
@@ -25,13 +27,16 @@ def moderation_on(settings):
 
 @pytest.fixture
 def user_at(create_user):
-    """Create a user whose profile is at the given tier."""
+    """Create a user whose points and accuracy are the given tier's minimums."""
 
     def make(tier, **kwargs):
         user = create_user(**kwargs)
         profile = get_profile(user)
-        profile.tier = tier
+        minimums = {t: (points, accuracy) for t, points, accuracy in conf.get("TIERS")}
+        profile.points, profile.accuracy = minimums.get(tier, (0, 100))
+        recalculate_tier(profile)
         profile.save()
+        assert profile.tier == tier
         return user
 
     return make
@@ -211,3 +216,12 @@ def test_held_creates_are_not_limited(user_at):
     _changeset(user_at(Tier.T0), Publisher, mode=ChangeSet.Mode.HELD)
     _changeset(user_at(Tier.T0), Publisher, mode=ChangeSet.Mode.HELD)
     assert ChangeSet.objects.count() == 2
+
+
+def test_effective_tier_follows_tier_settings(settings, user_at):
+    # The stored tier isn't trusted: raising a threshold demotes at once.
+    user = user_at(Tier.T2)
+    assert get_profile(user).tier == Tier.T2
+    settings.MODERATION = {"TIERS": ((1, 1_000, 90), (2, 20_000, 95), (3, 50_000, 95))}
+    assert effective_tier(user) == Tier.T1
+    assert not can_review_model(user, Issue)

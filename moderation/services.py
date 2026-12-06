@@ -63,12 +63,17 @@ def is_exempt(user):
 
 
 def effective_tier(user):
-    """Return the tier ``user`` acts at; superusers act at the top tier."""
+    """Return the tier ``user`` acts at; superusers act at the top tier.
+
+    Computed from the profile's points and accuracy rather than read from its stored
+    ``tier``, so changes to ``MODERATION["TIERS"]`` apply at once.
+    """
     if not user.is_authenticated:
         return Tier.T0
     if user.is_superuser:
         return Tier.T3
-    return Tier(get_profile(user).tier)
+    profile = get_profile(user)
+    return compute_tier(profile.points, profile.accuracy)
 
 
 def edit_mode(user, model):

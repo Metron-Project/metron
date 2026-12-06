@@ -192,6 +192,11 @@ def test_bind_forms_update_of_deleted_object(publisher):
         bind_forms("publisher.update", _query_dict({}), instance=publisher)
 
 
+def test_bind_forms_wrong_model(issue):
+    with pytest.raises(ValueError, match="edits Publisher objects, not Issue"):
+        bind_forms("publisher.update", _query_dict({}), instance=issue)
+
+
 def test_bind_forms_create_takes_no_instance(publisher):
     with pytest.raises(ValueError, match="takes no instance"):
         bind_forms("publisher.create", _query_dict({}), instance=publisher)

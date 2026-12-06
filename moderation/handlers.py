@@ -64,15 +64,19 @@ def bind_forms(key, data, files=None, instance=None):
         ``view.save_forms(form, formsets, user)``.
 
     Raises:
-        ValueError: An update was given no instance, or one no longer in the database
-            (e.g. its object was deleted while the change was held), or a create was
-            given one.
+        ValueError: An update was given no instance, an instance of another model, or
+            one no longer in the database (e.g. its object was deleted while the change
+            was held), or a create was given one.
     """
     view_class = get_view_class(key)
     if view_class.creates_object and instance is not None:
         raise ValueError(f"{key!r} creates an object, so it takes no instance")
     if not view_class.creates_object and instance is None:
         raise ValueError(f"{key!r} updates an object, so it needs an instance")
+    if instance is not None and type(instance) is not view_class.model:
+        raise ValueError(
+            f"{key!r} edits {view_class.model.__name__} objects, not {type(instance).__name__}"
+        )
     if instance is not None:
         # Validating the form copies the submitted values onto its instance, so use a
         # fresh copy rather than the caller's object, which may be saved again later.
