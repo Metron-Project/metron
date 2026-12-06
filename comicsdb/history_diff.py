@@ -11,6 +11,7 @@ shows the related object's name, a field with choices its display value); withou
 label is ``str(child)``. Child models must be tracked by django-simple-history.
 """
 
+import logging
 from collections import defaultdict
 from dataclasses import replace
 from datetime import timedelta
@@ -20,6 +21,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
+
+LOGGER = logging.getLogger(__name__)
 
 #: An object's records by the same user this close together are shown as one change,
 #: e.g. a credit's save followed by its role updates.
@@ -146,21 +149,54 @@ def choice_display(field, value):
     return dict(field.flatchoices).get(value, value)
 
 
+#: Relations a model's ``__str__`` reads, loaded with it when names are fetched so each
+#: name doesn't cost a query. Keyed by model label, e.g. Issue's name includes its series.
+NAME_SELECT_RELATED = {"comicsdb.issue": ("series",)}
+
+
+def fetch_names(related_model, ids):
+    """Return ``{pk: str(obj)}`` for the ``related_model`` objects with ``ids``, in one
+    query.
+
+    Uses the base manager, so a default manager that filters rows can't hide an object
+    that still exists (which would then be labelled deleted).
+    """
+    queryset = related_model._base_manager.filter(pk__in=ids)
+    if select := NAME_SELECT_RELATED.get(related_model._meta.label_lower):
+        queryset = queryset.select_related(*select)
+    return {obj.pk: str(obj) for obj in queryset}
+
+
+def _try_fetch_names(related_model, ids):
+    """``fetch_names``, or ``None`` if the lookup fails (logged), so a database error
+    leaves names unresolved instead of failing the history page.
+    """
+    try:
+        return fetch_names(related_model, ids)
+    except Exception:
+        LOGGER.exception("Could not look up %s names for history", related_model.__name__)
+        return None
+
+
 def prefetch_label_names(history_list, fields_by_model):
-    """Map ``(model, id) -> name`` for ForeignKey label fields, one query per model."""
+    """Map ``model -> {id: name}`` for ForeignKey label fields, one query per model.
+
+    A model whose lookup failed is left out.
+    """
     ids_by_model = defaultdict(set)
     for record in history_list:
         label_field = fields_by_model.get(record.instance_type)
         if label_field is None:
             continue
         field = record.instance_type._meta.get_field(label_field)
-        if isinstance(field, models.ForeignKey):
-            ids_by_model[field.related_model].add(getattr(record, field.attname))
-    return {
-        (related_model, obj.pk): str(obj)
-        for related_model, ids in ids_by_model.items()
-        for obj in related_model.objects.filter(pk__in=ids)
-    }
+        value = getattr(record, field.attname)
+        if isinstance(field, models.ForeignKey) and value is not None:
+            ids_by_model[field.related_model].add(value)
+    names = {}
+    for related_model, ids in ids_by_model.items():
+        if (model_names := _try_fetch_names(related_model, ids)) is not None:
+            names[related_model] = model_names
+    return names
 
 
 def label_records(history_list, model, related_histories=()):
@@ -183,10 +219,16 @@ def label_records(history_list, model, related_histories=()):
             field = record_model._meta.get_field(label_field)
             value = getattr(record, field.attname)
             if isinstance(field, models.ForeignKey):
-                # The related object may have been deleted since.
-                name = names.get((field.related_model, value)) or (
-                    _("#%(id)s (deleted)") % {"id": value}
-                )
+                model_names = names.get(field.related_model)
+                if value is None:
+                    name = None
+                elif model_names is None:
+                    # The lookup failed: show the id, without claiming it was deleted.
+                    name = f"#{value}"
+                else:
+                    # A deleted object reads "#<id> (deleted)"; one with an empty name,
+                    # "#<id>" (the related object's id, as in the change values).
+                    name = _resolve_id(model_names, value)
             elif field.choices:
                 name = choice_display(field, value)
             else:
@@ -195,12 +237,12 @@ def label_records(history_list, model, related_histories=()):
         record.history_target = f"{capfirst(record_model._meta.verbose_name)}: {name or f'#{pk}'}"
 
 
-def extract_m2m_ids(field_name, value):
+def extract_m2m_ids(field, value):
     """
     Extract IDs from M2M field value.
 
     Args:
-        field_name: The name of the field
+        field: The ``ManyToManyField``
         value: The value (could be a list of dicts with IDs, or other formats)
 
     Returns:
@@ -209,13 +251,15 @@ def extract_m2m_ids(field_name, value):
     if not value or not isinstance(value, list):
         return None
 
+    # History stores each link-table row as a dict keyed by the table's columns. The
+    # related object's id is under the column pointing at it: "character" for
+    # Issue.characters, but "to_issue" for Issue.reprints, which links Issue to itself.
+    related_key = field.m2m_reverse_field_name()
     ids = []
     for item in value:
         if isinstance(item, dict):
-            # Find the key that corresponds to the related model's ID
-            related_field_name = field_name.rstrip("s")  # Simple pluralization removal
-            if related_field_name in item:
-                ids.append(item[related_field_name])
+            if related_key in item:
+                ids.append(item[related_key])
         elif isinstance(item, int):
             ids.append(item)
 
@@ -233,7 +277,7 @@ def get_field(model, field_name, field_class):
     return field if isinstance(field, field_class) else None
 
 
-def _fk_ids(_field_name, value):
+def _fk_ids(_field, value):
     """Return the FK id in ``value`` as a list, or ``None``."""
     return [value] if isinstance(value, int) else None
 
@@ -245,7 +289,7 @@ def _prefetch_related_names(history_list, field_class, extract_ids):
     Args:
         history_list: List of history records with delta information
         field_class: ``models.ForeignKey`` or ``models.ManyToManyField``
-        extract_ids: ``(field_name, value) -> list of ids | None``
+        extract_ids: ``(field, value) -> list of ids | None``
 
     Returns:
         Dict mapping (model_class, field_name) -> {id: name}
@@ -259,16 +303,15 @@ def _prefetch_related_names(history_list, field_class, extract_ids):
             if field is None:
                 continue
             for value in (change.old, change.new):
-                if ids := extract_ids(change.field, value):
+                if ids := extract_ids(field, value):
                     ids_by_field[(field.related_model, change.field)].update(ids)
 
+    # A field whose lookup fails gets no entry, so its ids are shown as stored rather
+    # than as deleted (see _resolve_id).
     cache = {}
     for (related_model, field_name), ids in ids_by_field.items():
-        try:
-            objects = related_model.objects.filter(id__in=ids)
-            cache[(related_model, field_name)] = {obj.id: str(obj) for obj in objects}
-        except Exception:  # noqa: BLE001
-            cache[(related_model, field_name)] = {}
+        if (names := _try_fetch_names(related_model, ids)) is not None:
+            cache[(related_model, field_name)] = names
     return cache
 
 
@@ -280,6 +323,25 @@ def prefetch_fk_names(history_list):
 def prefetch_m2m_names(history_list):
     """Map (model_class, field_name) -> {id: name} for many-to-many ids in the deltas."""
     return _prefetch_related_names(history_list, models.ManyToManyField, extract_m2m_ids)
+
+
+def deleted_label(id_):
+    """Label for a related object that no longer exists, e.g. "#12 (deleted)"."""
+    return _("#%(id)s (deleted)") % {"id": id_}
+
+
+def _resolve_id(names, id_):
+    """Return the name of the object with ``id_`` from a field's prefetched ``names``.
+
+    An id missing from ``names`` is labelled deleted, and an object with an empty name
+    is shown as "#<id>". ``names`` is ``None`` when the field's lookup failed; the id is
+    then returned as stored.
+    """
+    if names is None:
+        return id_
+    if id_ not in names:
+        return deleted_label(id_)
+    return names[id_] or f"#{id_}"
 
 
 def resolve_m2m_value(model, field_name, value, m2m_cache):
@@ -294,17 +356,19 @@ def resolve_m2m_value(model, field_name, value, m2m_cache):
 
     Returns:
         A formatted string with object names instead of IDs, or the original
-        value if it can't be resolved
+        value if it can't be resolved. An object deleted since shows as
+        "#<id> (deleted)", so a removal still reads as a change.
     """
     field = get_field(model, field_name, models.ManyToManyField)
-    ids = extract_m2m_ids(field_name, value) if field is not None else None
+    ids = extract_m2m_ids(field, value) if field is not None else None
     if not ids:
         return value
 
+    names = m2m_cache.get((field.related_model, field_name))
+    if names is None:
+        return value
     # Maintain the order from the original IDs list
-    id_to_name = m2m_cache.get((field.related_model, field_name), {})
-    names = [id_to_name[id_] for id_ in ids if id_ in id_to_name]
-    return ", ".join(names) if names else value
+    return ", ".join(str(_resolve_id(names, id_)) for id_ in ids)
 
 
 def resolve_fk_value(model, field_name, value, fk_cache):
@@ -318,12 +382,13 @@ def resolve_fk_value(model, field_name, value, fk_cache):
         fk_cache: Prefetched cache of FK object names
 
     Returns:
-        The object name string or the original value if not resolvable
+        The object name string, "#<id> (deleted)" for an object deleted since, or the
+        original value if not resolvable
     """
     field = get_field(model, field_name, models.ForeignKey)
     if field is None or not isinstance(value, int):
         return value
-    return fk_cache.get((field.related_model, field_name), {}).get(value, value)
+    return _resolve_id(fk_cache.get((field.related_model, field_name)), value)
 
 
 def resolve_choice_value(model, field_name, value):

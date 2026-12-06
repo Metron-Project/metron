@@ -1,6 +1,7 @@
 """Tests for django-simple-history integration."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -857,9 +858,14 @@ def test_history_view_resolve_fk_value(dc_comics):
     assert history_diff.resolve_fk_value(Universe, "publisher", dc_comics.id, fk_cache) == str(
         dc_comics
     )
-    # None, an id that isn't cached, and a non-FK field are returned as-is.
+    # An id missing from the field's names belongs to an object deleted since.
+    assert history_diff.resolve_fk_value(Universe, "publisher", 99999, fk_cache) == (
+        "#99999 (deleted)"
+    )
+    # If the field's lookup failed (no entry), the id is shown as stored.
+    assert history_diff.resolve_fk_value(Universe, "publisher", 99999, {}) == 99999
+    # None and a non-FK field are returned as-is.
     assert history_diff.resolve_fk_value(Universe, "publisher", None, fk_cache) is None
-    assert history_diff.resolve_fk_value(Universe, "publisher", 99999, fk_cache) == 99999
     assert history_diff.resolve_fk_value(Universe, "name", "Test", fk_cache) == "Test"
 
 
@@ -1292,3 +1298,229 @@ def test_history_anonymous_is_sent_to_login_without_lookup(db, client, django_as
         resp = client.get(reverse("series:history", kwargs={"slug": "does-not-exist"}))
     assert resp.status_code == 302
     assert "login" in resp.url
+
+
+# Many-to-many names on history pages
+
+
+def test_issue_history_names_reprints(auto_login_user, basic_issue, fc_series, no_history_merge):
+    """Reprints link Issue to itself: its link table's columns are from_issue/to_issue."""
+    client, _ = auto_login_user()
+    reprinted = Issue.objects.create(
+        series=fc_series,
+        number="2",
+        slug="final-crisis-2",
+        cover_date=basic_issue.cover_date,
+        edited_by=basic_issue.edited_by,
+        created_by=basic_issue.created_by,
+    )
+    basic_issue.reprints.add(reprinted)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    change = next(c for r in history_list if r.delta for c in r.delta.changes)
+    assert change.field == "reprints"
+    assert str(change.new) == str(reprinted)
+
+
+def test_series_history_names_associated_series(
+    auto_login_user, fc_series, dc_comics, single_issue_type, no_history_merge
+):
+    """Associated series link Series to itself, like reprints."""
+    client, _ = auto_login_user()
+    other = Series.objects.create(
+        name="Batman",
+        slug="batman",
+        publisher=dc_comics,
+        volume="1",
+        year_began=1940,
+        series_type=single_issue_type,
+        edited_by=fc_series.edited_by,
+        created_by=fc_series.created_by,
+    )
+    fc_series.associated.add(other)
+
+    resp = client.get(reverse("series:history", kwargs={"slug": fc_series.slug}))
+
+    change = next(c for r in resp.context["history_list"] if r.delta for c in r.delta.changes)
+    assert change.field == "associated"
+    assert str(change.new) == str(other)
+
+
+def test_issue_history_names_characters(auto_login_user, basic_issue, superman, no_history_merge):
+    """An ordinary many-to-many still shows names."""
+    client, _ = auto_login_user()
+    basic_issue.characters.add(superman)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    change = next(c for r in history_list if r.delta for c in r.delta.changes)
+    assert change.field == "characters"
+    assert str(change.new) == str(superman)
+
+
+def test_issue_history_shows_deleted_m2m_objects(
+    auto_login_user, basic_issue, superman, batman, no_history_merge
+):
+    """A related object deleted since the change is shown as deleted, not dropped."""
+    client, _ = auto_login_user()
+    basic_issue.characters.add(superman, batman)
+    basic_issue.characters.remove(batman)
+    batman_id = batman.pk
+    batman.delete()
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    changes = [c for r in history_list if r.delta for c in r.delta.changes]
+    removal = next(c for c in changes if c.field == "characters" and str(c.new) == str(superman))
+    assert str(removal.old) == f"{superman}, #{batman_id} (deleted)"
+    assert str(removal.new) == str(superman)
+
+
+def _character_rows(*characters):
+    return [{"issue": 1, "character": character.pk} for character in characters]
+
+
+def test_resolve_m2m_value_after_failed_lookup(superman):
+    """No cache entry means the lookup failed: show the stored value, not "deleted"."""
+    value = _character_rows(superman)
+    assert history_diff.resolve_m2m_value(Issue, "characters", value, {}) == value
+
+
+def test_resolve_m2m_value_empty_name_shows_id(superman, batman):
+    """An object whose name is empty still exists: it's shown by id, not as deleted."""
+    m2m_cache = {(Character, "characters"): {superman.pk: "", batman.pk: str(batman)}}
+    value = _character_rows(superman, batman)
+    assert history_diff.resolve_m2m_value(Issue, "characters", value, m2m_cache) == (
+        f"#{superman.pk}, {batman}"
+    )
+
+
+def test_failed_name_lookup_is_logged_and_skipped(monkeypatch, caplog, superman):
+    """A lookup that raises leaves the field out of the cache instead of empty."""
+    record = SimpleNamespace(
+        instance_type=Issue,
+        delta=SimpleNamespace(
+            changes=[SimpleNamespace(field="characters", old=[], new=_character_rows(superman))]
+        ),
+    )
+
+    def fail(*args, **kwargs):
+        raise RuntimeError
+
+    monkeypatch.setattr(Character._base_manager, "filter", fail)
+
+    assert history_diff.prefetch_m2m_names([record]) == {}
+    assert "Could not look up Character names" in caplog.text
+
+
+def test_issue_history_shows_deleted_fk_object(
+    auto_login_user, basic_issue, fc_series, dc_comics, single_issue_type, no_history_merge
+):
+    """A foreign key to an object deleted since reads "#<id> (deleted)", not a number."""
+    client, _ = auto_login_user()
+    old_series = Series.objects.create(
+        name="Old Series",
+        slug="old-series",
+        publisher=dc_comics,
+        volume="1",
+        year_began=1950,
+        series_type=single_issue_type,
+        edited_by=fc_series.edited_by,
+        created_by=fc_series.created_by,
+    )
+    basic_issue.series = old_series
+    basic_issue.save()
+    basic_issue.series = fc_series
+    basic_issue.save()
+    old_series_id = old_series.pk
+    old_series.delete()
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    changes = [c for r in history_list if r.delta for c in r.delta.changes]
+    series_change = next(c for c in changes if c.field == "series" and str(c.new) == str(fc_series))
+    assert str(series_change.old) == f"#{old_series_id} (deleted)"
+    assert str(series_change.new) == str(fc_series)
+
+
+def _reprint_history_queries(client, issue, fc_series, count):
+    # One add, so both cases have the same history records and differ only in names.
+    issue.reprints.add(
+        *(
+            Issue.objects.create(
+                series=fc_series,
+                number=f"R{issue.pk}-{number}",
+                slug=f"reprint-{issue.pk}-{number}",
+                cover_date=issue.cover_date,
+                edited_by=issue.edited_by,
+                created_by=issue.created_by,
+            )
+            for number in range(count)
+        )
+    )
+    with CaptureQueriesContext(connection) as queries:
+        _issue_history(client, issue)
+    return len(queries)
+
+
+def test_issue_history_reprint_names_constant_queries(
+    auto_login_user, basic_issue, fc_series, no_history_merge
+):
+    """Naming reprinted issues loads their series in the same query, not one per issue."""
+    client, _ = auto_login_user()
+    other = Issue.objects.create(
+        series=fc_series,
+        number="99",
+        slug="final-crisis-99",
+        cover_date=basic_issue.cover_date,
+        edited_by=basic_issue.edited_by,
+        created_by=basic_issue.created_by,
+    )
+
+    # Unmeasured: a first history request makes one-off queries (caches filling), for the
+    # worker and possibly per issue, that would otherwise be counted in only one case.
+    _issue_history(client, basic_issue)
+    _issue_history(client, other)
+
+    one = _reprint_history_queries(client, basic_issue, fc_series, 1)
+    many = _reprint_history_queries(client, other, fc_series, 5)
+
+    assert many == one
+
+
+def test_label_records_null_label_fk():
+    """A child record whose label FK is NULL is labelled by its own id, not "#None"."""
+    record = SimpleNamespace(instance_type=Credits, creator_id=None, id=7)
+
+    history_diff.label_records([record], Issue, [(Credits, "issue", "creator")])
+
+    assert record.history_target.endswith(": #7")
+    assert "None" not in record.history_target
+
+
+def test_label_records_empty_name_shows_related_id(john_byrne):
+    """A label FK to an object with an empty name shows that object's id, as the change
+    values do, not the child record's own id."""
+    Creator.objects.filter(pk=john_byrne.pk).update(name="")
+    record = SimpleNamespace(instance_type=Credits, creator_id=john_byrne.pk, id=7)
+
+    history_diff.label_records([record], Issue, [(Credits, "issue", "creator")])
+
+    assert record.history_target.endswith(f": #{john_byrne.pk}")
+
+
+def test_label_records_failed_lookup_is_logged(monkeypatch, caplog, john_byrne):
+    """A label lookup that raises leaves the label unresolved instead of failing."""
+    record = SimpleNamespace(instance_type=Credits, creator_id=john_byrne.pk, id=7)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError
+
+    monkeypatch.setattr(Creator._base_manager, "filter", fail)
+
+    history_diff.label_records([record], Issue, [(Credits, "issue", "creator")])
+
+    assert record.history_target.endswith(f": #{john_byrne.pk}")
+    assert "deleted" not in record.history_target
+    assert "Could not look up Creator names" in caplog.text
