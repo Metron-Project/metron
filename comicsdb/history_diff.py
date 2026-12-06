@@ -149,6 +149,24 @@ def choice_display(field, value):
     return dict(field.flatchoices).get(value, value)
 
 
+#: Relations a model's ``__str__`` reads, loaded with it when names are fetched so each
+#: name doesn't cost a query. Keyed by model label, e.g. Issue's name includes its series.
+NAME_SELECT_RELATED = {"comicsdb.issue": ("series",)}
+
+
+def fetch_names(related_model, ids):
+    """Return ``{pk: str(obj)}`` for the ``related_model`` objects with ``ids``, in one
+    query.
+
+    Uses the base manager, so a default manager that filters rows can't hide an object
+    that still exists (which would then be labelled deleted).
+    """
+    queryset = related_model._base_manager.filter(pk__in=ids)
+    if select := NAME_SELECT_RELATED.get(related_model._meta.label_lower):
+        queryset = queryset.select_related(*select)
+    return {obj.pk: str(obj) for obj in queryset}
+
+
 def prefetch_label_names(history_list, fields_by_model):
     """Map ``(model, id) -> name`` for ForeignKey label fields, one query per model."""
     ids_by_model = defaultdict(set)
@@ -157,12 +175,13 @@ def prefetch_label_names(history_list, fields_by_model):
         if label_field is None:
             continue
         field = record.instance_type._meta.get_field(label_field)
-        if isinstance(field, models.ForeignKey):
-            ids_by_model[field.related_model].add(getattr(record, field.attname))
+        value = getattr(record, field.attname)
+        if isinstance(field, models.ForeignKey) and value is not None:
+            ids_by_model[field.related_model].add(value)
     return {
-        (related_model, obj.pk): str(obj)
+        (related_model, pk): name
         for related_model, ids in ids_by_model.items()
-        for obj in related_model.objects.filter(pk__in=ids)
+        for pk, name in fetch_names(related_model, ids).items()
     }
 
 
@@ -186,8 +205,14 @@ def label_records(history_list, model, related_histories=()):
             field = record_model._meta.get_field(label_field)
             value = getattr(record, field.attname)
             if isinstance(field, models.ForeignKey):
-                # The related object may have been deleted since.
-                name = names.get((field.related_model, value)) or deleted_label(value)
+                key = (field.related_model, value)
+                if value is None:
+                    name = None
+                elif key in names:
+                    name = names[key]
+                else:
+                    # The related object has been deleted since.
+                    name = deleted_label(value)
             elif field.choices:
                 name = choice_display(field, value)
             else:
@@ -266,13 +291,11 @@ def _prefetch_related_names(history_list, field_class, extract_ids):
                     ids_by_field[(field.related_model, change.field)].update(ids)
 
     # A field whose lookup fails gets no entry, so its ids are shown as stored rather
-    # than as deleted (see _resolve_id). The base manager, so a default manager that
-    # filters rows can't hide an object that still exists.
+    # than as deleted (see _resolve_id).
     cache = {}
     for (related_model, field_name), ids in ids_by_field.items():
         try:
-            objects = related_model._base_manager.filter(pk__in=ids)
-            cache[(related_model, field_name)] = {obj.pk: str(obj) for obj in objects}
+            cache[(related_model, field_name)] = fetch_names(related_model, ids)
         except Exception:
             LOGGER.exception("Could not look up %s names for history", related_model.__name__)
     return cache
@@ -296,12 +319,15 @@ def deleted_label(id_):
 def _resolve_id(names, id_):
     """Return the name of the object with ``id_`` from a field's prefetched ``names``.
 
-    An id missing from ``names`` is labelled deleted. ``names`` is ``None`` when the
-    field's lookup failed; the id is then returned as stored.
+    An id missing from ``names`` is labelled deleted, and an object with an empty name
+    is shown as "#<id>". ``names`` is ``None`` when the field's lookup failed; the id is
+    then returned as stored.
     """
     if names is None:
         return id_
-    return names[id_] if id_ in names else deleted_label(id_)
+    if id_ not in names:
+        return deleted_label(id_)
+    return names[id_] or f"#{id_}"
 
 
 def resolve_m2m_value(model, field_name, value, m2m_cache):

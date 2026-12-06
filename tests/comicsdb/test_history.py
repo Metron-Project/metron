@@ -1387,11 +1387,13 @@ def test_resolve_m2m_value_after_failed_lookup(superman):
     assert history_diff.resolve_m2m_value(Issue, "characters", value, {}) == value
 
 
-def test_resolve_m2m_value_keeps_empty_names(superman, batman):
-    """An object whose name is empty still exists, so it isn't labelled deleted."""
+def test_resolve_m2m_value_empty_name_shows_id(superman, batman):
+    """An object whose name is empty still exists: it's shown by id, not as deleted."""
     m2m_cache = {(Character, "characters"): {superman.pk: "", batman.pk: str(batman)}}
     value = _character_rows(superman, batman)
-    assert history_diff.resolve_m2m_value(Issue, "characters", value, m2m_cache) == (f", {batman}")
+    assert history_diff.resolve_m2m_value(Issue, "characters", value, m2m_cache) == (
+        f"#{superman.pk}, {batman}"
+    )
 
 
 def test_failed_name_lookup_is_logged_and_skipped(monkeypatch, caplog, superman):
@@ -1440,3 +1442,53 @@ def test_issue_history_shows_deleted_fk_object(
     series_change = next(c for c in changes if c.field == "series" and str(c.new) == str(fc_series))
     assert str(series_change.old) == f"#{old_series_id} (deleted)"
     assert str(series_change.new) == str(fc_series)
+
+
+def _reprint_history_queries(client, issue, fc_series, count):
+    # One add, so both cases have the same history records and differ only in names.
+    issue.reprints.add(
+        *(
+            Issue.objects.create(
+                series=fc_series,
+                number=f"R{issue.pk}-{number}",
+                slug=f"reprint-{issue.pk}-{number}",
+                cover_date=issue.cover_date,
+                edited_by=issue.edited_by,
+                created_by=issue.created_by,
+            )
+            for number in range(count)
+        )
+    )
+    with CaptureQueriesContext(connection) as queries:
+        _issue_history(client, issue)
+    return len(queries)
+
+
+def test_issue_history_reprint_names_constant_queries(
+    auto_login_user, basic_issue, fc_series, create_user, no_history_merge
+):
+    """Naming reprinted issues loads their series in the same query, not one per issue."""
+    client, _ = auto_login_user()
+    other = Issue.objects.create(
+        series=fc_series,
+        number="99",
+        slug="final-crisis-99",
+        cover_date=basic_issue.cover_date,
+        edited_by=basic_issue.edited_by,
+        created_by=basic_issue.created_by,
+    )
+
+    one = _reprint_history_queries(client, basic_issue, fc_series, 1)
+    many = _reprint_history_queries(client, other, fc_series, 5)
+
+    assert many == one
+
+
+def test_label_records_null_label_fk():
+    """A child record whose label FK is NULL is labelled by its own id, not "#None"."""
+    record = SimpleNamespace(instance_type=Credits, creator_id=None, id=7)
+
+    history_diff.label_records([record], Issue, [(Credits, "issue", "creator")])
+
+    assert record.history_target.endswith(": #7")
+    assert "None" not in record.history_target
