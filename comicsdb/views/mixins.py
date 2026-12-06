@@ -54,7 +54,45 @@ class FilterableIssueListMixin(SortableIssueListMixin):
         return context
 
 
-class AttributionCreateMixin:
+class FormsetEditMixin:
+    """Build and save a model form together with its inline formsets.
+
+    Separates building the forms from saving them, so the same code can save a
+    contributor's edit live (``form_valid``) or later on their behalf, e.g. when a held
+    change is approved in review. Views implement ``get_formsets``; ``save_forms`` saves
+    the form, then each formset against the saved object, in order.
+    """
+
+    #: Whether saving the form creates the object, which also sets ``created_by``.
+    creates_object = False
+
+    def get_formsets(self, data=None, files=None):
+        """Return ``{context name: formset}`` for ``self.object``, bound to ``data`` and
+        ``files`` when given.
+        """
+        raise NotImplementedError(f"{self.__class__.__name__} must define get_formsets()")
+
+    def formsets_valid(self, form, formsets):
+        """Validate every formset (each one, so all their errors are collected)."""
+        return all([formset.is_valid() for formset in formsets.values()])
+
+    def save_forms(self, form, formsets, user):
+        """Save ``form`` and then ``formsets`` as ``user``; return the saved object.
+
+        Callers run this inside a transaction, after ``form`` and ``formsets_valid``
+        have passed.
+        """
+        if self.creates_object:
+            form.instance.created_by = user
+        form.instance.edited_by = user
+        self.object = form.save()
+        for formset in formsets.values():
+            formset.instance = self.object
+            formset.save()
+        return self.object
+
+
+class AttributionCreateMixin(FormsetEditMixin):
     """
     Mixin for CreateViews that handle attribution formsets.
 
@@ -68,6 +106,7 @@ class AttributionCreateMixin:
     - log_message: String for logging (defaults to "{model_name}: %s was created by %s")
     """
 
+    creates_object = True
     title = None
     log_message = None
 
@@ -83,35 +122,29 @@ class AttributionCreateMixin:
             return self.log_message
         return f"{self.model.__name__}: %s was created by %s"
 
+    def get_formsets(self, data=None, files=None):
+        return {"attribution": AttributionFormSet(data)}
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["title"] = self.get_title()
         context["minimum_year"] = MINIMUM_YEAR
-        if self.request.POST:
-            context["attribution"] = AttributionFormSet(self.request.POST)
-        else:
-            context["attribution"] = AttributionFormSet()
+        context.update(self.get_formsets(self.request.POST or None))
         return context
 
     def form_valid(self, form):
-        context = self.get_context_data()
-        attribution_form = context["attribution"]
+        formsets = self.get_formsets(self.request.POST)
         with transaction.atomic():
-            form.instance.created_by = self.request.user
-            form.instance.edited_by = self.request.user
-            if attribution_form.is_valid():
-                self.object = form.save()
-                attribution_form.instance = self.object
-                attribution_form.save()
-            else:
+            if not self.formsets_valid(form, formsets):
                 return super().form_invalid(form)
+            self.save_forms(form, formsets, self.request.user)
 
         LOGGER.info(self.get_log_message(), form.instance.name, self.request.user)
         # Not super().form_valid(): it would call form.save() a second time.
         return HttpResponseRedirect(self.get_success_url())
 
 
-class AttributionUpdateMixin:
+class AttributionUpdateMixin(FormsetEditMixin):
     """
     Mixin for UpdateViews that handle attribution formsets.
 
@@ -152,37 +185,30 @@ class AttributionUpdateMixin:
         filter_kwargs = {self.attribution_field: self.object}
         return Attribution.objects.filter(**filter_kwargs)
 
+    def get_formsets(self, data=None, files=None):
+        attribution = AttributionFormSet(
+            data,
+            instance=self.object,
+            queryset=self.get_attribution_queryset(),
+            prefix="attribution",
+        )
+        if data is not None:
+            attribution.full_clean()
+        return {"attribution": attribution}
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["title"] = self.get_title()
         context["minimum_year"] = MINIMUM_YEAR
-        if self.request.POST:
-            context["attribution"] = AttributionFormSet(
-                self.request.POST,
-                instance=self.object,
-                queryset=self.get_attribution_queryset(),
-                prefix="attribution",
-            )
-            context["attribution"].full_clean()
-        else:
-            context["attribution"] = AttributionFormSet(
-                instance=self.object,
-                queryset=self.get_attribution_queryset(),
-                prefix="attribution",
-            )
+        context.update(self.get_formsets(self.request.POST or None))
         return context
 
     def form_valid(self, form):
-        context = self.get_context_data()
-        attribution_form = context["attribution"]
+        formsets = self.get_formsets(self.request.POST)
         with transaction.atomic():
-            form.instance.edited_by = self.request.user
-            if attribution_form.is_valid():
-                self.object = form.save()
-                attribution_form.instance = self.object
-                attribution_form.save()
-            else:
+            if not self.formsets_valid(form, formsets):
                 return super().form_invalid(form)
+            self.save_forms(form, formsets, self.request.user)
 
         LOGGER.info(self.get_log_message(), form.instance.name, self.request.user)
         # Not super().form_valid(): it would call form.save() a second time, outside the
