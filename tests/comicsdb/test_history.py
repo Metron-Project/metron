@@ -12,6 +12,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from comicsdb import history_diff
 from comicsdb.models import (
     Arc,
     Attribution,
@@ -798,7 +799,7 @@ def test_history_view_resolves_fk_names(create_user, dc_comics, marvel, no_histo
 
 
 def test_history_view_prefetch_fk_names(create_user, dc_comics, marvel, no_history_merge):
-    """Test that _prefetch_fk_names correctly batches queries."""
+    """Test that prefetch_fk_names correctly batches queries."""
 
     user = create_user()
 
@@ -837,8 +838,7 @@ def test_history_view_prefetch_fk_names(create_user, dc_comics, marvel, no_histo
         else:
             record.delta = None
 
-    # Test the _prefetch_fk_names method
-    fk_cache = view._prefetch_fk_names(history_list)
+    fk_cache = history_diff.prefetch_fk_names(history_list)
 
     # Verify that the cache contains the expected publishers
     cache_key = (Publisher, "publisher")
@@ -849,46 +849,18 @@ def test_history_view_prefetch_fk_names(create_user, dc_comics, marvel, no_histo
     assert fk_cache[cache_key][marvel.id] == str(marvel)
 
 
-def test_history_view_resolve_fk_value(create_user, dc_comics):
-    """Test that _resolve_fk_value correctly resolves ForeignKey IDs."""
-
-    user = create_user()
-    universe = Universe.objects.create(
-        name="Test Universe",
-        slug="test-universe",
-        publisher=dc_comics,
-        created_by=user,
-        edited_by=user,
-    )
-
-    factory = RequestFactory()
-    request = factory.get(f"/universe/{universe.slug}/history/")
-    request.user = user
-
-    view = UniverseHistory()
-    view.model = Universe
-    view.request = request
-    view.kwargs = {"slug": universe.slug}
-    view.setup(request, slug=universe.slug)
-
-    # Create a mock FK cache
+def test_history_view_resolve_fk_value(dc_comics):
+    """Test that resolve_fk_value correctly resolves ForeignKey IDs."""
     fk_cache = {(Publisher, "publisher"): {dc_comics.id: str(dc_comics)}}
 
-    # Test resolving a valid FK ID
-    resolved = view._resolve_fk_value("publisher", dc_comics.id, fk_cache)
-    assert resolved == str(dc_comics)
-
-    # Test resolving None
-    resolved = view._resolve_fk_value("publisher", None, fk_cache)
-    assert resolved is None
-
-    # Test resolving a non-existent ID
-    resolved = view._resolve_fk_value("publisher", 99999, fk_cache)
-    assert resolved == 99999  # Should return original value if not found
-
-    # Test resolving a non-FK field
-    resolved = view._resolve_fk_value("name", "Test", fk_cache)
-    assert resolved == "Test"  # Should return as-is for non-FK fields
+    # A valid FK id resolves to the object's name.
+    assert history_diff.resolve_fk_value(Universe, "publisher", dc_comics.id, fk_cache) == str(
+        dc_comics
+    )
+    # None, an id that isn't cached, and a non-FK field are returned as-is.
+    assert history_diff.resolve_fk_value(Universe, "publisher", None, fk_cache) is None
+    assert history_diff.resolve_fk_value(Universe, "publisher", 99999, fk_cache) == 99999
+    assert history_diff.resolve_fk_value(Universe, "name", "Test", fk_cache) == "Test"
 
 
 def test_multiple_fk_changes_in_one_update(create_user, dc_comics, marvel):
