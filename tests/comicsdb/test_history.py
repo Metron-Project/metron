@@ -1465,7 +1465,7 @@ def _reprint_history_queries(client, issue, fc_series, count):
 
 
 def test_issue_history_reprint_names_constant_queries(
-    auto_login_user, basic_issue, fc_series, create_user, no_history_merge
+    auto_login_user, basic_issue, fc_series, no_history_merge
 ):
     """Naming reprinted issues loads their series in the same query, not one per issue."""
     client, _ = auto_login_user()
@@ -1478,9 +1478,10 @@ def test_issue_history_reprint_names_constant_queries(
         created_by=basic_issue.created_by,
     )
 
-    # Unmeasured: a worker's first history request makes one-off queries (caches filling)
-    # that would otherwise be counted in whichever case runs first.
+    # Unmeasured: a first history request makes one-off queries (caches filling), for the
+    # worker and possibly per issue, that would otherwise be counted in only one case.
     _issue_history(client, basic_issue)
+    _issue_history(client, other)
 
     one = _reprint_history_queries(client, basic_issue, fc_series, 1)
     many = _reprint_history_queries(client, other, fc_series, 5)
