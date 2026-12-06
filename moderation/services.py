@@ -72,8 +72,11 @@ def effective_tier(user):
         return Tier.T0
     if user.is_superuser:
         return Tier.T3
-    profile = get_profile(user)
-    return compute_tier(profile.points, profile.accuracy)
+    # A read, so look the profile up without creating one: permission checks run on
+    # every page that lists changesets. No profile scores like a new one.
+    scores = ContributorProfile.objects.filter(user=user).values_list("points", "accuracy").first()
+    points, accuracy = scores or (0, conf.get("ACCURACY_START"))
+    return compute_tier(points, accuracy)
 
 
 def edit_mode(user, model):

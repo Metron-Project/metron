@@ -225,3 +225,9 @@ def test_effective_tier_follows_tier_settings(settings, user_at):
     settings.MODERATION = {"TIERS": ((1, 1_000, 90), (2, 20_000, 95), (3, 50_000, 95))}
     assert effective_tier(user) == Tier.T1
     assert not can_review_model(user, Issue)
+
+
+def test_effective_tier_does_not_create_a_profile(create_user):
+    user = create_user()
+    assert effective_tier(user) == Tier.T0
+    assert not ContributorProfile.objects.filter(user=user).exists()
