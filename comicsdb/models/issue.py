@@ -15,7 +15,6 @@ from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 from djmoney.models.fields import MoneyField
 from PIL import Image
-from simple_history.models import HistoricalRecords
 from sorl.thumbnail import ImageField
 
 from comicsdb.models.arc import Arc
@@ -23,6 +22,7 @@ from comicsdb.models.attribution import Attribution
 from comicsdb.models.character import Character
 from comicsdb.models.common import CommonInfo
 from comicsdb.models.creator import Creator
+from comicsdb.models.history import SymmetricalHistoricalRecords
 from comicsdb.models.rating import Rating
 from comicsdb.models.series import Series, SeriesType
 from comicsdb.models.team import Team
@@ -112,7 +112,7 @@ class Issue(CommonInfo):
     edited_by = models.ForeignKey(
         CustomUser, default=1, on_delete=models.SET_DEFAULT, related_name="issues_edited"
     )
-    history = HistoricalRecords(
+    history = SymmetricalHistoricalRecords(
         m2m_fields=[arcs, characters, teams, universes, reprints],
         excluded_fields=["cover_hash_bits"],
     )
