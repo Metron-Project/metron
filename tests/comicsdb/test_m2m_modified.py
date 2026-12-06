@@ -312,16 +312,10 @@ def test_reprint_history_and_modified_both_see_removal(basic_issue, other_issue)
     assert other_issue.history.count() == history_count + 1
 
 
-@pytest.fixture
-def no_history(settings):
-    """django-simple-history can't record a Credits.role change made from the Role
-    side (it tries to save a record on the Role, which has no history), so these
-    tests turn history off to reach the modified handler."""
-    settings.SIMPLE_HISTORY_ENABLED = False
-
-
 def test_credit_role_change_from_role_side_touches_issue(
-    basic_issue, john_byrne, writer, no_history
+    basic_issue,
+    john_byrne,
+    writer,
 ):
     credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
     past = _age(basic_issue)
@@ -338,7 +332,9 @@ def test_credit_role_change_from_role_side_touches_issue(
 
 
 def test_credit_role_remove_from_role_side_unlinked_changes_nothing(
-    basic_issue, john_byrne, writer, no_history
+    basic_issue,
+    john_byrne,
+    writer,
 ):
     credit = Credits.objects.create(issue=basic_issue, creator=john_byrne)
     past = _age(basic_issue)

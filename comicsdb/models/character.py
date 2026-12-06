@@ -10,12 +10,12 @@ from django.db import models
 from django.db.models.functions import Upper
 from django.db.models.signals import pre_save
 from django.urls import reverse
-from simple_history.models import HistoricalRecords
 from sorl.thumbnail import ImageField
 
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo, pre_save_slug
 from comicsdb.models.creator import Creator
+from comicsdb.models.history import M2MHistoricalRecords
 from comicsdb.models.team import Team
 from comicsdb.models.universe import Universe
 from users.models import CustomUser
@@ -36,7 +36,7 @@ class Character(CommonInfo):
     edited_by = models.ForeignKey(
         CustomUser, default=1, on_delete=models.SET_DEFAULT, related_name="characters_edited"
     )
-    history = HistoricalRecords(m2m_fields=[creators, teams, universes])
+    history = M2MHistoricalRecords(m2m_fields=[creators, teams, universes])
 
     def save(self, *args, **kwargs) -> None:
         # Let's delete the original image if we're replacing it by uploading a new one.

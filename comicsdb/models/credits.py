@@ -1,8 +1,8 @@
 from django.db import models
 from django.utils.translation import gettext_lazy as _
-from simple_history.models import HistoricalRecords
 
 from comicsdb.models.creator import Creator
+from comicsdb.models.history import M2MHistoricalRecords
 from comicsdb.models.issue import Issue
 
 # Role.name values (exact database names -- do not translate) that count as a
@@ -40,7 +40,7 @@ class Credits(models.Model):
     role = models.ManyToManyField(Role)
     modified = models.DateTimeField(auto_now=True)
     # `modified` changes on every save, so it would add noise to every diff.
-    history = HistoricalRecords(m2m_fields=[role], excluded_fields=["modified"])
+    history = M2MHistoricalRecords(m2m_fields=[role], excluded_fields=["modified"])
 
     class Meta:
         indexes = [models.Index(fields=["issue", "creator"], name="issue_creator_idx")]

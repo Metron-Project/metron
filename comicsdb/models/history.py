@@ -1,9 +1,14 @@
+from functools import partial
+
 from django.conf import settings
+from django.db.models.fields.related import lazy_related_operation
+from django.db.models.signals import post_delete, pre_delete
 from simple_history.models import HistoricalRecords
 
-from comicsdb.m2m_changes import changed_pks
+from comicsdb.m2m_changes import changed_pks, linked_pks
 
 _PENDING_ATTR = "_symmetrical_history_pks"
+_RELATED_DELETE_ATTR = "_m2m_history_related_delete_pks"
 
 
 def _history_enabled(instance):
@@ -12,7 +17,105 @@ def _history_enabled(instance):
     )
 
 
-class SymmetricalHistoricalRecords(HistoricalRecords):
+class M2MHistoricalRecords(HistoricalRecords):
+    """HistoricalRecords that records reverse-side M2M changes on the field's owners.
+
+    django-simple-history records an M2M change on the object it was made through.
+    For a change made from the reverse side of a tracked field, e.g.
+    ``arc.issues.add(issue)`` for ``Issue.arcs``, that's the related object: the Arc
+    got a record and the issue none, so the issue's next unrelated save showed the
+    link as made in that edit (#720). If the related model has no history (``Role``
+    for ``Credits.role``), the change failed instead. Deleting a related object
+    (an Arc) removes its links with no ``m2m_changed`` at all, so the owners got no
+    record either.
+
+    This records a reverse-side change, and the deletion of a related object, on
+    each owner actually linked or unlinked, with the related object's user, change
+    reason and date, and none on the related object, whose own fields didn't change.
+
+    Notes:
+
+    - Whether history is skipped is decided by the related object: its
+      ``skip_history_when_saving`` (and ``SIMPLE_HISTORY_ENABLED``) is checked, not
+      the owners'. The owners are loaded fresh from the database, so a flag set on
+      an owner instance in memory has no effect here.
+    - Each owner gets a full history record, including a snapshot of every tracked
+      M2M field (five for an Issue). A reverse-side change or deletion touching
+      thousands of owners, e.g. ``universe.issues.add(*issues)`` or deleting a
+      character in thousands of issues, writes all of them in one transaction.
+    """
+
+    def finalize(self, sender, **kwargs):
+        super().finalize(sender, **kwargs)
+        if sender is not self.cls:
+            return
+        for field in self.get_m2m_fields_from_model(sender):
+            if not field.remote_field.symmetrical:
+                # The related model may not be loaded yet.
+                lazy_related_operation(
+                    self._watch_related_deletes, sender, field.remote_field.model, field=field
+                )
+
+    def _watch_related_deletes(self, owner, related, *, field):
+        uid = f"m2m_history_{owner._meta.label_lower}_{field.name}"
+        pre_delete.connect(
+            partial(self._related_pre_delete, field=field),
+            sender=related,
+            weak=False,
+            dispatch_uid=f"{uid}_pre_delete",
+        )
+        post_delete.connect(
+            partial(self._related_post_delete, field=field, owner=owner),
+            sender=related,
+            weak=False,
+            dispatch_uid=f"{uid}_post_delete",
+        )
+
+    def _related_pre_delete(self, instance, field, using=None, **kwargs):
+        if not _history_enabled(instance):
+            return
+        # Deleting the related object cascades to the link rows without an
+        # m2m_changed, so note its owners while the rows are still there.
+        pending = instance.__dict__.setdefault(_RELATED_DELETE_ATTR, {})
+        pending[field] = linked_pks(field.remote_field.through, instance, True, using=using)
+
+    def _related_post_delete(self, instance, field, owner, using=None, **kwargs):
+        owner_pks = instance.__dict__.get(_RELATED_DELETE_ATTR, {}).pop(field, None)
+        if owner_pks and _history_enabled(instance):
+            self._record_on(instance, owner, owner_pks, using)
+
+    def m2m_changed(self, instance, action, attr, pk_set, reverse, **kwargs):
+        if not reverse:
+            super().m2m_changed(instance, action, attr, pk_set, reverse, **kwargs)
+            return
+        if not _history_enabled(instance):
+            return
+        owner_pks = changed_pks(
+            "history_reverse",
+            instance=instance,
+            action=action,
+            reverse=reverse,
+            pk_set=pk_set,
+            **kwargs,
+        )
+        if owner_pks:
+            self._record_on(instance, kwargs["model"], owner_pks, kwargs.get("using"))
+
+    def _record_on(self, instance, model, pks, using):
+        """Save a history record on each ``model`` object in ``pks``, as part of the
+        change made through ``instance``."""
+        history_user = self.get_history_user(instance)
+        change_reason = self.get_change_reason_for_object(instance, "~", using)
+        history_date = getattr(instance, "_history_date", None)
+        for obj in model._default_manager.using(using).filter(pk__in=pks):
+            obj._history_user = history_user
+            obj._change_reason = change_reason
+            if history_date is not None:
+                obj._history_date = history_date
+            self.create_historical_record(obj, "~", using=using)
+
+
+class SymmetricalHistoricalRecords(M2MHistoricalRecords):
     """HistoricalRecords that also records the other side of a symmetrical M2M change.
 
     ``ManyToManyField("self")`` (``Issue.reprints``, ``Series.associated``) is
@@ -99,13 +202,4 @@ class SymmetricalHistoricalRecords(HistoricalRecords):
         if not other_pks:
             return
 
-        history_user = self.get_history_user(instance)
-        change_reason = self.get_change_reason_for_object(instance, "~", using)
-        history_date = getattr(instance, "_history_date", None)
-        others = field.related_model._default_manager.using(using).filter(pk__in=other_pks)
-        for other in others:
-            other._history_user = history_user
-            other._change_reason = change_reason
-            if history_date is not None:
-                other._history_date = history_date
-            self.create_historical_record(other, "~", using=using)
+        self._record_on(instance, field.related_model, other_pks, using)
