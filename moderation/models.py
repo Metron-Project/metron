@@ -3,6 +3,7 @@
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Now
@@ -188,6 +189,14 @@ class ReviewComment(models.Model):
         return f"Comment by {self.author} on #{self.changeset_id}"
 
 
+#: Changeset statuses a reviewer has decided.
+REVIEWED_STATUSES = (
+    ChangeSet.Status.APPROVED,
+    ChangeSet.Status.REJECTED,
+    ChangeSet.Status.REVERTED,
+)
+
+
 class Flag(models.Model):
     """A report that an approved change, or a review decision, was wrong."""
 
@@ -197,8 +206,14 @@ class Flag(models.Model):
 
     changeset = models.ForeignKey(ChangeSet, on_delete=models.CASCADE, related_name="flags")
     target = models.CharField(max_length=8, choices=Target)
+    #: ``SET_NULL`` so the flag outlives its reporter's account: an upheld flag explains
+    #: the penalty it applied.
     reporter = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="flags_raised"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="flags_raised",
     )
     reason = models.TextField()
     created_on = models.DateTimeField(db_default=Now())
@@ -220,6 +235,25 @@ class Flag(models.Model):
 
     def __str__(self) -> str:
         return f"Flag on #{self.changeset_id} ({self.target})"
+
+    def clean(self) -> None:
+        """A flag reports an approved change, or a decision a reviewer has made.
+
+        Checked only when the flag is filed: the changeset's status can change afterwards
+        (e.g. an approved change is reverted), and the flag still stands.
+        """
+        super().clean()
+        if not self._state.adding or self.changeset_id is None:
+            return
+        status = self.changeset.status
+        if self.target == self.Target.CHANGE and status != ChangeSet.Status.APPROVED:
+            raise ValidationError(
+                {"changeset": _("Only an approved change can be flagged as wrong.")}
+            )
+        if self.target == self.Target.DECISION and status not in REVIEWED_STATUSES:
+            raise ValidationError(
+                {"changeset": _("Only a reviewed change's decision can be flagged as wrong.")}
+            )
 
 
 class ScoreEvent(models.Model):

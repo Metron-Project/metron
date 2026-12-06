@@ -229,6 +229,7 @@ def test_flag_reporter_is_the_staff_member(client, create_user):
         contributor=other,
         content_type=ContentType.objects.get_for_model(Issue),
         mode=ChangeSet.Mode.LIVE,
+        status=ChangeSet.Status.APPROVED,
     )
     data = {
         "changeset": changeset.pk,
@@ -242,3 +243,20 @@ def test_flag_reporter_is_the_staff_member(client, create_user):
 
     assert resp.status_code == 302
     assert Flag.objects.get(changeset=changeset).reporter == staff
+
+
+def test_flag_add_rejects_unflaggable_changeset(client, create_user):
+    staff = create_user(is_superuser=True, is_staff=True)
+    client.force_login(staff)
+    changeset = ChangeSet.objects.create(
+        contributor=create_user(),
+        content_type=ContentType.objects.get_for_model(Issue),
+        mode=ChangeSet.Mode.HELD,
+    )
+    data = {"changeset": changeset.pk, "target": Flag.Target.CHANGE, "reason": "Wrong."}
+
+    resp = client.post(reverse("admin:moderation_flag_add"), data)
+
+    assert resp.status_code == 200
+    assert "changeset" in resp.context["adminform"].form.errors
+    assert not Flag.objects.exists()

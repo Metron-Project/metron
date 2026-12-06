@@ -136,9 +136,7 @@ def _check_ranges():
     if ints.get("ACCURACY_BONUS_EVERY") == 0:
         # A divisor: accuracy gains 1 for every ACCURACY_BONUS_EVERY points.
         errors.append(_range_error("MODERATION['ACCURACY_BONUS_EVERY'] must be above 0."))
-    accuracy_max = ints.get("ACCURACY_MAX")
-    if accuracy_max is None:
-        return errors
+    # Before the ACCURACY_MAX checks, so it is reported even if ACCURACY_MAX is invalid.
     for name in ("ACCURACY_START", "ACCURACY_MAX"):
         if ints.get(name, 0) > MAX_STORED_ACCURACY:
             errors.append(
@@ -147,6 +145,9 @@ def _check_ranges():
                     "the most the accuracy column can store."
                 )
             )
+    accuracy_max = ints.get("ACCURACY_MAX")
+    if accuracy_max is None:
+        return errors
     start = ints.get("ACCURACY_START")
     if start is not None and start > accuracy_max:
         errors.append(
@@ -176,8 +177,12 @@ def _check_ranges():
 
 @register()
 def check_settings(app_configs, **kwargs):
-    """Check ``settings.MODERATION``, so a mistake there fails at startup rather than
-    when a contributor reaches a bad tier or edits a model it was meant to cover.
+    """Check ``settings.MODERATION``, so a mistake there is reported by ``manage.py``
+    commands (``check``, ``migrate``, ``runserver``) rather than found when a contributor
+    reaches a bad tier or edits a model it was meant to cover.
+
+    Django doesn't run system checks when a WSGI server (gunicorn) starts, so a deploy
+    only catches these if it runs one of those commands first.
     """
     overrides = getattr(settings, "MODERATION", {})
     if not isinstance(overrides, Mapping):

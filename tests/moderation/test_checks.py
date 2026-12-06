@@ -110,3 +110,8 @@ def test_lower_accuracy_max_is_checked_against_tiers(settings):
 def test_accuracy_above_column_limit_is_an_error(settings):
     ids = _error_ids(settings, ACCURACY_START=40_000, ACCURACY_MAX=40_000)
     assert ids == ["moderation.E006", "moderation.E006"]
+
+
+def test_oversized_accuracy_start_reported_with_invalid_max(settings):
+    ids = _error_ids(settings, ACCURACY_MAX=100.0, ACCURACY_START=40_000)
+    assert sorted(ids) == ["moderation.E005", "moderation.E006"]
