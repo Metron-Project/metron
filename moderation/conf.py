@@ -1,14 +1,14 @@
 """Moderation settings, with defaults for anything ``settings.MODERATION`` leaves out.
 
 The numbers come from discussion #690 and are expected to be tuned once the review
-system has run in production for a while, so they live in settings rather than in code
-or the database.
+system has run in production for a while, so any of them can be overridden with
+``settings.MODERATION`` rather than being fixed in code or the database.
 """
 
 from django.conf import settings
 
 DEFAULTS = {
-    # (tier, minimum points, minimum accuracy), lowest tier first. T0 needs nothing.
+    # (tier, minimum points, minimum accuracy). T0 needs nothing.
     "TIERS": (
         (1, 1_000, 90),
         (2, 10_000, 95),

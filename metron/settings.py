@@ -260,14 +260,8 @@ MODERATION_ENABLED = config("MODERATION_ENABLED", default=False, cast=bool)
 # Site admins' edits skip moderation, so their Publisher/Series/Imprint edits don't wait
 # in a queue only they can review.
 MODERATION_EXEMPT_SUPERUSERS = True
-MODERATION = {
-    # (tier, minimum points, minimum accuracy)
-    "TIERS": (
-        (1, 1_000, 90),
-        (2, 10_000, 95),
-        (3, 50_000, 95),
-    ),
-}
+# Tier thresholds, points and penalties default to moderation/conf.py DEFAULTS. To change
+# one, define MODERATION = {"NAME": value, ...} here: it overrides only the names it sets.
 
 # Logging settings
 logging.config.dictConfig(

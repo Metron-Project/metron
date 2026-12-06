@@ -67,6 +67,12 @@ def test_compute_tier(points, accuracy, expected):
     assert compute_tier(points, accuracy) == expected
 
 
+def test_compute_tier_any_order(settings):
+    settings.MODERATION = {"TIERS": ((3, 50_000, 95), (2, 10_000, 95), (1, 1_000, 90))}
+    assert compute_tier(60_000, 99) == Tier.T3
+    assert compute_tier(5_000, 99) == Tier.T1
+
+
 def test_compute_tier_uses_settings(settings):
     settings.MODERATION = {"TIERS": ((1, 10, 50),)}
     assert compute_tier(10, 50) == Tier.T1

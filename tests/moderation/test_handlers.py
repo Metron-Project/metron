@@ -178,3 +178,31 @@ def test_replay_issue_update_checks_variant_upc_against_submitted_cover_date(
     assert form.is_valid(), form.errors
     assert view.formsets_valid(form, formsets) is valid
     assert ("upc" not in formsets["variants"].forms[0].errors) is valid
+
+
+def test_bind_forms_update_needs_instance():
+    # E.g. a held update whose object was deleted before it was approved.
+    with pytest.raises(ValueError, match="needs an instance"):
+        bind_forms("issue.update", _query_dict({}))
+
+
+def test_bind_forms_create_takes_no_instance(publisher):
+    with pytest.raises(ValueError, match="takes no instance"):
+        bind_forms("publisher.create", _query_dict({}), instance=publisher)
+
+
+def test_bind_forms_leaves_instance_unchanged(publisher):
+    original_name = publisher.name
+    data = {
+        "name": "Renamed",
+        "country": "US",
+        "attribution-TOTAL_FORMS": 0,
+        "attribution-INITIAL_FORMS": 0,
+    }
+
+    view, form, _formsets = bind_forms("publisher.update", _query_dict(data), instance=publisher)
+
+    assert form.is_valid(), form.errors
+    assert form.instance.name == "Renamed"
+    assert view.object is form.instance
+    assert publisher.name == original_name

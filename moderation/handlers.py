@@ -52,15 +52,30 @@ def bind_forms(key, data, files=None, instance=None):
         key: A handler key, e.g. "issue.update".
         data: The submitted POST data (a ``QueryDict`` or ``MultiValueDict``).
         files: The uploaded files, as a ``MultiValueDict``, if any.
-        instance: The object being edited; ``None`` for a create.
+        instance: The object being edited; ``None`` for a create. It is not changed: the
+            form is bound to a fresh copy loaded from the database, which becomes
+            ``view.object``.
 
     Returns:
         ``(view, form, formsets)``. ``form`` has already been validated: check
         ``form.is_valid()`` (which returns the stored result) and
         ``view.formsets_valid(form, formsets)``, then save inside a transaction with
         ``view.save_forms(form, formsets, user)``.
+
+    Raises:
+        ValueError: An update was given no instance (e.g. its object has since been
+            deleted), or a create was given one.
     """
-    view = get_view_class(key)()
+    view_class = get_view_class(key)
+    if view_class.creates_object and instance is not None:
+        raise ValueError(f"{key!r} creates an object, so it takes no instance")
+    if not view_class.creates_object and instance is None:
+        raise ValueError(f"{key!r} updates an object, so it needs an instance")
+    if instance is not None:
+        # Validating the form copies the submitted values onto its instance, so use a
+        # fresh copy rather than the caller's object, which may be saved again later.
+        instance = type(instance)._default_manager.get(pk=instance.pk)
+    view = view_class()
     view.object = instance
     form = view.get_form_class()(data=data, files=files, instance=instance)
     # Validate the form first, as the live views do: that copies its data onto

@@ -15,7 +15,8 @@ class ContributorProfileAdmin(admin.ModelAdmin):
     list_display = ("user", "tier", "points", "accuracy", "modified")
     list_filter = ("tier",)
     search_fields = ("user__username",)
-    readonly_fields = ("created_on", "modified")
+    # The tier is computed from points and accuracy (services.recalculate_tier).
+    readonly_fields = ("tier", "created_on", "modified")
     autocomplete_fields = ["user"]
 
 

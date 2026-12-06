@@ -32,7 +32,7 @@ def compute_tier(points, accuracy):
     tier = Tier.T0
     for candidate, min_points, min_accuracy in conf.get("TIERS"):
         if points >= min_points and accuracy >= min_accuracy:
-            tier = Tier(candidate)
+            tier = max(tier, Tier(candidate))
     return tier
 
 
