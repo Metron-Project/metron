@@ -14,6 +14,10 @@ def _is_number(value):
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _valid_tier_entry(entry):
     try:
         tier, min_points, min_accuracy = entry
@@ -91,17 +95,71 @@ def _check_keys(overrides):
     ]
 
 
+def _numeric_names():
+    """Settings whose default is a number (points, accuracy, penalties)."""
+    return sorted(name for name, value in conf.DEFAULTS.items() if _is_number(value))
+
+
 def _check_numbers():
-    # Every setting whose default is a number (points, accuracy, penalties).
-    names = sorted(name for name, value in conf.DEFAULTS.items() if _is_number(value))
+    # They are added to integer columns (points, accuracy), so whole numbers only.
     return [
         Error(
-            f"MODERATION[{name!r}] must be a number, not {conf.get(name)!r}.",
+            f"MODERATION[{name!r}] must be a whole number, not {conf.get(name)!r}.",
             id="moderation.E005",
         )
-        for name in names
-        if not _is_number(conf.get(name))
+        for name in _numeric_names()
+        if not _is_int(conf.get(name))
     ]
+
+
+def _range_error(message):
+    return Error(message, id="moderation.E006")
+
+
+def _check_ranges():
+    """Values of the right type that would still break scoring or make a tier unreachable.
+
+    Only settings that passed the type checks are looked at.
+    """
+    errors = []
+    values = {name: conf.get(name) for name in _numeric_names()}
+    ints = {name: value for name, value in values.items() if _is_int(value)}
+    errors += [
+        _range_error(f"MODERATION[{name!r}] must not be negative, not {value!r}.")
+        for name, value in ints.items()
+        if value < 0
+    ]
+    if ints.get("ACCURACY_BONUS_EVERY") == 0:
+        # A divisor: accuracy gains 1 for every ACCURACY_BONUS_EVERY points.
+        errors.append(_range_error("MODERATION['ACCURACY_BONUS_EVERY'] must be above 0."))
+    accuracy_max = ints.get("ACCURACY_MAX")
+    if accuracy_max is None:
+        return errors
+    start = ints.get("ACCURACY_START")
+    if start is not None and start > accuracy_max:
+        errors.append(
+            _range_error(
+                f"MODERATION['ACCURACY_START'] ({start}) is above ACCURACY_MAX ({accuracy_max})."
+            )
+        )
+    tiers = conf.get("TIERS")
+    if isinstance(tiers, list | tuple):
+        for entry in tiers:
+            if not _valid_tier_entry(entry):
+                continue  # Already reported as E001.
+            _tier, min_points, min_accuracy = entry
+            if min_points < 0 or min_accuracy < 0:
+                errors.append(
+                    _range_error(f"MODERATION['TIERS'] entry {entry!r} has a negative minimum.")
+                )
+            elif min_accuracy > accuracy_max:
+                errors.append(
+                    _range_error(
+                        f"MODERATION['TIERS'] entry {entry!r} needs accuracy above "
+                        f"ACCURACY_MAX ({accuracy_max}), so no one can reach it."
+                    )
+                )
+    return errors
 
 
 @register()
@@ -118,4 +176,10 @@ def check_settings(app_configs, **kwargs):
                 id="moderation.E003",
             )
         ]
-    return _check_keys(overrides) + _check_tiers() + _check_high_impact_models() + _check_numbers()
+    return (
+        _check_keys(overrides)
+        + _check_tiers()
+        + _check_high_impact_models()
+        + _check_numbers()
+        + _check_ranges()
+    )

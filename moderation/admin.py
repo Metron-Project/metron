@@ -54,9 +54,19 @@ class ChangeSetAdmin(admin.ModelAdmin):
         "created_on",
     )
     list_filter = ("status", "mode", "high_impact", "content_type")
+    list_select_related = ("content_type", "contributor")
     search_fields = ("contributor__username", "reviewer__username")
-    readonly_fields = ("created_on", "modified")
-    autocomplete_fields = ["contributor", "reviewer"]
+    # The review's outcome is set by the review code, which also scores it; changed here,
+    # the contributor's points and accuracy would not follow.
+    readonly_fields = (
+        "status",
+        "reviewer",
+        "reviewed_at",
+        "points_awarded",
+        "created_on",
+        "modified",
+    )
+    autocomplete_fields = ["contributor"]
     inlines = [ReviewCommentInline]
 
 
@@ -71,9 +81,11 @@ class GuidelineIssueAdmin(admin.ModelAdmin):
 class FlagAdmin(admin.ModelAdmin):
     list_display = ("changeset", "target", "reporter", "upheld", "created_on")
     list_filter = ("target", "upheld")
+    list_select_related = ("changeset__content_type", "changeset__contributor", "reporter")
     search_fields = ("reporter__username", "reason")
-    readonly_fields = ("created_on",)
-    autocomplete_fields = ["reporter", "resolved_by"]
+    # Resolving a flag applies its penalty, so that happens in the review code, not here.
+    readonly_fields = ("upheld", "resolved_by", "resolved_at", "created_on")
+    autocomplete_fields = ["reporter"]
 
 
 @admin.register(ScoreEvent)

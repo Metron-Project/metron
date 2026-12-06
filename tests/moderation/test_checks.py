@@ -69,6 +69,35 @@ def test_unknown_key_is_an_error(settings):
 @pytest.mark.parametrize(
     "name", ["ACCURACY_START", "ACCURACY_MAX", "POINTS_PER_FIELD", "PENALTY_REJECTED"]
 )
-@pytest.mark.parametrize("value", ["100", None, True], ids=["str", "none", "bool"])
+@pytest.mark.parametrize("value", ["100", None, True, 1.5], ids=["str", "none", "bool", "float"])
 def test_numeric_settings_must_be_numbers(settings, name, value):
     assert _error_ids(settings, **{name: value}) == ["moderation.E005"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"ACCURACY_BONUS_EVERY": 0},
+        {"POINTS_PER_FIELD": -1},
+        {"PENALTY_REJECTED": -2},
+        {"ACCURACY_START": 101},
+        {"TIERS": ((1, 1_000, 101),)},
+        {"TIERS": ((1, -1, 90),)},
+    ],
+    ids=[
+        "bonus_every_zero",
+        "negative_points",
+        "negative_penalty",
+        "start_above_max",
+        "tier_unreachable",
+        "tier_negative",
+    ],
+)
+def test_out_of_range_settings_are_errors(settings, overrides):
+    assert _error_ids(settings, **overrides) == ["moderation.E006"]
+
+
+def test_lower_accuracy_max_is_checked_against_tiers(settings):
+    # The default tiers need up to 95 accuracy.
+    ids = _error_ids(settings, ACCURACY_MAX=90, ACCURACY_START=90)
+    assert ids == ["moderation.E006", "moderation.E006"]

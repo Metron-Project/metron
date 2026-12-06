@@ -1,7 +1,7 @@
 from django.contrib.admin.sites import site
 from django.test import RequestFactory
 
-from moderation.models import ContributorProfile, ScoreEvent, Tier
+from moderation.models import ChangeSet, ContributorProfile, Flag, ScoreEvent, Tier
 from moderation.services import get_profile
 
 
@@ -32,3 +32,11 @@ def test_score_events_are_view_only(create_user):
     assert not model_admin.has_change_permission(request)
     assert not model_admin.has_delete_permission(request)
     assert model_admin.has_view_permission(request)
+
+
+def test_review_outcomes_are_read_only():
+    # Set by the review code, which also scores them.
+    changeset_readonly = set(site._registry[ChangeSet].readonly_fields)
+    assert {"status", "reviewer", "reviewed_at", "points_awarded"} <= changeset_readonly
+    flag_readonly = set(site._registry[Flag].readonly_fields)
+    assert {"upheld", "resolved_by", "resolved_at"} <= flag_readonly
