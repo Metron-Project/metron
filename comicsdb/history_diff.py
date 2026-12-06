@@ -11,6 +11,7 @@ shows the related object's name, a field with choices its display value); withou
 label is ``str(child)``. Child models must be tracked by django-simple-history.
 """
 
+import logging
 from collections import defaultdict
 from dataclasses import replace
 from datetime import timedelta
@@ -20,6 +21,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
+
+LOGGER = logging.getLogger(__name__)
 
 #: An object's records by the same user this close together are shown as one change,
 #: e.g. a credit's save followed by its role updates.
@@ -184,9 +187,7 @@ def label_records(history_list, model, related_histories=()):
             value = getattr(record, field.attname)
             if isinstance(field, models.ForeignKey):
                 # The related object may have been deleted since.
-                name = names.get((field.related_model, value)) or (
-                    _("#%(id)s (deleted)") % {"id": value}
-                )
+                name = names.get((field.related_model, value)) or deleted_label(value)
             elif field.choices:
                 name = choice_display(field, value)
             else:
@@ -264,13 +265,16 @@ def _prefetch_related_names(history_list, field_class, extract_ids):
                 if ids := extract_ids(field, value):
                     ids_by_field[(field.related_model, change.field)].update(ids)
 
+    # A field whose lookup fails gets no entry, so its ids are shown as stored rather
+    # than as deleted (see _resolve_id). The base manager, so a default manager that
+    # filters rows can't hide an object that still exists.
     cache = {}
     for (related_model, field_name), ids in ids_by_field.items():
         try:
-            objects = related_model.objects.filter(id__in=ids)
-            cache[(related_model, field_name)] = {obj.id: str(obj) for obj in objects}
-        except Exception:  # noqa: BLE001
-            cache[(related_model, field_name)] = {}
+            objects = related_model._base_manager.filter(pk__in=ids)
+            cache[(related_model, field_name)] = {obj.pk: str(obj) for obj in objects}
+        except Exception:
+            LOGGER.exception("Could not look up %s names for history", related_model.__name__)
     return cache
 
 
@@ -282,6 +286,22 @@ def prefetch_fk_names(history_list):
 def prefetch_m2m_names(history_list):
     """Map (model_class, field_name) -> {id: name} for many-to-many ids in the deltas."""
     return _prefetch_related_names(history_list, models.ManyToManyField, extract_m2m_ids)
+
+
+def deleted_label(id_):
+    """Label for a related object that no longer exists, e.g. "#12 (deleted)"."""
+    return _("#%(id)s (deleted)") % {"id": id_}
+
+
+def _resolve_id(names, id_):
+    """Return the name of the object with ``id_`` from a field's prefetched ``names``.
+
+    An id missing from ``names`` is labelled deleted. ``names`` is ``None`` when the
+    field's lookup failed; the id is then returned as stored.
+    """
+    if names is None:
+        return id_
+    return names[id_] if id_ in names else deleted_label(id_)
 
 
 def resolve_m2m_value(model, field_name, value, m2m_cache):
@@ -304,9 +324,11 @@ def resolve_m2m_value(model, field_name, value, m2m_cache):
     if not ids:
         return value
 
+    names = m2m_cache.get((field.related_model, field_name))
+    if names is None:
+        return value
     # Maintain the order from the original IDs list
-    id_to_name = m2m_cache.get((field.related_model, field_name), {})
-    return ", ".join(id_to_name.get(id_) or _("#%(id)s (deleted)") % {"id": id_} for id_ in ids)
+    return ", ".join(str(_resolve_id(names, id_)) for id_ in ids)
 
 
 def resolve_fk_value(model, field_name, value, fk_cache):
@@ -320,12 +342,13 @@ def resolve_fk_value(model, field_name, value, fk_cache):
         fk_cache: Prefetched cache of FK object names
 
     Returns:
-        The object name string or the original value if not resolvable
+        The object name string, "#<id> (deleted)" for an object deleted since, or the
+        original value if not resolvable
     """
     field = get_field(model, field_name, models.ForeignKey)
     if field is None or not isinstance(value, int):
         return value
-    return fk_cache.get((field.related_model, field_name), {}).get(value, value)
+    return _resolve_id(fk_cache.get((field.related_model, field_name)), value)
 
 
 def resolve_choice_value(model, field_name, value):

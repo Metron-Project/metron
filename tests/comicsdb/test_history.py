@@ -1,6 +1,7 @@
 """Tests for django-simple-history integration."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -857,9 +858,14 @@ def test_history_view_resolve_fk_value(dc_comics):
     assert history_diff.resolve_fk_value(Universe, "publisher", dc_comics.id, fk_cache) == str(
         dc_comics
     )
-    # None, an id that isn't cached, and a non-FK field are returned as-is.
+    # An id missing from the field's names belongs to an object deleted since.
+    assert history_diff.resolve_fk_value(Universe, "publisher", 99999, fk_cache) == (
+        "#99999 (deleted)"
+    )
+    # If the field's lookup failed (no entry), the id is shown as stored.
+    assert history_diff.resolve_fk_value(Universe, "publisher", 99999, {}) == 99999
+    # None and a non-FK field are returned as-is.
     assert history_diff.resolve_fk_value(Universe, "publisher", None, fk_cache) is None
-    assert history_diff.resolve_fk_value(Universe, "publisher", 99999, fk_cache) == 99999
     assert history_diff.resolve_fk_value(Universe, "name", "Test", fk_cache) == "Test"
 
 
@@ -1365,7 +1371,72 @@ def test_issue_history_shows_deleted_m2m_objects(
 
     history_list = _issue_history(client, basic_issue).context["history_list"]
 
-    removal = history_list[0].delta.changes[0]
-    assert removal.field == "characters"
+    changes = [c for r in history_list if r.delta for c in r.delta.changes]
+    removal = next(c for c in changes if c.field == "characters" and str(c.new) == str(superman))
     assert str(removal.old) == f"{superman}, #{batman_id} (deleted)"
     assert str(removal.new) == str(superman)
+
+
+def _character_rows(*characters):
+    return [{"issue": 1, "character": character.pk} for character in characters]
+
+
+def test_resolve_m2m_value_after_failed_lookup(superman):
+    """No cache entry means the lookup failed: show the stored value, not "deleted"."""
+    value = _character_rows(superman)
+    assert history_diff.resolve_m2m_value(Issue, "characters", value, {}) == value
+
+
+def test_resolve_m2m_value_keeps_empty_names(superman, batman):
+    """An object whose name is empty still exists, so it isn't labelled deleted."""
+    m2m_cache = {(Character, "characters"): {superman.pk: "", batman.pk: str(batman)}}
+    value = _character_rows(superman, batman)
+    assert history_diff.resolve_m2m_value(Issue, "characters", value, m2m_cache) == (f", {batman}")
+
+
+def test_failed_name_lookup_is_logged_and_skipped(monkeypatch, caplog, superman):
+    """A lookup that raises leaves the field out of the cache instead of empty."""
+    record = SimpleNamespace(
+        instance_type=Issue,
+        delta=SimpleNamespace(
+            changes=[SimpleNamespace(field="characters", old=[], new=_character_rows(superman))]
+        ),
+    )
+
+    def fail(*args, **kwargs):
+        raise RuntimeError
+
+    monkeypatch.setattr(Character._base_manager, "filter", fail)
+
+    assert history_diff.prefetch_m2m_names([record]) == {}
+    assert "Could not look up Character names" in caplog.text
+
+
+def test_issue_history_shows_deleted_fk_object(
+    auto_login_user, basic_issue, fc_series, dc_comics, single_issue_type, no_history_merge
+):
+    """A foreign key to an object deleted since reads "#<id> (deleted)", not a number."""
+    client, _ = auto_login_user()
+    old_series = Series.objects.create(
+        name="Old Series",
+        slug="old-series",
+        publisher=dc_comics,
+        volume="1",
+        year_began=1950,
+        series_type=single_issue_type,
+        edited_by=fc_series.edited_by,
+        created_by=fc_series.created_by,
+    )
+    basic_issue.series = old_series
+    basic_issue.save()
+    basic_issue.series = fc_series
+    basic_issue.save()
+    old_series_id = old_series.pk
+    old_series.delete()
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    changes = [c for r in history_list if r.delta for c in r.delta.changes]
+    series_change = next(c for c in changes if c.field == "series" and str(c.new) == str(fc_series))
+    assert str(series_change.old) == f"#{old_series_id} (deleted)"
+    assert str(series_change.new) == str(fc_series)
