@@ -12,12 +12,12 @@ from django.db.models.signals import pre_save
 from django.urls import reverse
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
-from simple_history.models import HistoricalRecords
 
 from comicsdb.db_functions import ArrayToString
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo
 from comicsdb.models.genre import Genre
+from comicsdb.models.history import SymmetricalHistoricalRecords
 from comicsdb.models.imprint import Imprint
 from comicsdb.models.publisher import Publisher
 from users.models import CustomUser
@@ -94,7 +94,7 @@ class Series(CommonInfo):
     edited_by = models.ForeignKey(
         CustomUser, default=1, on_delete=models.SET_DEFAULT, related_name="series_edited"
     )
-    history = HistoricalRecords(m2m_fields=[genres, associated])
+    history = SymmetricalHistoricalRecords(m2m_fields=[genres, associated])
 
     def get_absolute_url(self):
         return reverse("series:detail", args=[self.slug])
