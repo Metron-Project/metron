@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     "issue_ratings",
     "polls",
     "timeline",
+    "moderation",
 ]
 
 MIDDLEWARE = [
@@ -251,6 +252,21 @@ REST_KNOX = {
     "TOKEN_TTL": None,
     "AUTO_REFRESH": False,
     "AUTH_HEADER_PREFIX": "Bearer",
+}
+
+# Contribution review system (discussion #690). Stays off until the review queue and
+# held changes are in place; see moderation/conf.py for every setting and its default.
+MODERATION_ENABLED = config("MODERATION_ENABLED", default=False, cast=bool)
+# Site admins' edits skip moderation, so their Publisher/Series/Imprint edits don't wait
+# in a queue only they can review.
+MODERATION_EXEMPT_SUPERUSERS = True
+MODERATION = {
+    # (tier, minimum points, minimum accuracy)
+    "TIERS": (
+        (1, 1_000, 90),
+        (2, 10_000, 95),
+        (3, 50_000, 95),
+    ),
 }
 
 # Logging settings

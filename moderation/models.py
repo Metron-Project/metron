@@ -1,0 +1,257 @@
+"""Models for the contribution review system (discussion #690)."""
+
+from django.conf import settings
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
+from django.db import models
+from django.db.models import Q
+from django.db.models.functions import Now
+from django.utils.translation import gettext_lazy as _
+
+from moderation import conf
+
+
+class Tier(models.IntegerChoices):
+    """Contributor trust tiers. Thresholds are in ``moderation.conf``."""
+
+    T0 = 0, _("T0: edits held for review")
+    T1 = 1, _("T1: edits reviewed after going live")
+    T2 = 2, _("T2: reviewer")
+    T3 = 3, _("T3: senior reviewer")
+
+
+def default_accuracy():
+    return conf.get("ACCURACY_START")
+
+
+class ContributorProfile(models.Model):
+    """A contributor's standing: points earned, accuracy and the resulting tier.
+
+    Created on demand by ``moderation.services.get_profile``.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="contributor_profile",
+    )
+    #: Earned from approved reviews; never taken away.
+    points = models.PositiveIntegerField(default=0)
+    #: Measures quality; penalties lower it and earning points restores it.
+    accuracy = models.SmallIntegerField(default=default_accuracy)
+    #: Cached result of ``moderation.services.compute_tier``; kept current by
+    #: ``recalculate_tier``.
+    tier = models.PositiveSmallIntegerField(choices=Tier, default=Tier.T0)
+    modified = models.DateTimeField(auto_now=True)
+    created_on = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        verbose_name = _("Contributor Profile")
+        verbose_name_plural = _("Contributor Profiles")
+
+    def __str__(self) -> str:
+        return f"{self.user}: {self.get_tier_display()}"
+
+
+class ChangeSet(models.Model):
+    """One unit of review: a contributor's changes to one object.
+
+    A *held* changeset stores a submitted form (``handler_key``, ``payload`` and
+    ``files``) that is applied only when approved. A *live* changeset collects the
+    history records (``history_refs``) of edits that have already been saved, so they
+    can be approved or reverted together.
+    """
+
+    class Mode(models.TextChoices):
+        HELD = "held", _("Held for approval")
+        LIVE = "live", _("Live, awaiting review")
+
+    class Status(models.TextChoices):
+        PENDING = "pending", _("Pending")
+        APPROVED = "approved", _("Approved")
+        REJECTED = "rejected", _("Rejected")
+        REVERTED = "reverted", _("Reverted")
+        WITHDRAWN = "withdrawn", _("Withdrawn")
+
+    contributor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="changesets"
+    )
+    #: The changed object's model; always set, so a held create still has a model.
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    #: The changed object; ``None`` for a held create until it is approved.
+    object_id = models.PositiveIntegerField(null=True, blank=True)
+    content_object = GenericForeignKey("content_type", "object_id")
+    mode = models.CharField(max_length=4, choices=Mode)
+    status = models.CharField(max_length=9, choices=Status, default=Status.PENDING)
+    #: A Publisher, Series or Imprint change (see ``HIGH_IMPACT_MODELS``).
+    high_impact = models.BooleanField(default=False)
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_changesets",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    points_awarded = models.PositiveIntegerField(default=0)
+
+    # Held changes.
+    #: ``moderation.handlers`` key of the form to replay, e.g. "issue.update".
+    handler_key = models.CharField(max_length=32, blank=True)
+    #: The submitted POST data, as ``{name: [values]}``.
+    payload = models.JSONField(default=dict, blank=True)
+    #: Uploaded files, as ``{name: storage path}``.
+    files = models.JSONField(default=dict, blank=True)
+    #: The object's ``modified`` when the change was submitted, to detect stale changes.
+    base_modified = models.DateTimeField(null=True, blank=True)
+
+    # Live changes.
+    #: The history records this changeset covers, as ``[[history model label, id], ...]``.
+    history_refs = models.JSONField(default=list, blank=True)
+    #: When the first of those records was written; revert restores the state before it.
+    base_date = models.DateTimeField(null=True, blank=True)
+
+    created_on = models.DateTimeField(db_default=Now())
+    modified = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_on"]
+        verbose_name = _("Change Set")
+        verbose_name_plural = _("Change Sets")
+        indexes = [
+            models.Index(
+                fields=["status", "mode", "high_impact", "created_on"],
+                name="changeset_queue_idx",
+            ),
+            models.Index(
+                fields=["content_type", "object_id", "status"], name="changeset_object_idx"
+            ),
+        ]
+        constraints = [
+            # One pending held change per object.
+            models.UniqueConstraint(
+                fields=["content_type", "object_id"],
+                condition=Q(mode="held", status="pending", object_id__isnull=False),
+                name="one_pending_held_change_per_object",
+            ),
+            # A contributor's live edits to an object collect in one open changeset.
+            models.UniqueConstraint(
+                fields=["contributor", "content_type", "object_id"],
+                condition=Q(mode="live", status="pending"),
+                name="one_open_live_change_per_contributor_object",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"#{self.pk} {self.content_type.model} by {self.contributor} ({self.status})"
+
+
+class GuidelineIssue(models.Model):
+    """A common problem reviewers can pick when leaving feedback, linking to the wiki."""
+
+    title = models.CharField(max_length=100, unique=True)
+    #: The editing guideline that covers it, e.g. a wiki page URL.
+    url = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["title"]
+        verbose_name = _("Guideline Issue")
+        verbose_name_plural = _("Guideline Issues")
+
+    def __str__(self) -> str:
+        return self.title
+
+
+class ReviewComment(models.Model):
+    """Feedback on a changeset, shown publicly with the object's history."""
+
+    changeset = models.ForeignKey(ChangeSet, on_delete=models.CASCADE, related_name="comments")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="review_comments",
+    )
+    body = models.TextField(blank=True)
+    guideline = models.ForeignKey(GuidelineIssue, on_delete=models.SET_NULL, null=True, blank=True)
+    created_on = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        ordering = ["created_on"]
+        verbose_name = _("Review Comment")
+        verbose_name_plural = _("Review Comments")
+
+    def __str__(self) -> str:
+        return f"Comment by {self.author} on #{self.changeset_id}"
+
+
+class Flag(models.Model):
+    """A report that an approved change, or a review decision, was wrong."""
+
+    class Target(models.TextChoices):
+        CHANGE = "change", _("The change was wrong")
+        DECISION = "decision", _("The review decision was wrong")
+
+    changeset = models.ForeignKey(ChangeSet, on_delete=models.CASCADE, related_name="flags")
+    target = models.CharField(max_length=8, choices=Target)
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="flags_raised"
+    )
+    reason = models.TextField()
+    created_on = models.DateTimeField(db_default=Now())
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="flags_resolved",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    #: ``None`` until resolved.
+    upheld = models.BooleanField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_on"]
+        verbose_name = _("Flag")
+        verbose_name_plural = _("Flags")
+
+    def __str__(self) -> str:
+        return f"Flag on #{self.changeset_id} ({self.target})"
+
+
+class ScoreEvent(models.Model):
+    """A ledger entry for a change to a contributor's points or accuracy."""
+
+    class Reason(models.TextChoices):
+        APPROVED = "approved", _("Review approved")
+        REJECTED = "rejected", _("Review rejected")
+        REVERTED = "reverted", _("Review reverted")
+        FLAGGED_CHANGE = "flagged_change", _("Approved change flagged as wrong")
+        FLAGGED_DECISION = "flagged_decision", _("Review decision flagged as wrong")
+        ACCURACY_BONUS = "accuracy_bonus", _("Accuracy bonus for points earned")
+        ADJUSTMENT = "adjustment", _("Manual adjustment")
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="score_events"
+    )
+    changeset = models.ForeignKey(
+        ChangeSet,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="score_events",
+    )
+    reason = models.CharField(max_length=16, choices=Reason)
+    points_delta = models.IntegerField(default=0)
+    accuracy_delta = models.IntegerField(default=0)
+    created_on = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        ordering = ["-created_on"]
+        verbose_name = _("Score Event")
+        verbose_name_plural = _("Score Events")
+
+    def __str__(self) -> str:
+        return f"{self.user}: {self.get_reason_display()}"
