@@ -39,7 +39,12 @@ from comicsdb.services import (
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.issue_list_helpers import apply_sort
-from comicsdb.views.mixins import FilterableIssueListMixin, LazyLoadMixin, SlugRedirectView
+from comicsdb.views.mixins import (
+    FilterableIssueListMixin,
+    FormsetEditMixin,
+    LazyLoadMixin,
+    SlugRedirectView,
+)
 from comicsdb.views.rating_annotations import annotate_issue_ratings
 from issue_ratings.models import IssueRating
 from wish_list.models import WishListItem
@@ -216,58 +221,65 @@ class SearchIssueList(IssueList):
     """
 
 
-class IssueCreate(LoginRequiredMixin, CreateView):
-    model = Issue
-    form_class = IssueForm
+class IssueFormsetsMixin(FormsetEditMixin):
+    """The issue form's credits, variants and attribution formsets."""
+
+    def get_formsets(self, data=None, files=None):
+        issue = self.object
+        formsets = {
+            "credits": CreditsFormSet(
+                data,
+                instance=issue,
+                queryset=(
+                    Credits.objects.filter(issue=issue).prefetch_related("role") if issue else None
+                ),
+                prefix="credits",
+            ),
+            "variants": VariantFormset(
+                data,
+                files,
+                instance=issue,
+                queryset=Variant.objects.filter(issue=issue) if issue else None,
+                prefix="variants",
+            ),
+            "attribution": AttributionFormSet(
+                data,
+                instance=issue,
+                queryset=Attribution.objects.filter(issues=issue) if issue else None,
+                prefix="attribution",
+            ),
+        }
+        if issue and data is not None:
+            for formset in formsets.values():
+                formset.full_clean()
+        return formsets
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["minimum_year"] = MINIMUM_YEAR
         # Formsets passed in (already validated by form_valid) are kept so their errors show.
         if "credits" not in context:
-            if self.request.POST:
-                context["credits"] = CreditsFormSet(self.request.POST, prefix="credits")
-                context["variants"] = VariantFormset(
-                    self.request.POST, self.request.FILES, prefix="variants"
-                )
-                context["attribution"] = AttributionFormSet(self.request.POST, prefix="attribution")
-            else:
-                context["credits"] = CreditsFormSet(prefix="credits")
-                context["variants"] = VariantFormset(prefix="variants")
-                context["attribution"] = AttributionFormSet(prefix="attribution")
+            context.update(self.get_formsets(self.request.POST or None, self.request.FILES or None))
         return context
 
-    def form_valid(self, form):
-        context = self.get_context_data()
-        credits_form = context["credits"]
-        variants_form = context["variants"]
-        attribution_form = context["attribution"]
+
+class IssueCreate(IssueFormsetsMixin, LoginRequiredMixin, CreateView):
+    model = Issue
+    form_class = IssueForm
+    creates_object = True
+
+    def formsets_valid(self, form, formsets):
         # Validate against the unsaved issue so variant UPCs are checked against its cover date.
-        variants_form.instance = form.instance
-        formsets_valid = [
-            formset.is_valid() for formset in (credits_form, variants_form, attribution_form)
-        ]
-        if not all(formsets_valid):
-            return self.render_to_response(
-                self.get_context_data(
-                    form=form,
-                    credits=credits_form,
-                    variants=variants_form,
-                    attribution=attribution_form,
-                )
-            )
+        formsets["variants"].instance = form.instance
+        return super().formsets_valid(form, formsets)
+
+    def form_valid(self, form):
+        formsets = self.get_formsets(self.request.POST, self.request.FILES)
+        if not self.formsets_valid(form, formsets):
+            return self.render_to_response(self.get_context_data(form=form, **formsets))
         try:
             with transaction.atomic():
-                form.instance.created_by = self.request.user
-                form.instance.edited_by = self.request.user
-                self.object = form.save()
-                credits_form.instance = self.object
-                credits_form.save()
-                variants_form.instance = self.object
-                variants_form.save()
-                attribution_form.instance = self.object
-                attribution_form.save()
-
+                self.save_forms(form, formsets, self.request.user)
                 LOGGER.info(
                     "Issue: %s #%s was created by %s",
                     form.instance.series,
@@ -275,6 +287,8 @@ class IssueCreate(LoginRequiredMixin, CreateView):
                     self.request.user,
                 )
         except IntegrityError:
+            # The save was rolled back, so don't bind the re-rendered formsets to it.
+            self.object = None
             form.add_error(
                 None,
                 "An issue with this series and number already exists. "
@@ -285,80 +299,25 @@ class IssueCreate(LoginRequiredMixin, CreateView):
         return HttpResponseRedirect(self.get_success_url())
 
 
-class IssueUpdate(LoginRequiredMixin, UpdateView):
+class IssueUpdate(IssueFormsetsMixin, LoginRequiredMixin, UpdateView):
     model = Issue
     form_class = IssueForm
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["minimum_year"] = MINIMUM_YEAR
-        if self.request.POST:
-            context["credits"] = CreditsFormSet(
-                self.request.POST,
-                instance=self.object,
-                queryset=(Credits.objects.filter(issue=self.object).prefetch_related("role")),
-                prefix="credits",
-            )
-            context["variants"] = VariantFormset(
-                self.request.POST,
-                self.request.FILES,
-                instance=self.object,
-                queryset=(Variant.objects.filter(issue=self.object)),
-                prefix="variants",
-            )
-            context["attribution"] = AttributionFormSet(
-                self.request.POST,
-                instance=self.object,
-                queryset=(Attribution.objects.filter(issues=self.object)),
-                prefix="attribution",
-            )
-            context["credits"].full_clean()
-            context["variants"].full_clean()
-            context["attribution"].full_clean()
-        else:
-            context["credits"] = CreditsFormSet(
-                instance=self.object,
-                queryset=(Credits.objects.filter(issue=self.object).prefetch_related("role")),
-                prefix="credits",
-            )
-            context["variants"] = VariantFormset(
-                instance=self.object,
-                queryset=(Variant.objects.filter(issue=self.object)),
-                prefix="variants",
-            )
-            context["attribution"] = AttributionFormSet(
-                instance=self.object,
-                queryset=(Attribution.objects.filter(issues=self.object)),
-                prefix="attribution",
-            )
-        return context
-
     def form_valid(self, form):
-        context = self.get_context_data()
-        credits_form = context["credits"]
-        variants_form = context["variants"]
-        attribution_form = context["attribution"]
+        formsets = self.get_formsets(self.request.POST, self.request.FILES)
         with transaction.atomic():
-            form.instance.edited_by = self.request.user
-            self.object = form.save(commit=False)
-
-            if credits_form.is_valid() and variants_form.is_valid() and attribution_form.is_valid():
-                credits_form.instance = self.object
-                variants_form.instance = self.object
-                attribution_form.instance = self.object
-                credits_form.save()
-                variants_form.save()
-                attribution_form.save()
-            else:
+            if not self.formsets_valid(form, formsets):
                 return super().form_invalid(form)
-
+            self.save_forms(form, formsets, self.request.user)
             LOGGER.info(
                 "Issue: %s #%s was updated by %s",
                 form.instance.series,
                 form.instance.number,
                 self.request.user,
             )
-        return super().form_valid(form)
+        # Not super().form_valid(): it would call form.save() a second time, outside the
+        # transaction.
+        return HttpResponseRedirect(self.get_success_url())
 
 
 class IssueFormsetAddRowView(LoginRequiredMixin, View):

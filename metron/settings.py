@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     "issue_ratings",
     "polls",
     "timeline",
+    "moderation",
 ]
 
 MIDDLEWARE = [
@@ -252,6 +253,12 @@ REST_KNOX = {
     "AUTO_REFRESH": False,
     "AUTH_HEADER_PREFIX": "Bearer",
 }
+
+# Contribution review system (discussion #690). Stays off until the review queue and
+# held changes are in place; see moderation/conf.py for every setting and its default.
+MODERATION_ENABLED = config("MODERATION_ENABLED", default=False, cast=bool)
+# Tier thresholds, points and penalties default to moderation/conf.py DEFAULTS. To change
+# one, define MODERATION = {"NAME": value, ...} here: it overrides only the names it sets.
 
 # Logging settings
 logging.config.dictConfig(
