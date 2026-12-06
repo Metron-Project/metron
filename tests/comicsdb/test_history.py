@@ -1292,3 +1292,62 @@ def test_history_anonymous_is_sent_to_login_without_lookup(db, client, django_as
         resp = client.get(reverse("series:history", kwargs={"slug": "does-not-exist"}))
     assert resp.status_code == 302
     assert "login" in resp.url
+
+
+# Many-to-many names on history pages
+
+
+def test_issue_history_names_reprints(auto_login_user, basic_issue, fc_series, no_history_merge):
+    """Reprints link Issue to itself: its link table's columns are from_issue/to_issue."""
+    client, _ = auto_login_user()
+    reprinted = Issue.objects.create(
+        series=fc_series,
+        number="2",
+        slug="final-crisis-2",
+        cover_date=basic_issue.cover_date,
+        edited_by=basic_issue.edited_by,
+        created_by=basic_issue.created_by,
+    )
+    basic_issue.reprints.add(reprinted)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    change = next(c for r in history_list if r.delta for c in r.delta.changes)
+    assert change.field == "reprints"
+    assert str(change.new) == str(reprinted)
+
+
+def test_series_history_names_associated_series(
+    auto_login_user, fc_series, dc_comics, single_issue_type, no_history_merge
+):
+    """Associated series link Series to itself, like reprints."""
+    client, _ = auto_login_user()
+    other = Series.objects.create(
+        name="Batman",
+        slug="batman",
+        publisher=dc_comics,
+        volume="1",
+        year_began=1940,
+        series_type=single_issue_type,
+        edited_by=fc_series.edited_by,
+        created_by=fc_series.created_by,
+    )
+    fc_series.associated.add(other)
+
+    resp = client.get(reverse("series:history", kwargs={"slug": fc_series.slug}))
+
+    change = next(c for r in resp.context["history_list"] if r.delta for c in r.delta.changes)
+    assert change.field == "associated"
+    assert str(change.new) == str(other)
+
+
+def test_issue_history_names_characters(auto_login_user, basic_issue, superman, no_history_merge):
+    """An ordinary many-to-many still shows names."""
+    client, _ = auto_login_user()
+    basic_issue.characters.add(superman)
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    change = next(c for r in history_list if r.delta for c in r.delta.changes)
+    assert change.field == "characters"
+    assert str(change.new) == str(superman)

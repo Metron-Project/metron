@@ -195,12 +195,12 @@ def label_records(history_list, model, related_histories=()):
         record.history_target = f"{capfirst(record_model._meta.verbose_name)}: {name or f'#{pk}'}"
 
 
-def extract_m2m_ids(field_name, value):
+def extract_m2m_ids(field, value):
     """
     Extract IDs from M2M field value.
 
     Args:
-        field_name: The name of the field
+        field: The ``ManyToManyField``
         value: The value (could be a list of dicts with IDs, or other formats)
 
     Returns:
@@ -209,13 +209,15 @@ def extract_m2m_ids(field_name, value):
     if not value or not isinstance(value, list):
         return None
 
+    # History stores each link-table row as a dict keyed by the table's columns. The
+    # related object's id is under the column pointing at it: "character" for
+    # Issue.characters, but "to_issue" for Issue.reprints, which links Issue to itself.
+    related_key = field.m2m_reverse_field_name()
     ids = []
     for item in value:
         if isinstance(item, dict):
-            # Find the key that corresponds to the related model's ID
-            related_field_name = field_name.rstrip("s")  # Simple pluralization removal
-            if related_field_name in item:
-                ids.append(item[related_field_name])
+            if related_key in item:
+                ids.append(item[related_key])
         elif isinstance(item, int):
             ids.append(item)
 
@@ -233,7 +235,7 @@ def get_field(model, field_name, field_class):
     return field if isinstance(field, field_class) else None
 
 
-def _fk_ids(_field_name, value):
+def _fk_ids(_field, value):
     """Return the FK id in ``value`` as a list, or ``None``."""
     return [value] if isinstance(value, int) else None
 
@@ -245,7 +247,7 @@ def _prefetch_related_names(history_list, field_class, extract_ids):
     Args:
         history_list: List of history records with delta information
         field_class: ``models.ForeignKey`` or ``models.ManyToManyField``
-        extract_ids: ``(field_name, value) -> list of ids | None``
+        extract_ids: ``(field, value) -> list of ids | None``
 
     Returns:
         Dict mapping (model_class, field_name) -> {id: name}
@@ -259,7 +261,7 @@ def _prefetch_related_names(history_list, field_class, extract_ids):
             if field is None:
                 continue
             for value in (change.old, change.new):
-                if ids := extract_ids(change.field, value):
+                if ids := extract_ids(field, value):
                     ids_by_field[(field.related_model, change.field)].update(ids)
 
     cache = {}
@@ -297,7 +299,7 @@ def resolve_m2m_value(model, field_name, value, m2m_cache):
         value if it can't be resolved
     """
     field = get_field(model, field_name, models.ManyToManyField)
-    ids = extract_m2m_ids(field_name, value) if field is not None else None
+    ids = extract_m2m_ids(field, value) if field is not None else None
     if not ids:
         return value
 
