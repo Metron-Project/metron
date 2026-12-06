@@ -1351,3 +1351,21 @@ def test_issue_history_names_characters(auto_login_user, basic_issue, superman, 
     change = next(c for r in history_list if r.delta for c in r.delta.changes)
     assert change.field == "characters"
     assert str(change.new) == str(superman)
+
+
+def test_issue_history_shows_deleted_m2m_objects(
+    auto_login_user, basic_issue, superman, batman, no_history_merge
+):
+    """A related object deleted since the change is shown as deleted, not dropped."""
+    client, _ = auto_login_user()
+    basic_issue.characters.add(superman, batman)
+    basic_issue.characters.remove(batman)
+    batman_id = batman.pk
+    batman.delete()
+
+    history_list = _issue_history(client, basic_issue).context["history_list"]
+
+    removal = history_list[0].delta.changes[0]
+    assert removal.field == "characters"
+    assert str(removal.old) == f"{superman}, #{batman_id} (deleted)"
+    assert str(removal.new) == str(superman)

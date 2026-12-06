@@ -296,7 +296,8 @@ def resolve_m2m_value(model, field_name, value, m2m_cache):
 
     Returns:
         A formatted string with object names instead of IDs, or the original
-        value if it can't be resolved
+        value if it can't be resolved. An object deleted since shows as
+        "#<id> (deleted)", so a removal still reads as a change.
     """
     field = get_field(model, field_name, models.ManyToManyField)
     ids = extract_m2m_ids(field, value) if field is not None else None
@@ -305,8 +306,7 @@ def resolve_m2m_value(model, field_name, value, m2m_cache):
 
     # Maintain the order from the original IDs list
     id_to_name = m2m_cache.get((field.related_model, field_name), {})
-    names = [id_to_name[id_] for id_ in ids if id_ in id_to_name]
-    return ", ".join(names) if names else value
+    return ", ".join(id_to_name.get(id_) or _("#%(id)s (deleted)") % {"id": id_} for id_ in ids)
 
 
 def resolve_fk_value(model, field_name, value, fk_cache):
