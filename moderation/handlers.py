@@ -9,6 +9,7 @@ Views are referenced by dotted path, because comicsdb views will themselves use 
 moderation app.
 """
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.utils.module_loading import import_string
 
 _VIEWS = {
@@ -63,8 +64,9 @@ def bind_forms(key, data, files=None, instance=None):
         ``view.save_forms(form, formsets, user)``.
 
     Raises:
-        ValueError: An update was given no instance (e.g. its object has since been
-            deleted), or a create was given one.
+        ValueError: An update was given no instance, or one no longer in the database
+            (e.g. its object was deleted while the change was held), or a create was
+            given one.
     """
     view_class = get_view_class(key)
     if view_class.creates_object and instance is not None:
@@ -74,7 +76,10 @@ def bind_forms(key, data, files=None, instance=None):
     if instance is not None:
         # Validating the form copies the submitted values onto its instance, so use a
         # fresh copy rather than the caller's object, which may be saved again later.
-        instance = type(instance)._default_manager.get(pk=instance.pk)
+        try:
+            instance = type(instance)._default_manager.get(pk=instance.pk)
+        except ObjectDoesNotExist as exc:
+            raise ValueError(f"{key!r}: the object being updated no longer exists") from exc
     view = view_class()
     view.object = instance
     form = view.get_form_class()(data=data, files=files, instance=instance)

@@ -186,6 +186,12 @@ def test_bind_forms_update_needs_instance():
         bind_forms("issue.update", _query_dict({}))
 
 
+def test_bind_forms_update_of_deleted_object(publisher):
+    publisher.delete()
+    with pytest.raises(ValueError, match="no longer exists"):
+        bind_forms("publisher.update", _query_dict({}), instance=publisher)
+
+
 def test_bind_forms_create_takes_no_instance(publisher):
     with pytest.raises(ValueError, match="takes no instance"):
         bind_forms("publisher.create", _query_dict({}), instance=publisher)
