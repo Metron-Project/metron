@@ -6,6 +6,7 @@ from django.utils import timezone
 from sorl.thumbnail import delete
 
 from api.cache import ModelLabel, bump_model_version
+from comicsdb.m2m_changes import changed_pks
 
 LOGGER = logging.getLogger(__name__)
 
@@ -28,85 +29,77 @@ def update_series_modified_on_issue_change(sender, instance, **kwargs):
     bump_model_version(ModelLabel.SERIES)
 
 
-def update_related_modified(parent_model, instance, action, pk_set):
-    """Shared logic for M2M post_add/post_remove/post_clear on Arc, Character, Team.
+def update_related_modified(parent_model, instance, pks):
+    """Shared logic for Issue.arcs/characters/teams changes.
 
     Bumps both sides of the relationship's `modified`: the parent (Arc/
     Character/Team -- for its own issue_list cache) and the specific
     Issue(s) involved (for that issue's own cached detail response, which
-    embeds this relationship). Both updates are scoped by pk/pk_set to the
-    objects actually affected -- never a blanket update -- so this doesn't
-    reintroduce the cross-contamination that ModelLabel.ISSUE/SERIES had as
-    global version counters.
+    embeds this relationship). ``pks`` holds the pks on the other side of
+    ``instance`` that were actually added or removed (see changed_pks), so
+    both updates are scoped to the objects affected -- never a blanket
+    update -- so this doesn't reintroduce the cross-contamination that
+    ModelLabel.ISSUE/SERIES had as global version counters.
     """
-    if action not in ("post_add", "post_remove", "post_clear"):
-        return
-
     from comicsdb.models import Issue  # noqa: PLC0415
 
     now = timezone.now()
     if isinstance(instance, Issue):
         # issue.arcs.add(...)/.remove()/.clear() -- instance is the Issue.
         Issue.objects.filter(pk=instance.pk).update(modified=now)
-        # pk_set is None for post_clear; skip since affected parents are unknown
-        if pk_set:
-            parent_model.objects.filter(pk__in=pk_set).update(modified=now)
+        parent_model.objects.filter(pk__in=pks).update(modified=now)
     else:
         # instance is the parent (e.g. arc.issues.add/clear(...))
         parent_model.objects.filter(pk=instance.pk).update(modified=now)
-        if pk_set:
-            Issue.objects.filter(pk__in=pk_set).update(modified=now)
+        Issue.objects.filter(pk__in=pks).update(modified=now)
 
 
-def update_related_modified_on_m2m_change(
-    parent_model, cache_label, instance, action, pk_set, **kwargs
-):
+def update_related_modified_on_m2m_change(parent_model, cache_label, **kwargs):
     """m2m_changed receiver for Issue.arcs/characters/teams.
 
     Connected in comicsdb/apps.py as ``partial(receiver, parent_model, cache_label)``.
-    Bumps ``modified`` on both sides (see update_related_modified) and the
-    parent's cache version.
+    When objects were actually added or removed, bumps ``modified`` on both
+    sides (see update_related_modified) and the parent's cache version.
     """
-    update_related_modified(parent_model, instance, action, pk_set)
-    if action in ("post_add", "post_remove", "post_clear"):
+    pks = changed_pks("related_modified", **kwargs)
+    if pks:
+        update_related_modified(parent_model, kwargs["instance"], pks)
         bump_model_version(cache_label)
 
 
-def update_issue_modified_on_universe_change(sender, instance, action, pk_set, **kwargs):
+def update_issue_modified_on_universe_change(sender, instance, **kwargs):
     """Issue.universes is a M2M, but -- unlike arcs/characters/teams --
     Universe has no issue_list-style action needing its own side bumped,
     so only the Issue side needs updating here for the issue's cached
     detail response (which embeds `universes`) to invalidate. The ISSUE
     cache version is also bumped since IssueListSerializer embeds
-    `modified`, and that field just changed for this issue."""
-    if action not in ("post_add", "post_remove", "post_clear"):
+    `modified`, and that field just changed for this issue. Nothing is
+    bumped when no universe was actually added or removed."""
+    pks = changed_pks("universe_modified", sender=sender, instance=instance, **kwargs)
+    if not pks:
         return
 
     from comicsdb.models import Issue  # noqa: PLC0415
 
-    now = timezone.now()
-    if isinstance(instance, Issue):
-        Issue.objects.filter(pk=instance.pk).update(modified=now)
-    elif pk_set:
-        Issue.objects.filter(pk__in=pk_set).update(modified=now)
+    issue_pks = {instance.pk} if isinstance(instance, Issue) else pks
+    Issue.objects.filter(pk__in=issue_pks).update(modified=timezone.now())
     bump_model_version(ModelLabel.ISSUE)
 
 
-def update_issue_modified_on_reprint_change(sender, instance, action, pk_set, **kwargs):
+def update_issue_modified_on_reprint_change(sender, instance, **kwargs):
     """Issue.reprints is a symmetric self-referential M2M -- both sides of
     a reprints.add()/.remove() are Issue instances, so bump both the issue
-    the change was made through and the affected issue(s) on the other
-    side; both cached detail responses embed `reprints`. The ISSUE cache
-    version is also bumped since IssueListSerializer embeds `modified`."""
-    if action not in ("post_add", "post_remove", "post_clear"):
+    the change was made through and the issue(s) actually linked or
+    unlinked on the other side; both cached detail responses embed
+    `reprints`. The ISSUE cache version is also bumped since
+    IssueListSerializer embeds `modified`."""
+    pks = changed_pks("reprint_modified", sender=sender, instance=instance, **kwargs)
+    if not pks:
         return
 
     from comicsdb.models import Issue  # noqa: PLC0415
 
-    now = timezone.now()
-    Issue.objects.filter(pk=instance.pk).update(modified=now)
-    if pk_set:
-        Issue.objects.filter(pk__in=pk_set).update(modified=now)
+    Issue.objects.filter(pk__in=pks | {instance.pk}).update(modified=timezone.now())
     bump_model_version(ModelLabel.ISSUE)
 
 
@@ -131,7 +124,7 @@ def update_issue_modified_on_credit_change(sender, instance, **kwargs):
     bump_model_version(ModelLabel.ISSUE)
 
 
-def update_issue_modified_on_credit_role_change(sender, instance, action, pk_set, **kwargs):
+def update_issue_modified_on_credit_role_change(sender, instance, **kwargs):
     """Credits.role is a M2M -- .add()/.remove()/.set() don't call
     Credits.save(), so update_issue_modified_on_credit_change (a post_save
     hook) never fires for role-only changes. In particular,
@@ -139,58 +132,62 @@ def update_issue_modified_on_credit_role_change(sender, instance, action, pk_set
     Issue.modified with an empty role list) and only then calls
     credit.role.add(...): without this second bump, a request landing in
     that window could cache the issue with an empty role list under a
-    `modified` key that's never touched again."""
-    if action not in ("post_add", "post_remove", "post_clear"):
+    `modified` key that's never touched again. Nothing is bumped when no
+    role was actually added or removed."""
+    pks = changed_pks("credit_role_modified", sender=sender, instance=instance, **kwargs)
+    if not pks:
         return
 
-    from comicsdb.models import Issue  # noqa: PLC0415
+    from comicsdb.models import Credits, Issue  # noqa: PLC0415
 
-    Issue.objects.filter(pk=instance.issue_id).update(modified=timezone.now())
+    if isinstance(instance, Credits):
+        # credit.role.add(...) -- instance is the credit.
+        issues = Issue.objects.filter(pk=instance.issue_id)
+    else:
+        # role.credits_set.add(...) -- instance is the Role; pks are the credits.
+        issues = Issue.objects.filter(pk__in=Credits.objects.filter(pk__in=pks).values("issue_id"))
+    issues.update(modified=timezone.now())
     bump_model_version(ModelLabel.ISSUE)
 
 
-def bump_owner_modified_on_m2m_change(owner_model, cache_label, instance, action, pk_set, **kwargs):
+def bump_owner_modified_on_m2m_change(owner_model, cache_label, **kwargs):
     """Shared logic for m2m_changed signals on a plain (non-Issue) m2m field
     where only the owning side's own cached response embeds the relation --
     Character.creators/teams/universes, Team.creators/universes,
-    Series.genres. Bumps the owner's `modified` (self-invalidates its
-    detail cache, which embeds the relation) and its cache version (its
-    list response also embeds `modified`, which just changed).
+    Series.genres. When objects were actually added or removed, bumps the
+    owner's `modified` (self-invalidates its detail cache, which embeds the
+    relation) and its cache version (its list response also embeds
+    `modified`, which just changed).
 
     Connected in comicsdb/apps.py as ``partial(receiver, owner_model, cache_label)``.
     """
-    if action not in ("post_add", "post_remove", "post_clear"):
+    pks = changed_pks(f"owner_modified_{owner_model._meta.label}", **kwargs)
+    if not pks:
         return
 
-    now = timezone.now()
-    if isinstance(instance, owner_model):
-        # e.g. character.creators.add(...) -- instance is the owner.
-        owner_model.objects.filter(pk=instance.pk).update(modified=now)
-        bump_model_version(cache_label)
-    elif pk_set:
-        # e.g. creator.characters.add(...) -- instance is the related
-        # object; pk_set holds the affected owner pk(s). pk_set is None
-        # for post_clear from this side, so skip (affected owners unknown).
-        owner_model.objects.filter(pk__in=pk_set).update(modified=now)
-        bump_model_version(cache_label)
+    instance = kwargs["instance"]
+    # e.g. character.creators.add(...) -- instance is the owner. Otherwise
+    # (creator.characters.add(...)) instance is the related object, and pks
+    # holds the affected owners.
+    owner_pks = {instance.pk} if isinstance(instance, owner_model) else pks
+    owner_model.objects.filter(pk__in=owner_pks).update(modified=timezone.now())
+    bump_model_version(cache_label)
 
 
-def update_series_modified_on_associated_change(sender, instance, action, pk_set, **kwargs):
+def update_series_modified_on_associated_change(sender, instance, **kwargs):
     """Series.associated is a self-referential m2m -- both sides of an
     associated.add()/.remove() are Series instances (like Issue.reprints),
-    so bump both the series the change was made through and the affected
-    series on the other side; both cached detail responses embed
-    `associated`."""
-    if action not in ("post_add", "post_remove", "post_clear"):
+    so bump both the series the change was made through and the series
+    actually linked or unlinked on the other side; both cached detail
+    responses embed `associated`."""
+    pks = changed_pks("associated_modified", sender=sender, instance=instance, **kwargs)
+    if not pks:
         return
 
     from comicsdb.models import Series  # noqa: PLC0415
 
-    now = timezone.now()
-    Series.objects.filter(pk=instance.pk).update(modified=now)
+    Series.objects.filter(pk__in=pks | {instance.pk}).update(modified=timezone.now())
     bump_model_version(ModelLabel.SERIES)
-    if pk_set:
-        Series.objects.filter(pk__in=pk_set).update(modified=now)
 
 
 def bump_cache(label, sender, instance, **kwargs):

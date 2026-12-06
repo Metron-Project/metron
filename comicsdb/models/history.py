@@ -1,6 +1,8 @@
 from django.conf import settings
 from simple_history.models import HistoricalRecords
 
+from comicsdb.m2m_changes import changed_pks
+
 _PENDING_ATTR = "_symmetrical_history_pks"
 
 
@@ -36,15 +38,7 @@ class SymmetricalHistoricalRecords(HistoricalRecords):
             return
 
         using = kwargs.get("using")
-        related = getattr(instance, attr).using(using)
-        pending = instance.__dict__.setdefault(_PENDING_ATTR, {})
-        if action == "pre_remove":
-            # pk_set holds every pk passed to remove(), linked or not.
-            pending[attr] = set(related.filter(pk__in=pk_set).values_list("pk", flat=True))
-        elif action == "pre_clear":
-            # pk_set is None for a clear, so note what is linked before it goes.
-            pending[attr] = set(related.values_list("pk", flat=True))
-        elif action == "post_add" and pk_set:
+        if action == "post_add" and pk_set:
             # Django inserts the mirror rows (other -> instance) only after post_add
             # has been sent. Insert them now so the other objects' snapshots include
             # the link; Django then finds them present and skips them.
@@ -61,16 +55,14 @@ class SymmetricalHistoricalRecords(HistoricalRecords):
                 ],
                 ignore_conflicts=True,
             )
+        other_pks = changed_pks(
+            "history", instance=instance, action=action, reverse=reverse, pk_set=pk_set, **kwargs
+        )
 
         super().m2m_changed(*super_args, **kwargs)
 
-        if action == "post_add":
-            other_pks = pk_set
-        elif action in ("post_remove", "post_clear"):
-            other_pks = pending.pop(attr, None)
-        else:
-            return
-        self._record_other_side(instance, field, other_pks, using)
+        if other_pks is not None:
+            self._record_other_side(instance, field, other_pks, using)
 
     def pre_delete(self, instance, **kwargs):
         super().pre_delete(instance, **kwargs)
