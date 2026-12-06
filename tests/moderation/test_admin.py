@@ -1,4 +1,5 @@
 from django.contrib.admin.sites import site
+from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory
 from django.urls import reverse
@@ -40,8 +41,50 @@ def test_score_events_are_view_only(create_user):
     model_admin = site._registry[ScoreEvent]
     assert not model_admin.has_add_permission(request)
     assert not model_admin.has_change_permission(request)
-    assert not model_admin.has_delete_permission(request)
     assert model_admin.has_view_permission(request)
+
+
+def test_only_superusers_delete_score_events_and_changesets(create_user):
+    superuser_request = RequestFactory().get("/")
+    superuser_request.user = create_user(is_superuser=True, is_staff=True)
+    # Staff with the delete permissions still can't.
+    staff = create_user(is_staff=True)
+    staff.user_permissions.add(
+        *Permission.objects.filter(codename__in=["delete_scoreevent", "delete_changeset"])
+    )
+    staff_request = RequestFactory().get("/")
+    staff_request.user = type(staff).objects.get(pk=staff.pk)
+    assert staff_request.user.has_perm("moderation.delete_changeset")
+    for model in (ScoreEvent, ChangeSet):
+        model_admin = site._registry[model]
+        assert model_admin.has_delete_permission(superuser_request)
+        assert not model_admin.has_delete_permission(staff_request)
+
+
+def test_superuser_can_delete_a_user_with_moderation_records(client, create_user):
+    # Deleting a user cascades to their score events and changesets, and the admin
+    # refuses unless it may delete each one.
+    admin_user = create_user(is_superuser=True, is_staff=True)
+    contributor = create_user()
+    changeset = ChangeSet.objects.create(
+        contributor=contributor,
+        content_type=ContentType.objects.get_for_model(Issue),
+        mode=ChangeSet.Mode.LIVE,
+    )
+    ScoreEvent.objects.create(
+        user=contributor,
+        changeset=changeset,
+        reason=ScoreEvent.Reason.values[0],
+        points_delta=5,
+    )
+    client.force_login(admin_user)
+    url = reverse("admin:users_customuser_delete", args=[contributor.pk])
+
+    resp = client.post(url, {"post": "yes"})
+
+    assert resp.status_code == 302
+    assert not type(contributor).objects.filter(pk=contributor.pk).exists()
+    assert not ScoreEvent.objects.filter(user_id=contributor.pk).exists()
 
 
 def test_changesets_are_read_only(create_user):
@@ -146,3 +189,56 @@ def test_review_comment_author_is_the_staff_member(client, create_user):
     assert comment.author == staff
     changeset.refresh_from_db()
     assert changeset.contributor == other
+
+
+def test_review_comments_cannot_be_edited(client, create_user):
+    staff = create_user(is_superuser=True, is_staff=True)
+    author = create_user()
+    client.force_login(staff)
+    changeset = ChangeSet.objects.create(
+        contributor=create_user(),
+        content_type=ContentType.objects.get_for_model(Issue),
+        mode=ChangeSet.Mode.LIVE,
+    )
+    comment = ReviewComment.objects.create(
+        changeset=changeset, author=author, body="Please cite a source."
+    )
+    url = reverse("admin:moderation_changeset_change", args=[changeset.pk])
+    prefix = client.get(url).context["inline_admin_formsets"][0].formset.prefix
+    data = {
+        f"{prefix}-TOTAL_FORMS": "1",
+        f"{prefix}-INITIAL_FORMS": "1",
+        f"{prefix}-0-id": comment.pk,
+        f"{prefix}-0-changeset": changeset.pk,
+        f"{prefix}-0-body": "Rewritten by someone else.",
+        f"{prefix}-0-DELETE": "on",
+    }
+
+    client.post(url, data)
+
+    comment.refresh_from_db()
+    assert comment.body == "Please cite a source."
+    assert comment.author == author
+
+
+def test_flag_reporter_is_the_staff_member(client, create_user):
+    staff = create_user(is_superuser=True, is_staff=True)
+    other = create_user()
+    client.force_login(staff)
+    changeset = ChangeSet.objects.create(
+        contributor=other,
+        content_type=ContentType.objects.get_for_model(Issue),
+        mode=ChangeSet.Mode.LIVE,
+    )
+    data = {
+        "changeset": changeset.pk,
+        "target": Flag.Target.CHANGE,
+        "reason": "Wrong cover date.",
+        # Ignored: the reporter field is read-only.
+        "reporter": other.pk,
+    }
+
+    resp = client.post(reverse("admin:moderation_flag_add"), data)
+
+    assert resp.status_code == 302
+    assert Flag.objects.get(changeset=changeset).reporter == staff

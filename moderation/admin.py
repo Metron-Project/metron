@@ -47,6 +47,13 @@ class ReviewCommentInline(admin.TabularInline):
     # A new comment's author is the staff member who adds it (ChangeSetAdmin.save_formset).
     readonly_fields = ("author", "created_on")
 
+    # Comments can be added but not edited or removed, so each keeps its author's words.
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 @admin.register(ChangeSet)
 class ChangeSetAdmin(admin.ModelAdmin):
@@ -66,7 +73,7 @@ class ChangeSetAdmin(admin.ModelAdmin):
     # Every field is read-only: changesets are written by the moderation code. Changing
     # the outcome here would skip its scoring, the contributor would send later penalties
     # to the wrong user, and the stored form data is what an approval replays. Staff can
-    # still add review comments (the inline) and delete a changeset.
+    # still add review comments (the inline), and superusers can delete a changeset.
     readonly_fields = tuple(
         field.name for field in ChangeSet._meta.concrete_fields if not field.primary_key
     )
@@ -74,6 +81,13 @@ class ChangeSetAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    def has_delete_permission(self, request, obj=None):
+        # Deleting one also deletes its flags and comments, while any score events it led
+        # to stay (unlinked), so it is limited to superusers. Not blocked outright:
+        # deleting a user deletes their changesets, and the admin needs this permission
+        # for each of them.
+        return request.user.is_superuser and super().has_delete_permission(request, obj)
 
     def save_formset(self, request, form, formset, change):
         for comment_form in formset.forms:
@@ -97,22 +111,31 @@ class FlagAdmin(admin.ModelAdmin):
     list_select_related = ("changeset__content_type", "changeset__contributor", "reporter")
     search_fields = ("reporter__username", "reason")
     # Resolving a flag applies its penalty, so that happens in the review code, not here.
-    readonly_fields = ("upheld", "resolved_by", "resolved_at", "created_on")
+    # The reporter is the staff member who files the flag (save_model).
+    readonly_fields = ("reporter", "upheld", "resolved_by", "resolved_at", "created_on")
     # A search box rather than a <select> of every changeset.
-    autocomplete_fields = ["changeset", "reporter"]
+    autocomplete_fields = ["changeset"]
 
     def get_readonly_fields(self, request, obj=None):
         # Once filed, a flag must keep describing what was reported (and, once resolved,
         # what was penalised).
         if obj is not None:
-            return ("changeset", "target", "reporter", "reason", *self.readonly_fields)
+            return ("changeset", "target", "reason", *self.readonly_fields)
         return self.readonly_fields
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.reporter = request.user
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(ScoreEvent)
 class ScoreEventAdmin(admin.ModelAdmin):
     """View only: events are the score ledger, written by the scoring code, which also
     applies them to the contributor's profile. One added or edited here would not be.
+
+    Superusers can delete them, because deleting a user deletes their events and the
+    admin needs this permission for each one.
     """
 
     list_display = ("user", "reason", "points_delta", "accuracy_delta", "created_on")
@@ -127,4 +150,4 @@ class ScoreEventAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return False
+        return request.user.is_superuser
