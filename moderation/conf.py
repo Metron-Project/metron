@@ -43,8 +43,3 @@ def get(name):
 def enabled():
     """Whether the review system is switched on (``settings.MODERATION_ENABLED``)."""
     return getattr(settings, "MODERATION_ENABLED", False)
-
-
-def exempt_superusers():
-    """Whether superusers' edits skip moderation (``MODERATION_EXEMPT_SUPERUSERS``)."""
-    return getattr(settings, "MODERATION_EXEMPT_SUPERUSERS", True)

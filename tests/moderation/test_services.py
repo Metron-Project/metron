@@ -21,7 +21,6 @@ from moderation.services import (
 @pytest.fixture
 def moderation_on(settings):
     settings.MODERATION_ENABLED = True
-    settings.MODERATION_EXEMPT_SUPERUSERS = True
     return settings
 
 
@@ -149,12 +148,6 @@ def test_edit_mode_high_impact_always_held(moderation_on, user_at, model):
 def test_edit_mode_superuser_exempt(moderation_on, create_user):
     admin = create_user(is_superuser=True)
     assert edit_mode(admin, Publisher) == EditMode.LIVE_TRUSTED
-
-
-def test_edit_mode_superuser_not_exempt(moderation_on, create_user):
-    moderation_on.MODERATION_EXEMPT_SUPERUSERS = False
-    admin = create_user(is_superuser=True)
-    assert edit_mode(admin, Publisher) == EditMode.HELD
     assert edit_mode(admin, Issue) == EditMode.LIVE_TRUSTED
 
 

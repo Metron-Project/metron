@@ -257,9 +257,6 @@ REST_KNOX = {
 # Contribution review system (discussion #690). Stays off until the review queue and
 # held changes are in place; see moderation/conf.py for every setting and its default.
 MODERATION_ENABLED = config("MODERATION_ENABLED", default=False, cast=bool)
-# Site admins' edits skip moderation, so their Publisher/Series/Imprint edits don't wait
-# for a T3 reviewer.
-MODERATION_EXEMPT_SUPERUSERS = True
 # Tier thresholds, points and penalties default to moderation/conf.py DEFAULTS. To change
 # one, define MODERATION = {"NAME": value, ...} here: it overrides only the names it sets.
 

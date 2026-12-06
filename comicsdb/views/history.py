@@ -1,5 +1,6 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import get_object_or_404
+from django.utils.functional import cached_property
 from django.views.generic import ListView
 
 from comicsdb import history_diff
@@ -27,11 +28,15 @@ class HistoryListView(LoginRequiredMixin, ListView):
     #: e.g. a credit's save followed by its role updates.
     merge_window = history_diff.DEFAULT_MERGE_WINDOW
 
-    def setup(self, request, *args, **kwargs):
-        """Initialize attributes shared by all view methods."""
-        super().setup(request, *args, **kwargs)
-        # Cache the object to avoid duplicate queries
-        self.obj = get_object_or_404(self.model, slug=self.kwargs["slug"])
+    @cached_property
+    def obj(self):
+        """The object whose history is shown, loaded once.
+
+        Loaded on first use rather than in ``setup()``, which runs before
+        ``LoginRequiredMixin`` checks the login: an anonymous visitor is sent to log in
+        without a query, whether or not the slug exists.
+        """
+        return get_object_or_404(self.model, slug=self.kwargs["slug"])
 
     def get_queryset(self):
         """Return the object's and its children's history (deleted children included) as a

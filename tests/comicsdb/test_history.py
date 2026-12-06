@@ -1283,3 +1283,12 @@ def test_history_unknown_slug_is_404(auto_login_user, namespace):
     client, _ = auto_login_user()
     resp = client.get(reverse(f"{namespace}:history", kwargs={"slug": "does-not-exist"}))
     assert resp.status_code == 404
+
+
+def test_history_anonymous_is_sent_to_login_without_lookup(db, client, django_assert_num_queries):
+    # The login check runs before the object is looked up, so even an unknown slug
+    # redirects, and no query is made.
+    with django_assert_num_queries(0):
+        resp = client.get(reverse("series:history", kwargs={"slug": "does-not-exist"}))
+    assert resp.status_code == 302
+    assert "login" in resp.url

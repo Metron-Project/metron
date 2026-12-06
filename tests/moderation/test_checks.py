@@ -29,6 +29,8 @@ def test_unknown_tier_is_an_error(settings):
         ((True, 1_000, 90),),
         None,
         5,
+        {(1, 1_000, 90)},
+        ((1, 1_000, 90) for _ in range(1)),
     ],
     ids=[
         "short",
@@ -38,6 +40,8 @@ def test_unknown_tier_is_an_error(settings):
         "bool_tier",
         "none",
         "not_iterable",
+        "set",
+        "generator",
     ],
 )
 def test_malformed_tiers_are_errors(settings, tiers):

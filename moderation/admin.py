@@ -24,6 +24,12 @@ class ContributorProfileAdmin(admin.ModelAdmin):
     readonly_fields = ("current_tier", "tier", "points", "accuracy", "created_on", "modified")
     autocomplete_fields = ["user"]
 
+    def get_readonly_fields(self, request, obj=None):
+        # Changing the user would hand this profile's points and tier to someone else.
+        if obj is not None:
+            return ("user", *self.readonly_fields)
+        return self.readonly_fields
+
     @admin.display(description="Current tier")
     def current_tier(self, obj):
         """The tier permission checks use, computed from the current settings."""
@@ -38,8 +44,8 @@ class ReviewCommentInline(admin.TabularInline):
     model = ReviewComment
     extra = 0
     fields = ("author", "guideline", "body", "created_on")
-    readonly_fields = ("created_on",)
-    autocomplete_fields = ["author"]
+    # A new comment's author is the staff member who adds it (ChangeSetAdmin.save_formset).
+    readonly_fields = ("author", "created_on")
 
 
 @admin.register(ChangeSet)
@@ -69,6 +75,13 @@ class ChangeSetAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    def save_formset(self, request, form, formset, change):
+        for comment_form in formset.forms:
+            comment = comment_form.instance
+            if isinstance(comment, ReviewComment) and comment._state.adding:
+                comment.author = request.user
+        super().save_formset(request, form, formset, change)
+
 
 @admin.register(GuidelineIssue)
 class GuidelineIssueAdmin(admin.ModelAdmin):
@@ -87,6 +100,13 @@ class FlagAdmin(admin.ModelAdmin):
     readonly_fields = ("upheld", "resolved_by", "resolved_at", "created_on")
     # A search box rather than a <select> of every changeset.
     autocomplete_fields = ["changeset", "reporter"]
+
+    def get_readonly_fields(self, request, obj=None):
+        # Once filed, a flag must keep describing what was reported (and, once resolved,
+        # what was penalised).
+        if obj is not None:
+            return ("changeset", "target", "reporter", "reason", *self.readonly_fields)
+        return self.readonly_fields
 
 
 @admin.register(ScoreEvent)

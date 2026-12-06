@@ -60,8 +60,8 @@ def recalculate_tier(profile):
 
 
 def is_exempt(user):
-    """Whether ``user``'s edits skip moderation entirely (site admins, by default)."""
-    return bool(user.is_superuser and conf.exempt_superusers())
+    """Whether ``user``'s edits skip moderation entirely: site admins' always do."""
+    return user.is_superuser
 
 
 def effective_tier(user):

@@ -46,17 +46,17 @@ def _model_exists(label):
 
 def _check_tiers():
     hint = (
-        "MODERATION['TIERS'] must be a sequence of (tier, minimum points, minimum "
+        "MODERATION['TIERS'] must be a list or tuple of (tier, minimum points, minimum "
         f"accuracy) entries, with tier one of {Tier.values} and numeric minimums."
     )
     tiers = conf.get("TIERS")
-    try:
-        entries = list(tiers)
-    except TypeError:
+    if not isinstance(tiers, list | tuple):
+        # Not a set or generator: those skip the range checks, and a generator would be
+        # used up here, leaving compute_tier no tiers.
         return [Error(f"Invalid MODERATION['TIERS']: {tiers!r}.", hint=hint, id="moderation.E001")]
     return [
         Error(f"Invalid MODERATION['TIERS'] entry: {entry!r}.", hint=hint, id="moderation.E001")
-        for entry in entries
+        for entry in tiers
         if not _valid_tier_entry(entry)
     ]
 

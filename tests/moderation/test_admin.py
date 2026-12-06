@@ -4,7 +4,14 @@ from django.test import RequestFactory
 from django.urls import reverse
 
 from comicsdb.models import Issue
-from moderation.models import ChangeSet, ContributorProfile, Flag, ScoreEvent, Tier
+from moderation.models import (
+    ChangeSet,
+    ContributorProfile,
+    Flag,
+    ReviewComment,
+    ScoreEvent,
+    Tier,
+)
 from moderation.services import get_profile
 
 
@@ -81,3 +88,61 @@ def test_moderation_admin_pages_render(client, create_user):
     ]
     for url in pages:
         assert client.get(url).status_code == 200, url
+
+
+def _superuser_request(create_user):
+    request = RequestFactory().get("/")
+    request.user = create_user(is_superuser=True, is_staff=True)
+    return request
+
+
+def test_profile_user_is_read_only_once_created(create_user):
+    request = _superuser_request(create_user)
+    model_admin = site._registry[ContributorProfile]
+    assert "user" not in model_admin.get_readonly_fields(request)
+    profile = get_profile(create_user())
+    assert "user" in model_admin.get_readonly_fields(request, profile)
+
+
+def test_flag_details_are_read_only_once_filed(create_user):
+    request = _superuser_request(create_user)
+    model_admin = site._registry[Flag]
+    assert "changeset" not in model_admin.get_readonly_fields(request)
+    changeset = ChangeSet.objects.create(
+        contributor=request.user,
+        content_type=ContentType.objects.get_for_model(Issue),
+        mode=ChangeSet.Mode.LIVE,
+    )
+    flag = Flag.objects.create(
+        changeset=changeset, target=Flag.Target.CHANGE, reporter=request.user, reason="Wrong."
+    )
+    readonly = set(model_admin.get_readonly_fields(request, flag))
+    assert {"changeset", "target", "reporter", "reason"} <= readonly
+
+
+def test_review_comment_author_is_the_staff_member(client, create_user):
+    staff = create_user(is_superuser=True, is_staff=True)
+    other = create_user()
+    client.force_login(staff)
+    changeset = ChangeSet.objects.create(
+        contributor=other,
+        content_type=ContentType.objects.get_for_model(Issue),
+        mode=ChangeSet.Mode.LIVE,
+    )
+    url = reverse("admin:moderation_changeset_change", args=[changeset.pk])
+    prefix = client.get(url).context["inline_admin_formsets"][0].formset.prefix
+    data = {
+        f"{prefix}-TOTAL_FORMS": "1",
+        f"{prefix}-INITIAL_FORMS": "0",
+        f"{prefix}-0-body": "Please cite a source.",
+        # Ignored: the author field is read-only.
+        f"{prefix}-0-author": other.pk,
+    }
+
+    resp = client.post(url, data)
+
+    assert resp.status_code == 302
+    comment = ReviewComment.objects.get(changeset=changeset)
+    assert comment.author == staff
+    changeset.refresh_from_db()
+    assert changeset.contributor == other
