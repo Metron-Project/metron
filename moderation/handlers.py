@@ -55,12 +55,17 @@ def bind_forms(key, data, files=None, instance=None):
         instance: The object being edited; ``None`` for a create.
 
     Returns:
-        ``(view, form, formsets)``. Validate with ``form.is_valid()`` and
+        ``(view, form, formsets)``. ``form`` has already been validated: check
+        ``form.is_valid()`` (which returns the stored result) and
         ``view.formsets_valid(form, formsets)``, then save inside a transaction with
         ``view.save_forms(form, formsets, user)``.
     """
     view = get_view_class(key)()
     view.object = instance
     form = view.get_form_class()(data=data, files=files, instance=instance)
+    # Validate the form first, as the live views do: that copies its data onto
+    # ``instance``, so formsets that validate when built (e.g. variant UPCs, which depend
+    # on the issue's cover date) see the submitted values, not the saved ones.
+    form.is_valid()
     formsets = view.get_formsets(data, files)
     return view, form, formsets

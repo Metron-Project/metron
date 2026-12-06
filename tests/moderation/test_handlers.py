@@ -5,13 +5,20 @@ and formsets from the stored data. These tests check that path saves exactly wha
 live views do.
 """
 
+from io import BytesIO
+
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
 from django.http import QueryDict
+from django.utils.datastructures import MultiValueDict
+from PIL import Image
 
 from comicsdb.models import Credits, Issue, Publisher
 from comicsdb.views.mixins import FormsetEditMixin
 from moderation.handlers import HANDLERS, bind_forms, get_view_class, handler_key
+
+LEGACY_UPC = "0714860246207"
 
 
 def _query_dict(data):
@@ -130,3 +137,44 @@ def test_replay_invalid_data_is_reported(create_user, issue):
     _view, form, _formsets = bind_forms("issue.update", _query_dict(data), instance=issue)
     assert not form.is_valid()
     assert "number" in form.errors
+
+
+@pytest.mark.parametrize(
+    ("saved_date", "submitted_date", "valid"),
+    [("2023-01-01", "1976-07-01", True), ("1976-07-01", "2023-01-01", False)],
+    ids=["new_date_allows_upc", "new_date_rejects_upc"],
+)
+def test_replay_issue_update_checks_variant_upc_against_submitted_cover_date(
+    issue, saved_date, submitted_date, valid
+):
+    # A legacy UPC without a check digit is only valid before 1993, so the variant must be
+    # checked against the cover date in the held change, not the one saved on the issue.
+    Issue.objects.filter(pk=issue.pk).update(cover_date=saved_date)
+    issue.refresh_from_db()
+    image = BytesIO()
+    Image.new("RGB", (1, 1)).save(image, format="PNG")
+    data = {
+        "series": issue.series.pk,
+        "number": issue.number,
+        "cover_date": submitted_date,
+        "rating": issue.rating.pk,
+        "credits-TOTAL_FORMS": 0,
+        "credits-INITIAL_FORMS": 0,
+        "attribution-TOTAL_FORMS": 0,
+        "attribution-INITIAL_FORMS": 0,
+        "variants-TOTAL_FORMS": 1,
+        "variants-INITIAL_FORMS": 0,
+        "variants-0-name": "Variant",
+        "variants-0-upc": LEGACY_UPC,
+    }
+    files = MultiValueDict(
+        {"variants-0-image": [SimpleUploadedFile("v.png", image.getvalue(), "image/png")]}
+    )
+
+    view, form, formsets = bind_forms(
+        "issue.update", _query_dict(data), files=files, instance=issue
+    )
+
+    assert form.is_valid(), form.errors
+    assert view.formsets_valid(form, formsets) is valid
+    assert ("upc" not in formsets["variants"].forms[0].errors) is valid

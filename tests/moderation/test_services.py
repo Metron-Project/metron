@@ -166,6 +166,19 @@ def test_can_review_not_own_changeset(user_at):
     assert can_review(reviewer, _changeset(user_at(Tier.T1), Issue))
 
 
+def test_can_review_superuser_own_changeset(create_user):
+    admin = create_user(is_superuser=True)
+    assert can_review(admin, _changeset(admin, Series, mode=ChangeSet.Mode.HELD))
+
+
+def test_can_review_stale_content_type(user_at):
+    stale = ContentType.objects.create(app_label="comicsdb", model="removedmodel")
+    changeset = ChangeSet.objects.create(
+        contributor=user_at(Tier.T1), content_type=stale, mode=ChangeSet.Mode.LIVE
+    )
+    assert not can_review(user_at(Tier.T3), changeset)
+
+
 def test_can_review_only_pending(user_at):
     reviewer = user_at(Tier.T3)
     changeset = _changeset(user_at(Tier.T1), Issue, status=ChangeSet.Status.APPROVED)

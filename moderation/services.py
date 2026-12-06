@@ -100,10 +100,14 @@ def can_review_model(user, model):
 def can_review(user, changeset):
     """Whether ``user`` may approve, reject or revert ``changeset``.
 
-    Nobody reviews their own changes, except a superuser where nobody else can.
+    Nobody reviews their own changes, except superusers, who may always review their own.
     """
     if changeset.status != ChangeSet.Status.PENDING:
         return False
     if user.pk == changeset.contributor_id and not user.is_superuser:
         return False
-    return can_review_model(user, changeset.content_type.model_class())
+    model = changeset.content_type.model_class()
+    if model is None:
+        # A stale content type: its model was removed or renamed.
+        return False
+    return can_review_model(user, model)

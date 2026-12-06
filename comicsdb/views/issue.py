@@ -287,6 +287,8 @@ class IssueCreate(IssueFormsetsMixin, LoginRequiredMixin, CreateView):
                     self.request.user,
                 )
         except IntegrityError:
+            # The save was rolled back, so don't bind the re-rendered formsets to it.
+            self.object = None
             form.add_error(
                 None,
                 "An issue with this series and number already exists. "

@@ -2,6 +2,7 @@ from io import BytesIO
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError
 from django.urls import reverse
 from PIL import Image
 from pytest_django.asserts import assertTemplateUsed
@@ -10,6 +11,7 @@ from comicsdb.forms.issue import MINIMUM_YEAR
 from comicsdb.models import Rating
 from comicsdb.models.issue import Issue
 from comicsdb.models.variant import Variant
+from comicsdb.views.issue import IssueCreate
 from issue_ratings.models import IssueRating
 from wish_list.models import WishList, WishListItem
 
@@ -438,6 +440,39 @@ def test_issue_create_saves_issue_once(auto_login_user, fc_series):
     assert resp.url == issue.get_absolute_url()
     # One history row per save.
     assert issue.history.count() == 1
+
+
+def test_issue_create_integrity_error_rerenders_unbound_formsets(
+    monkeypatch, auto_login_user, fc_series
+):
+    save_forms = IssueCreate.save_forms
+
+    def save_then_fail(self, form, formsets, user):
+        save_forms(self, form, formsets, user)
+        raise IntegrityError
+
+    monkeypatch.setattr(IssueCreate, "save_forms", save_then_fail)
+    client, _ = auto_login_user()
+    data = {
+        "series": fc_series.pk,
+        "number": "1",
+        "cover_date": "2023-01-01",
+        "rating": Rating.objects.create(name="Test Rating").pk,
+        **{
+            f"{prefix}-{field}": "0"
+            for prefix in ("credits", "variants", "attribution")
+            for field in ("TOTAL_FORMS", "INITIAL_FORMS")
+        },
+    }
+
+    resp = client.post(reverse("issue:create"), data=data)
+
+    assert resp.status_code == HTML_OK_CODE
+    assert not Issue.objects.filter(series=fc_series, number="1").exists()
+    assert "already exists" in str(resp.context["form"].non_field_errors())
+    # The rolled-back issue isn't used: the formsets aren't bound to a saved issue.
+    for name in ("credits", "variants", "attribution"):
+        assert getattr(resp.context[name].instance, "pk", None) is None
 
 
 def test_issue_detail_shows_solicitation_tag(solicited_issue, auto_login_user):
