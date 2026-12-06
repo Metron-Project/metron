@@ -41,6 +41,15 @@ def changed_pks(key, **signal):
     On ``pre_remove``/``pre_clear`` it notes which objects are linked, for the
     matching ``post_*`` to return. ``key`` names the receiver, so receivers on the
     same relation don't take each other's note.
+
+    The note is a separate query from Django's delete. If another transaction
+    commits a link between the two, the delete removes it but the note misses it,
+    so that object isn't reported. Closing that gap would mean locking the whole
+    relation (``select_for_update`` can't lock a row that doesn't exist yet), and
+    bumping every pk passed to ``remove()`` instead reports objects that were never
+    linked (#718). Two edits of one link at the same instant are rare enough, and a
+    missed bump mild enough (a stale cached response until the next edit), to
+    accept.
     """
     action, instance, sender = signal["action"], signal["instance"], signal["sender"]
     if action in ("pre_remove", "pre_clear"):
