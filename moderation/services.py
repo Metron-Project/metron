@@ -24,7 +24,9 @@ def model_key(model):
 
 def is_high_impact(model):
     """Whether changes to ``model`` are always held and need the top tier to review."""
-    return model_key(model) in conf.get("HIGH_IMPACT_MODELS")
+    # Compared in lowercase, as model_key() is: labels are case-insensitive elsewhere in
+    # Django (e.g. apps.get_model), so "comicsdb.Series" must match too.
+    return model_key(model) in {label.lower() for label in conf.get("HIGH_IMPACT_MODELS")}
 
 
 def compute_tier(points, accuracy):

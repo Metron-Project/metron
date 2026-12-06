@@ -115,6 +115,12 @@ def test_is_high_impact():
     assert not is_high_impact(Character)
 
 
+def test_is_high_impact_ignores_label_case(settings):
+    settings.MODERATION = {"HIGH_IMPACT_MODELS": ("comicsdb.Issue",)}
+    assert is_high_impact(Issue)
+    assert not is_high_impact(Series)
+
+
 def test_edit_mode_disabled_is_always_live(settings, user_at):
     settings.MODERATION_ENABLED = False
     user = user_at(Tier.T0)

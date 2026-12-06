@@ -45,7 +45,7 @@ def test_malformed_tiers_are_errors(settings, tiers):
 
 
 def test_high_impact_models_pass(settings):
-    assert _error_ids(settings, HIGH_IMPACT_MODELS=["comicsdb.series", "comicsdb.Issue"]) == []
+    assert _error_ids(settings, HIGH_IMPACT_MODELS=["comicsdb.series", "comicsdb.issue"]) == []
 
 
 @pytest.mark.parametrize(
@@ -60,3 +60,15 @@ def test_bad_high_impact_models_are_errors(settings, labels):
 def test_moderation_must_be_a_dict(settings):
     settings.MODERATION = [("TIERS", ())]
     assert [error.id for error in check_settings(None)] == ["moderation.E003"]
+
+
+def test_unknown_key_is_an_error(settings):
+    assert _error_ids(settings, TIER=((1, 10, 50),)) == ["moderation.E004"]
+
+
+@pytest.mark.parametrize(
+    "name", ["ACCURACY_START", "ACCURACY_MAX", "POINTS_PER_FIELD", "PENALTY_REJECTED"]
+)
+@pytest.mark.parametrize("value", ["100", None, True], ids=["str", "none", "bool"])
+def test_numeric_settings_must_be_numbers(settings, name, value):
+    assert _error_ids(settings, **{name: value}) == ["moderation.E005"]

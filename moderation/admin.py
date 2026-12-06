@@ -8,17 +8,29 @@ from moderation.models import (
     ReviewComment,
     ScoreEvent,
 )
+from moderation.services import compute_tier
 
 
 @admin.register(ContributorProfile)
 class ContributorProfileAdmin(admin.ModelAdmin):
-    list_display = ("user", "tier", "points", "accuracy", "modified")
+    list_display = ("user", "current_tier", "stored_tier", "points", "accuracy", "modified")
+    # Filters on the stored tier, which can lag behind current_tier until it is next
+    # recalculated: a computed value can't be filtered in the database.
     list_filter = ("tier",)
     search_fields = ("user__username",)
     # Points and accuracy change only through score events, so the ScoreEvent ledger
     # stays complete, and the tier is computed from them.
-    readonly_fields = ("tier", "points", "accuracy", "created_on", "modified")
+    readonly_fields = ("current_tier", "tier", "points", "accuracy", "created_on", "modified")
     autocomplete_fields = ["user"]
+
+    @admin.display(description="Current tier")
+    def current_tier(self, obj):
+        """The tier permission checks use, computed from the current settings."""
+        return compute_tier(obj.points, obj.accuracy).label
+
+    @admin.display(description="Stored tier", ordering="tier")
+    def stored_tier(self, obj):
+        return obj.get_tier_display()
 
 
 class ReviewCommentInline(admin.TabularInline):
@@ -66,8 +78,19 @@ class FlagAdmin(admin.ModelAdmin):
 
 @admin.register(ScoreEvent)
 class ScoreEventAdmin(admin.ModelAdmin):
+    """View only: events are the score ledger, written by the scoring code, which also
+    applies them to the contributor's profile. One added or edited here would not be.
+    """
+
     list_display = ("user", "reason", "points_delta", "accuracy_delta", "created_on")
     list_filter = ("reason",)
     search_fields = ("user__username",)
-    readonly_fields = ("created_on",)
-    autocomplete_fields = ["user"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

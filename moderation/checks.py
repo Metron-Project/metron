@@ -79,6 +79,31 @@ def _check_high_impact_models():
     ]
 
 
+def _check_keys(overrides):
+    return [
+        Error(
+            f"Unknown MODERATION setting: {key!r}.",
+            hint=f"Known settings: {', '.join(sorted(conf.DEFAULTS))}.",
+            id="moderation.E004",
+        )
+        for key in overrides
+        if key not in conf.DEFAULTS
+    ]
+
+
+def _check_numbers():
+    # Every setting whose default is a number (points, accuracy, penalties).
+    names = sorted(name for name, value in conf.DEFAULTS.items() if _is_number(value))
+    return [
+        Error(
+            f"MODERATION[{name!r}] must be a number, not {conf.get(name)!r}.",
+            id="moderation.E005",
+        )
+        for name in names
+        if not _is_number(conf.get(name))
+    ]
+
+
 @register()
 def check_settings(app_configs, **kwargs):
     """Check ``settings.MODERATION``, so a mistake there fails at startup rather than
@@ -93,4 +118,4 @@ def check_settings(app_configs, **kwargs):
                 id="moderation.E003",
             )
         ]
-    return _check_tiers() + _check_high_impact_models()
+    return _check_keys(overrides) + _check_tiers() + _check_high_impact_models() + _check_numbers()
