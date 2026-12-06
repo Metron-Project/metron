@@ -167,8 +167,22 @@ def fetch_names(related_model, ids):
     return {obj.pk: str(obj) for obj in queryset}
 
 
+def _try_fetch_names(related_model, ids):
+    """``fetch_names``, or ``None`` if the lookup fails (logged), so a database error
+    leaves names unresolved instead of failing the history page.
+    """
+    try:
+        return fetch_names(related_model, ids)
+    except Exception:
+        LOGGER.exception("Could not look up %s names for history", related_model.__name__)
+        return None
+
+
 def prefetch_label_names(history_list, fields_by_model):
-    """Map ``(model, id) -> name`` for ForeignKey label fields, one query per model."""
+    """Map ``model -> {id: name}`` for ForeignKey label fields, one query per model.
+
+    A model whose lookup failed is left out.
+    """
     ids_by_model = defaultdict(set)
     for record in history_list:
         label_field = fields_by_model.get(record.instance_type)
@@ -178,11 +192,11 @@ def prefetch_label_names(history_list, fields_by_model):
         value = getattr(record, field.attname)
         if isinstance(field, models.ForeignKey) and value is not None:
             ids_by_model[field.related_model].add(value)
-    return {
-        (related_model, pk): name
-        for related_model, ids in ids_by_model.items()
-        for pk, name in fetch_names(related_model, ids).items()
-    }
+    names = {}
+    for related_model, ids in ids_by_model.items():
+        if (model_names := _try_fetch_names(related_model, ids)) is not None:
+            names[related_model] = model_names
+    return names
 
 
 def label_records(history_list, model, related_histories=()):
@@ -205,14 +219,16 @@ def label_records(history_list, model, related_histories=()):
             field = record_model._meta.get_field(label_field)
             value = getattr(record, field.attname)
             if isinstance(field, models.ForeignKey):
-                key = (field.related_model, value)
+                model_names = names.get(field.related_model)
                 if value is None:
                     name = None
-                elif key in names:
-                    name = names[key]
+                elif model_names is None:
+                    # The lookup failed: show the id, without claiming it was deleted.
+                    name = f"#{value}"
                 else:
-                    # The related object has been deleted since.
-                    name = deleted_label(value)
+                    # A deleted object reads "#<id> (deleted)"; one with an empty name,
+                    # "#<id>" (the related object's id, as in the change values).
+                    name = _resolve_id(model_names, value)
             elif field.choices:
                 name = choice_display(field, value)
             else:
@@ -294,10 +310,8 @@ def _prefetch_related_names(history_list, field_class, extract_ids):
     # than as deleted (see _resolve_id).
     cache = {}
     for (related_model, field_name), ids in ids_by_field.items():
-        try:
-            cache[(related_model, field_name)] = fetch_names(related_model, ids)
-        except Exception:
-            LOGGER.exception("Could not look up %s names for history", related_model.__name__)
+        if (names := _try_fetch_names(related_model, ids)) is not None:
+            cache[(related_model, field_name)] = names
     return cache
 
 

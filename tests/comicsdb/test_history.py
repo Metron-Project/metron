@@ -1478,6 +1478,10 @@ def test_issue_history_reprint_names_constant_queries(
         created_by=basic_issue.created_by,
     )
 
+    # Unmeasured: a worker's first history request makes one-off queries (caches filling)
+    # that would otherwise be counted in whichever case runs first.
+    _issue_history(client, basic_issue)
+
     one = _reprint_history_queries(client, basic_issue, fc_series, 1)
     many = _reprint_history_queries(client, other, fc_series, 5)
 
@@ -1492,3 +1496,30 @@ def test_label_records_null_label_fk():
 
     assert record.history_target.endswith(": #7")
     assert "None" not in record.history_target
+
+
+def test_label_records_empty_name_shows_related_id(john_byrne):
+    """A label FK to an object with an empty name shows that object's id, as the change
+    values do, not the child record's own id."""
+    Creator.objects.filter(pk=john_byrne.pk).update(name="")
+    record = SimpleNamespace(instance_type=Credits, creator_id=john_byrne.pk, id=7)
+
+    history_diff.label_records([record], Issue, [(Credits, "issue", "creator")])
+
+    assert record.history_target.endswith(f": #{john_byrne.pk}")
+
+
+def test_label_records_failed_lookup_is_logged(monkeypatch, caplog, john_byrne):
+    """A label lookup that raises leaves the label unresolved instead of failing."""
+    record = SimpleNamespace(instance_type=Credits, creator_id=john_byrne.pk, id=7)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError
+
+    monkeypatch.setattr(Creator._base_manager, "filter", fail)
+
+    history_diff.label_records([record], Issue, [(Credits, "issue", "creator")])
+
+    assert record.history_target.endswith(f": #{john_byrne.pk}")
+    assert "deleted" not in record.history_target
+    assert "Could not look up Creator names" in caplog.text
