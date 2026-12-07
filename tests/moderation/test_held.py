@@ -1,0 +1,459 @@
+"""Held changes (#711): submitted through the edit forms, stored, and applied only when a
+reviewer approves them.
+"""
+
+from http import HTTPStatus
+from io import BytesIO
+
+import pytest
+from django.contrib.contenttypes.models import ContentType
+from django.contrib.messages import get_messages
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+from PIL import Image
+
+from comicsdb.models import Credits, Issue, Publisher, Variant
+from moderation import conf, held
+from moderation.models import ChangeSet, ReviewComment, ScoreEvent, Tier
+from moderation.review import ReviewError, approve, reject, withdraw
+from moderation.services import get_profile
+from tests.moderation.conftest import issue_form_data
+
+PUBLISHER_CREATE_PREFIX = "comicsdb-attribution-content_type-object_id"
+
+
+def _png(name="cover.png"):
+    image = BytesIO()
+    Image.new("RGB", (2, 2), "red").save(image, format="PNG")
+    return SimpleUploadedFile(name, image.getvalue(), content_type="image/png")
+
+
+def _client_for(user):
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+@pytest.fixture
+def media(settings, tmp_path):
+    settings.MEDIA_ROOT = str(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def t0_user(moderation_on, user_at):
+    return user_at(Tier.T0, username="newcomer")
+
+
+@pytest.fixture
+def t0_client(t0_user):
+    return _client_for(t0_user)
+
+
+@pytest.fixture
+def submit_issue_edit(t0_client):
+    """POST the issue edit form as the T0 user; return the response."""
+
+    def post(issue, files=None, **fields):
+        issue.refresh_from_db()
+        data = issue_form_data(issue, **fields)
+        if files:
+            data.update(files)
+        return t0_client.post(reverse("issue:update", kwargs={"slug": issue.slug}), data=data)
+
+    return post
+
+
+def _credit_fields(creator, role):
+    return {
+        "credits-TOTAL_FORMS": "1",
+        "credits-INITIAL_FORMS": "0",
+        "credits-0-creator": creator.pk,
+        "credits-0-role": [role.pk],
+    }
+
+
+def _held_changeset():
+    return ChangeSet.objects.get(mode=ChangeSet.Mode.HELD)
+
+
+# Submitting.
+
+
+def test_a_held_change_leaves_the_database_unchanged(
+    submit_issue_edit, t0_user, issue, creator, writer
+):
+    original_desc = issue.desc
+    modified = Issue.objects.get(pk=issue.pk).modified
+
+    response = submit_issue_edit(issue, desc="A new description", **_credit_fields(creator, writer))
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert response.url == issue.get_absolute_url()
+    assert "Submitted for review" in str(next(iter(get_messages(response.wsgi_request))))
+    issue.refresh_from_db()
+    assert issue.desc == original_desc
+    assert issue.modified == modified
+    assert not Credits.objects.filter(issue=issue).exists()
+    changeset = _held_changeset()
+    assert changeset.status == ChangeSet.Status.PENDING
+    assert changeset.contributor == t0_user
+    assert changeset.object_id == issue.pk
+    assert changeset.handler_key == "issue.update"
+    assert changeset.payload["desc"] == ["A new description"]
+    assert "csrfmiddlewaretoken" not in changeset.payload
+    assert changeset.base_modified == modified
+    assert not changeset.high_impact
+
+
+def test_an_invalid_held_change_shows_the_form_again(submit_issue_edit, issue):
+    response = submit_issue_edit(issue, number="")
+
+    assert response.status_code == HTTPStatus.OK
+    assert "number" in response.context["form"].errors
+    assert not ChangeSet.objects.exists()
+
+
+def test_publisher_edits_are_held_even_for_t1(moderation_on, user_at, publisher):
+    client = _client_for(user_at(Tier.T1))
+
+    client.post(
+        reverse("publisher:update", kwargs={"slug": publisher.slug}),
+        data={
+            "name": "DC",
+            "country": "US",
+            "attribution-TOTAL_FORMS": 0,
+            "attribution-INITIAL_FORMS": 0,
+        },
+    )
+
+    publisher.refresh_from_db()
+    assert publisher.name == "DC Comics"
+    changeset = _held_changeset()
+    assert changeset.high_impact
+    assert changeset.handler_key == "publisher.update"
+
+
+def test_trusted_edits_are_saved(moderation_on, user_at, issue, edit_issue, auto_login_user):
+    auto_login_user(user_at(Tier.T2))
+
+    edit_issue(issue, desc="Saved at once")
+
+    issue.refresh_from_db()
+    assert issue.desc == "Saved at once"
+    assert not ChangeSet.objects.exists()
+
+
+def test_nothing_is_held_when_moderation_is_off(settings, user_at, issue, edit_issue, client):
+    settings.MODERATION_ENABLED = False
+    client.force_login(user_at(Tier.T0))
+
+    edit_issue(issue, desc="Saved at once")
+
+    issue.refresh_from_db()
+    assert issue.desc == "Saved at once"
+    assert not ChangeSet.objects.exists()
+
+
+# One pending change per object.
+
+
+def test_the_update_form_is_refused_while_a_change_is_pending(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="First")
+    changeset = _held_changeset()
+    reviewer_client = _client_for(user_at(Tier.T2))
+    url = reverse("issue:update", kwargs={"slug": issue.slug})
+
+    page = reviewer_client.get(url)
+    reviewer_client.post(url, data=issue_form_data(issue, desc="Second"))
+
+    assert "moderation/change_pending.html" in [t.name for t in page.templates]
+    assert reverse("moderation:detail", args=[changeset.pk]) in page.content.decode()
+    issue.refresh_from_db()
+    assert issue.desc != "Second"
+    assert ChangeSet.objects.count() == 1
+
+
+def test_a_second_held_edit_is_blocked(submit_issue_edit, issue):
+    submit_issue_edit(issue, desc="First")
+
+    response = submit_issue_edit(issue, desc="Second")
+
+    assert "moderation/change_pending.html" in [t.name for t in response.templates]
+    assert _held_changeset().payload["desc"] == ["First"]
+
+
+def test_the_detail_page_hides_the_edit_button(submit_issue_edit, t0_client, issue):
+    update_url = reverse("issue:update", kwargs={"slug": issue.slug})
+    assert update_url in t0_client.get(issue.get_absolute_url()).content.decode()
+
+    submit_issue_edit(issue, desc="First")
+
+    content = t0_client.get(issue.get_absolute_url()).content.decode()
+    assert update_url not in content
+    assert "Change pending review" in content
+
+
+def test_duplicate_credits_are_refused_for_held_users(t0_client, issue):
+    response = t0_client.post(reverse("issue:duplicate-credits", kwargs={"slug": issue.slug}))
+
+    assert "edit form" in str(next(iter(get_messages(response.wsgi_request))))
+
+
+def test_duplicate_credits_are_refused_while_a_change_is_pending(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="First")
+    client = _client_for(user_at(Tier.T2))
+
+    response = client.post(reverse("issue:duplicate-credits", kwargs={"slug": issue.slug}))
+
+    assert "waiting for review" in str(next(iter(get_messages(response.wsgi_request))))
+
+
+# Reviewing.
+
+
+def test_the_diff_shows_changed_fields_and_new_rows(submit_issue_edit, issue, creator, writer):
+    submit_issue_edit(issue, desc="A new description", **_credit_fields(creator, writer))
+
+    result = held.describe(_held_changeset())
+
+    assert result.problems == []
+    assert [(c.label, c.new) for c in result.fields] == [("Description", "A new description")]
+    credit_rows = next(f for f in result.formsets if f.rows)
+    [row] = credit_rows.rows
+    assert (row.kind, row.label) == ("+", str(creator))
+
+
+def test_held_changes_are_reviewable_in_the_queue(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="First")
+    client = _client_for(user_at(Tier.T2))
+
+    queue = client.get(reverse("moderation:queue"), {"mode": "held"})
+    detail = client.get(reverse("moderation:detail", args=[_held_changeset().pk]))
+
+    assert list(queue.context["changesets"]) == [_held_changeset()]
+    assert detail.context["can_review"]
+    assert detail.context["held_diff"].fields
+
+
+def test_approving_applies_the_change_as_the_contributor(
+    submit_issue_edit, t0_user, issue, creator, writer, user_at
+):
+    submit_issue_edit(issue, desc="A new description", **_credit_fields(creator, writer))
+    changeset = _held_changeset()
+    reviewer = user_at(Tier.T2)
+
+    points = approve(changeset, reviewer)
+
+    issue.refresh_from_db()
+    assert issue.desc == "A new description"
+    assert issue.edited_by == t0_user
+    credit = Credits.objects.get(issue=issue)
+    assert list(credit.role.all()) == [writer]
+    assert changeset.status == ChangeSet.Status.APPROVED
+    assert changeset.reviewer == reviewer
+    assert changeset.history_refs
+    assert points == changeset.points_awarded > 0
+    assert get_profile(t0_user).points == points
+    for record in (issue.history.first(), credit.history.first()):
+        assert record.history_user == t0_user
+        assert record.history_change_reason == f"Approved in review #{changeset.pk}"
+    # The replay doesn't open a live changeset.
+    assert ChangeSet.objects.count() == 1
+
+
+def test_approving_through_the_view(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = _held_changeset()
+    client = _client_for(user_at(Tier.T2))
+
+    response = client.post(reverse("moderation:approve", args=[changeset.pk]))
+
+    assert response.status_code == HTTPStatus.FOUND
+    issue.refresh_from_db()
+    assert issue.desc == "A new description"
+    # The approved change now shows what was saved.
+    detail = client.get(reverse("moderation:detail", args=[changeset.pk]))
+    assert detail.context["records"]
+
+
+def test_a_stale_change_is_blocked(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    Issue.objects.filter(pk=issue.pk).update(modified=timezone.now())
+    changeset = _held_changeset()
+
+    with pytest.raises(ReviewError, match="edited since"):
+        approve(changeset, user_at(Tier.T2))
+
+    issue.refresh_from_db()
+    assert issue.desc != "A new description"
+    assert changeset.status == ChangeSet.Status.PENDING
+    assert held.describe(changeset).problems
+
+
+def test_a_change_that_no_longer_validates_is_blocked(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = _held_changeset()
+    changeset.payload["number"] = [""]
+    changeset.save()
+
+    with pytest.raises(ReviewError, match="no longer valid"):
+        approve(changeset, user_at(Tier.T2))
+
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.PENDING
+
+
+def test_a_held_create(moderation_on, t0_client, t0_user, user_at):
+    response = t0_client.post(
+        reverse("publisher:create"),
+        data={
+            "name": "Image Comics",
+            "country": "US",
+            f"{PUBLISHER_CREATE_PREFIX}-TOTAL_FORMS": 0,
+            f"{PUBLISHER_CREATE_PREFIX}-INITIAL_FORMS": 0,
+        },
+    )
+    changeset = _held_changeset()
+    assert response.url == reverse("moderation:detail", args=[changeset.pk])
+    assert not Publisher.objects.filter(name="Image Comics").exists()
+    assert changeset.object_id is None
+    assert changeset.high_impact
+    # The contributor can see their change.
+    assert t0_client.get(response.url).status_code == HTTPStatus.OK
+
+    approve(changeset, user_at(Tier.T3))
+
+    publisher = Publisher.objects.get(name="Image Comics")
+    assert changeset.object_id == publisher.pk
+    assert publisher.created_by == t0_user
+    assert publisher.history.get().history_user == t0_user
+
+
+def test_a_variant_image_replays(
+    media, submit_issue_edit, issue, user_at, django_capture_on_commit_callbacks
+):
+    submit_issue_edit(
+        issue,
+        files={"variants-0-image": _png()},
+        **{
+            "variants-TOTAL_FORMS": "1",
+            "variants-INITIAL_FORMS": "0",
+            "variants-0-name": "Virgin Cover",
+        },
+    )
+    changeset = _held_changeset()
+    [pending] = changeset.files.values()
+    assert pending.startswith(f"{held.PENDING_DIR}/{changeset.pk}/")
+    assert held.pending_storage().exists(pending)
+    assert not Variant.objects.exists()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        approve(changeset, user_at(Tier.T2))
+
+    variant = Variant.objects.get(issue=issue)
+    assert variant.name == "Virgin Cover"
+    assert variant.image.storage.exists(variant.image.name)
+    with variant.image.open("rb") as stored:
+        assert Image.open(stored).size == (2, 2)
+    assert not held.pending_storage().exists(pending)
+
+
+# Rejecting and withdrawing.
+
+
+@pytest.fixture
+def held_with_image(media, submit_issue_edit, issue):
+    submit_issue_edit(
+        issue,
+        files={"variants-0-image": _png()},
+        **{
+            "variants-TOTAL_FORMS": "1",
+            "variants-INITIAL_FORMS": "0",
+            "variants-0-name": "Virgin Cover",
+        },
+    )
+    changeset = _held_changeset()
+    [pending] = changeset.files.values()
+    return changeset, pending
+
+
+def test_reject_needs_a_comment(held_with_image, user_at):
+    changeset, _pending = held_with_image
+
+    with pytest.raises(ReviewError, match="Say why"):
+        reject(changeset, user_at(Tier.T2), "  ")
+
+    assert changeset.status == ChangeSet.Status.PENDING
+
+
+def test_reject_costs_accuracy_and_cleans_up(
+    held_with_image, t0_user, user_at, django_capture_on_commit_callbacks
+):
+    changeset, pending = held_with_image
+    reviewer = user_at(Tier.T2)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        reject(changeset, reviewer, "That isn't the cover.")
+
+    assert changeset.status == ChangeSet.Status.REJECTED
+    assert ReviewComment.objects.get(changeset=changeset).body == "That isn't the cover."
+    event = ScoreEvent.objects.get(user=t0_user)
+    assert event.reason == ScoreEvent.Reason.REJECTED
+    assert get_profile(t0_user).accuracy == conf.get("ACCURACY_START") - conf.get(
+        "PENALTY_REJECTED"
+    )
+    assert not held.pending_storage().exists(pending)
+    assert not Variant.objects.exists()
+
+
+def test_only_held_changes_can_be_rejected(moderation_on, issue, user_at):
+    changeset = ChangeSet.objects.create(
+        contributor=user_at(Tier.T1),
+        content_type=ContentType.objects.get_for_model(Issue),
+        object_id=issue.pk,
+        mode=ChangeSet.Mode.LIVE,
+    )
+
+    with pytest.raises(ReviewError, match="Only held changes"):
+        reject(changeset, user_at(Tier.T2), "No.")
+
+
+def test_withdraw_cleans_up_without_a_penalty(
+    held_with_image, t0_user, django_capture_on_commit_callbacks
+):
+    changeset, pending = held_with_image
+
+    with django_capture_on_commit_callbacks(execute=True):
+        withdraw(changeset, t0_user)
+
+    assert changeset.status == ChangeSet.Status.WITHDRAWN
+    assert not ScoreEvent.objects.exists()
+    assert not held.pending_storage().exists(pending)
+
+
+def test_only_the_contributor_can_withdraw(held_with_image, user_at):
+    changeset, pending = held_with_image
+
+    with pytest.raises(ReviewError, match="Only its contributor"):
+        withdraw(changeset, user_at(Tier.T3))
+
+    assert changeset.status == ChangeSet.Status.PENDING
+    assert held.pending_storage().exists(pending)
+
+
+def test_withdraw_through_the_view(submit_issue_edit, t0_client, issue):
+    submit_issue_edit(issue, desc="First")
+    changeset = _held_changeset()
+
+    t0_client.post(reverse("moderation:withdraw", args=[changeset.pk]))
+
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.WITHDRAWN
+    # The object can be edited again.
+    update_url = reverse("issue:update", kwargs={"slug": issue.slug})
+    assert "moderation/change_pending.html" not in [
+        t.name for t in t0_client.get(update_url).templates
+    ]
