@@ -1,0 +1,55 @@
+{% load i18n humanize %}
+<section id="review-comments" class="box">
+    <h3 class="title is-5">{% trans "Comments" %}</h3>
+    {% for comment in comments %}
+        <article class="block">
+            <p class="is-size-7">
+                {% if comment.author %}
+                    <a href="{% url 'user-detail' username=comment.author.username %}">{{ comment.author.username }}</a>
+                {% else %}
+                    {% trans "Deleted user" %}
+                {% endif %}
+                · <time datetime="{{ comment.created_on|date:'c' }}">{{ comment.created_on|naturaltime }}</time>
+            </p>
+            {% if comment.guideline %}
+                <p>
+                    <a href="{{ comment.guideline.url }}" target="_blank" rel="noopener noreferrer">
+                        <span class="icon is-small" aria-hidden="true"><i class="fas fa-book-open"></i></span>
+                        <span>{{ comment.guideline.title }}</span>
+                    </a>
+                </p>
+            {% endif %}
+            {% if comment.body %}<p>{{ comment.body|linebreaksbr }}</p>{% endif %}
+        </article>
+    {% empty %}
+        <p class="block">{% trans "No comments yet." %}</p>
+    {% endfor %}
+    {% if can_comment %}
+        <form method="post"
+              action="{% url 'moderation:comment' changeset.pk %}"
+              hx-post="{% url 'moderation:comment' changeset.pk %}"
+              hx-target="#review-comments"
+              hx-swap="outerHTML">
+            {% csrf_token %}
+            {% for error in comment_form.non_field_errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+            {% if comment_form.guideline.field.queryset.exists %}
+                <div class="field">
+                    <label class="label" for="{{ comment_form.guideline.id_for_label }}">{{ comment_form.guideline.label }}</label>
+                    <div class="control">
+                        <div class="select is-fullwidth">{{ comment_form.guideline }}</div>
+                    </div>
+                </div>
+            {% endif %}
+            <div class="field">
+                <label class="label" for="{{ comment_form.body.id_for_label }}">{{ comment_form.body.label }}</label>
+                <div class="control">
+                    <textarea class="textarea"
+                              name="{{ comment_form.body.html_name }}"
+                              id="{{ comment_form.body.id_for_label }}"
+                              rows="3">{{ comment_form.body.value|default:'' }}</textarea>
+                </div>
+            </div>
+            <button class="button is-link" type="submit">{% trans "Comment" %}</button>
+        </form>
+    {% endif %}
+</section>

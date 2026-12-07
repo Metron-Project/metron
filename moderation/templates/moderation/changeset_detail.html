@@ -1,0 +1,97 @@
+{% extends parent_template|default:"base.html" %}
+{% load i18n humanize %}
+{% block title %}
+    {% blocktrans with id=changeset.pk %}Change #{{ id }} - Metron{% endblocktrans %}
+{% endblock title %}
+{% block content %}
+    <header class="block">
+        <p class="mb-2">
+            <a href="{% url 'moderation:queue' %}">
+                <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
+                <span>{% trans "Review queue" %}</span>
+            </a>
+        </p>
+        <h1 class="title">{% blocktrans with id=changeset.pk %}Change #{{ id }}{% endblocktrans %}</h1>
+        <h2 class="subtitle">
+            {{ changeset.content_type.name|capfirst }}:
+            {% if changeset.content_object %}
+                <a href="{{ changeset.content_object.get_absolute_url }}">{{ changeset.content_object }}</a>
+            {% elif changeset.object_id %}
+                {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
+            {% else %}
+                {% trans "New object" %}
+            {% endif %}
+        </h2>
+        <p>
+            {% url 'user-detail' username=changeset.contributor.username as contributor_url %}
+            {% blocktrans with contributor=changeset.contributor.username created=changeset.created_on|naturaltime %}By <a href="{{ contributor_url }}">{{ contributor }}</a>, {{ created }}{% endblocktrans %}
+            · <span class="tag {% if changeset.mode == 'held' %}is-danger{% else %}is-info{% endif %}">{{ changeset.get_mode_display }}</span>
+            {% if changeset.high_impact %}<span class="tag is-warning">{% trans "High impact" %}</span>{% endif %}
+        </p>
+    </header>
+    <div class="columns">
+        <div class="column is-8">
+            <section class="box">
+                <h3 class="title is-5">{% trans "Changes" %}</h3>
+                {% if records %}
+                    {% for record in records %}
+                        <article class="block">
+                            <p class="mb-2">
+                                <strong>{{ record.history_target }}</strong>
+                                {% if record.display_history_type == "+" %}
+                                    <span class="tag is-success">{% trans "Created" %}</span>
+                                {% elif record.display_history_type == "-" %}
+                                    <span class="tag is-danger">{% trans "Deleted" %}</span>
+                                {% else %}
+                                    <span class="tag is-info">{% trans "Updated" %}</span>
+                                {% endif %}
+                                {% if record.object_changes.conflicted %}
+                                    <span class="tag is-warning">{% trans "Changed since by another edit" %}</span>
+                                {% endif %}
+                            </p>
+                            {% if record.delta.changes %}
+                                <div class="table-container">
+                                    <table class="table is-fullwidth is-narrow">
+                                        <thead>
+                                            <tr>
+                                                <th>{% trans "Field" %}</th>
+                                                <th>{% trans "Before" %}</th>
+                                                <th>{% trans "After" %}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for change in record.delta.changes %}
+                                                <tr>
+                                                    <td>
+                                                        <strong>{{ change.field }}</strong>
+                                                    </td>
+                                                    <td class="has-text-danger">{{ change.old|default:"<empty>" }}</td>
+                                                    <td class="has-text-success">{{ change.new|default:"<empty>" }}</td>
+                                                </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            {% elif record.display_history_type == "~" %}
+                                <p class="is-size-7">{% trans "No net change." %}</p>
+                            {% endif %}
+                        </article>
+                    {% endfor %}
+                    {% if hidden_records %}
+                        <p class="is-size-7">
+                            {% blocktrans count counter=hidden_records %}And {{ counter }} more linked object.{% plural %}And {{ counter }} more linked objects.{% endblocktrans %}
+                        </p>
+                    {% endif %}
+                {% elif changeset.mode == "held" %}
+                    <p>{% trans "This change is held for approval and hasn't been applied." %}</p>
+                {% else %}
+                    <p>{% trans "No changes to show." %}</p>
+                {% endif %}
+            </section>
+        </div>
+        <div class="column is-4">
+            {% include "moderation/partials/review_panel.html" %}
+            {% include "moderation/partials/comments.html" %}
+        </div>
+    </div>
+{% endblock content %}

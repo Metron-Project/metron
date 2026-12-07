@@ -245,6 +245,18 @@
                     <i class="fab fa-lg fa-mastodon" aria-hidden="true"></i>
                 </span>
             </a>
+            {# Review queue, for reviewers only (moderation.context_processors.review_queue) #}
+            {% if review_queue.shown %}
+                <a class="navbar-item"
+                   href="{% url 'moderation:queue' %}"
+                   aria-label="{% blocktrans count counter=review_queue.count %}Review queue: {{ counter }} change pending{% plural %}Review queue: {{ counter }} changes pending{% endblocktrans %}">
+                    <span class="icon" aria-hidden="true">
+                        <i class="fas fa-clipboard-list"></i>
+                    </span>
+                    <span>{% trans "Review queue" %}</span>
+                    {% if review_queue.count %}<span class="tag is-warning is-rounded ml-2">{{ review_queue.count }}</span>{% endif %}
+                </a>
+            {% endif %}
             {# User Authentication #}
             {% if user.is_authenticated %}
                 <a class="navbar-item"

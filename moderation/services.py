@@ -2,6 +2,9 @@
 
 from enum import StrEnum
 
+from django.apps import apps
+from django.contrib.contenttypes.models import ContentType
+
 from moderation import conf
 from moderation.models import ChangeSet, ContributorProfile, Tier
 
@@ -121,3 +124,40 @@ def can_review(user, changeset):
         # A stale content type: its model was removed or renamed.
         return False
     return can_review_model(user, model)
+
+
+def is_reviewer(user):
+    """Whether ``user`` may review changes to any model, i.e. sees the review queue."""
+    if not user.is_authenticated:
+        return False
+    return user.is_superuser or effective_tier(user) >= Tier.T2
+
+
+def _high_impact_content_types():
+    models = []
+    for label in conf.get("HIGH_IMPACT_MODELS"):
+        try:
+            models.append(apps.get_model(label))
+        except LookupError, ValueError:
+            continue
+    return ContentType.objects.get_for_models(*models).values()
+
+
+def reviewable_changesets(user):
+    """The pending changesets ``user`` may review (see ``can_review``).
+
+    Live changesets only, for now: held changes are listed once they can be reviewed
+    (#711).
+    """
+    pending = ChangeSet.objects.filter(status=ChangeSet.Status.PENDING, mode=ChangeSet.Mode.LIVE)
+    if not user.is_authenticated:
+        return pending.none()
+    if user.is_superuser:
+        return pending
+    tier = effective_tier(user)
+    if tier < Tier.T2:
+        return pending.none()
+    pending = pending.exclude(contributor=user)
+    if tier < Tier.T3:
+        pending = pending.exclude(content_type__in=list(_high_impact_content_types()))
+    return pending
