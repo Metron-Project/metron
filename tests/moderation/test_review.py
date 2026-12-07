@@ -361,3 +361,67 @@ def test_revert_of_a_deleted_issue_warns_about_untracked_records(issue, reviewer
     assert len(warnings) == 1
     assert "collection items" in warnings[0]
     assert "reading list items" in warnings[0]
+
+
+def test_edits_saved_in_between_are_not_the_contributors(issue, reviewer, user_at, website_request):
+    contributor = website_request.user
+    issue.title = "Contributor's title"
+    issue.save()
+    # Another T1 user changes the description between the contributor's saves...
+    website_request.user = user_at(Tier.T1)
+    issue.desc = "Someone else's description"
+    issue.save()
+    # ...and the contributor's next save carries it over unchanged.
+    website_request.user = contributor
+    issue.save()
+    changeset = ChangeSet.objects.get(object_id=issue.pk, contributor=contributor)
+
+    root = diff.object_changes(changeset)[0]
+    assert [change.field for change in root.changes] == ["title"]
+    assert not root.conflicted
+    assert score_changes(changeset) == 1
+
+    revert_changeset(changeset, reviewer)
+
+    issue.refresh_from_db()
+    assert issue.title == ""
+    assert issue.desc == "Someone else's description"
+
+
+def test_revert_refused_when_deleting_would_remove_others_links(issue, reviewer, website_request):
+    created = Character.objects.create(
+        name="New", slug="new", edited_by=website_request.user, created_by=website_request.user
+    )
+    changeset = _changeset_for(created)
+    # A trusted editor links an issue to it, which records history on the issue only.
+    del HistoricalRecords.context.request
+    issue.characters.add(created)
+    HistoricalRecords.context.request = website_request
+
+    with pytest.raises(ReviewError, match="links from issues"):
+        revert_changeset(changeset, reviewer)
+
+    assert list(issue.characters.all()) == [created]
+
+
+def test_object_changes_batches_its_queries(
+    series, character, create_user, website_request, django_assert_max_num_queries
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    for number in range(30):
+        Issue.objects.create(
+            series=series,
+            number=str(number + 10),
+            cover_date="2020-01-01",
+            edited_by=user,
+            created_by=user,
+        ).characters.add(character)
+    HistoricalRecords.context.request = website_request
+    character.delete()
+    changeset = ChangeSet.objects.get(content_type__model="character")
+
+    with django_assert_max_num_queries(10):
+        objects = diff.object_changes(changeset)
+
+    assert len(objects) == 31

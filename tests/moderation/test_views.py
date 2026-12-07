@@ -271,3 +271,22 @@ def test_queue_survives_deleted_object(auto_login_user, user_at, make_changeset,
 
     assert response.status_code == HTTPStatus.OK
     assert "(deleted)" in response.text
+
+
+def test_empty_values_are_labelled(changeset, auto_login_user, user_at):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+
+    response = client.get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert "&lt;empty&gt;" in response.text  # The description was empty before.
+
+
+def test_queue_skips_changesets_of_unknown_models(auto_login_user, user_at, make_changeset, issue):
+    client, _reviewer = auto_login_user(user_at(Tier.T3))
+    shown = make_changeset(issue)
+    stale = make_changeset(issue)
+    ChangeSet.objects.filter(pk=stale.pk).update(
+        content_type=ContentType.objects.create(app_label="comicsdb", model="removed")
+    )
+
+    assert list(_queue(client).context["changesets"]) == [shown]

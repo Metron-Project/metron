@@ -8081,3 +8081,8 @@ msgstr "Modifica"
 #: moderation/templates/moderation/queue.html:55
 msgid "Edits"
 msgstr "Salvataggi"
+
+#: moderation/revert.py:82
+#, python-format
+msgid "links from %(models)s"
+msgstr "collegamenti da %(models)s"

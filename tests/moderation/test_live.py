@@ -2,6 +2,8 @@
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework import status
 from simple_history.models import HistoricalRecords
@@ -211,3 +213,59 @@ def test_models_outside_review_are_not_queued(moderation_on, website_request):
 
     assert genre.history.exists()
     assert not ChangeSet.objects.exists()
+
+
+def _issues(series, user, count, start=10):
+    return [
+        Issue.objects.create(
+            series=series,
+            number=str(number),
+            cover_date="2020-01-01",
+            edited_by=user,
+            created_by=user,
+        )
+        for number in range(start, start + count)
+    ]
+
+
+def test_queryset_delete_files_each_issues_cascade_under_it(
+    moderation_on, series, creator, create_user, website_request
+):
+    user = create_user()
+    del HistoricalRecords.context.request  # Setting up isn't part of the change.
+    first, second = _issues(series, user, 2)
+    issue_credits = {
+        issue.pk: Credits.objects.create(issue=issue, creator=creator) for issue in (first, second)
+    }
+    HistoricalRecords.context.request = website_request
+
+    Issue.objects.filter(pk__in=[first.pk, second.pk]).delete()
+
+    for issue_pk, credit in issue_credits.items():
+        changeset = ChangeSet.objects.get(content_type__model="issue", object_id=issue_pk)
+        credit_ids = {
+            history_id
+            for label, history_id in changeset.history_refs
+            if label == "comicsdb.historicalcredits"
+        }
+        assert credit_ids == {Credits.history.get(id=credit.pk, history_type="-").history_id}
+
+
+def test_large_delete_writes_its_changeset_once(
+    moderation_on, series, character, create_user, website_request
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    issues = _issues(series, user, 20)
+    for issue in issues:
+        issue.characters.add(character)
+    HistoricalRecords.context.request = website_request
+
+    with CaptureQueriesContext(connection) as queries:
+        character.delete()
+
+    updates = [q for q in queries if q["sql"].startswith('UPDATE "moderation_changeset"')]
+    assert len(updates) == 1
+    changeset = ChangeSet.objects.get(content_type__model="character")
+    issue_refs = [ref for ref in changeset.history_refs if ref[0] == "comicsdb.historicalissue"]
+    assert len(issue_refs) == len(issues)

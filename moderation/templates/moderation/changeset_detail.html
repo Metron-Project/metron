@@ -65,8 +65,8 @@
                                                     <td>
                                                         <strong>{{ change.field }}</strong>
                                                     </td>
-                                                    <td class="has-text-danger">{{ change.old|default:"<empty>" }}</td>
-                                                    <td class="has-text-success">{{ change.new|default:"<empty>" }}</td>
+                                                    <td class="has-text-danger">{{ change.old|default:"&lt;empty&gt;" }}</td>
+                                                    <td class="has-text-success">{{ change.new|default:"&lt;empty&gt;" }}</td>
                                                 </tr>
                                             {% endfor %}
                                         </tbody>

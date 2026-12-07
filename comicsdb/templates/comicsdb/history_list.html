@@ -65,9 +65,9 @@
                                                 {% for change in history.delta.changes %}
                                                     <li>
                                                         <strong>{{ change.field }}:</strong>
-                                                        <span class="has-text-danger">{{ change.old|default:"<empty>" }}</span>
+                                                        <span class="has-text-danger">{{ change.old|default:"&lt;empty&gt;" }}</span>
                                                         →
-                                                        <span class="has-text-success">{{ change.new|default:"<empty>" }}</span>
+                                                        <span class="has-text-success">{{ change.new|default:"&lt;empty&gt;" }}</span>
                                                     </li>
                                                 {% endfor %}
                                             </ul>

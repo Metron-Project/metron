@@ -71,13 +71,29 @@ def _deleted_elsewhere(changes, keys):
     batches = [(model, instances) for model, instances in collector.data.items()]
     batches += [(queryset.model, queryset) for queryset in collector.fast_deletes]
     for model, instances in batches:
-        if model._meta.auto_created:
-            # Link rows, e.g. an issue's characters: part of the object's own fields.
-            continue
         for instance in instances:
-            if (model, instance.pk) not in keys:
+            if model._meta.auto_created:
+                # A link row belongs to the object whose M2M field it is in: the deleted
+                # object's own links go with it, but another object's link to it, e.g. an
+                # issue's link to a created character, is that object's data.
+                owner = _link_owner(model, instance)
+                if owner not in keys:
+                    found[
+                        _("links from %(models)s")
+                        % {"models": str(owner[0]._meta.verbose_name_plural).lower()}
+                    ] += 1
+            elif (model, instance.pk) not in keys:
                 found[str(model._meta.verbose_name_plural)] += 1
     return found
+
+
+def _link_owner(through, row):
+    """``(model, pk)`` of the object whose M2M field the link ``row`` is in."""
+    owner_model = through._meta.auto_created
+    m2m_field = next(
+        f for f in owner_model._meta.local_many_to_many if f.remote_field.through is through
+    )
+    return owner_model, getattr(row, f"{m2m_field.m2m_field_name()}_id")
 
 
 def check_revertible(objects):

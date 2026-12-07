@@ -1,8 +1,8 @@
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
-from moderation.live import ROOT_MODELS
 from moderation.models import ChangeSet, GuidelineIssue, ReviewComment
+from moderation.services import ROOT_MODELS
 
 #: The queue's age filter: changes at least this many days old.
 AGE_CHOICES = (

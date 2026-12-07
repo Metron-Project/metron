@@ -1,7 +1,7 @@
 from django.utils.functional import cached_property
 
 from moderation import conf
-from moderation.services import is_reviewer, reviewable_changesets
+from moderation.services import effective_tier, is_reviewer, reviewable_changesets
 
 
 class ReviewQueueLink:
@@ -11,14 +11,23 @@ class ReviewQueueLink:
         self.user = user
 
     @cached_property
+    def tier(self):
+        return effective_tier(self.user)
+
+    @cached_property
     def shown(self):
         """Whether to show the link: to reviewers, when moderation is on."""
-        return conf.enabled() and is_reviewer(self.user)
+        if not conf.enabled() or not self.user.is_authenticated:
+            return False
+        return self.user.is_superuser or is_reviewer(self.user, self.tier)
 
     @cached_property
     def count(self):
         """How many changes are waiting for this reviewer."""
-        return reviewable_changesets(self.user).count() if self.shown else 0
+        if not self.shown:
+            return 0
+        tier = None if self.user.is_superuser else self.tier
+        return reviewable_changesets(self.user, tier).count()
 
 
 def review_queue(request):

@@ -8,11 +8,11 @@ object however many saves the edits took.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 from django.apps import apps
-from django.db.models import ManyToManyField
+from django.db.models import ManyToManyField, Q
 from django.forms.models import model_to_dict
 from simple_history import utils as history_utils
 from simple_history.models import ModelChange, ModelDelta
@@ -34,12 +34,15 @@ class ObjectChanges:
 
     model: type
     pk: int
+    #: The changeset's records of the object, oldest first.
     records: list
     #: The object's record before the changeset, or ``None`` if it has none.
     base: object = None
-    #: Records of the object since the changeset began that aren't in it, oldest first,
-    #: each with ``changed_fields``: what it changed (see ``_record_changes``).
-    later_records: list = field(default_factory=list)
+    #: All the object's records since the changeset's first, oldest first: its own and
+    #: other edits', which may come between them.
+    history: list = field(default_factory=list)
+    #: The changeset's refs, as ``(label, id)`` tuples.
+    refs: frozenset = frozenset()
     #: Not the root object or one of its children, but changed by the same edits: the
     #: other side of a link, or a deletion a delete of the root cascaded to.
     secondary: bool = False
@@ -76,6 +79,40 @@ class ObjectChanges:
         """Created and deleted again inside the changeset: nothing to review or revert."""
         return self.created and self.deleted
 
+    def _is_ours(self, record):
+        return tuple(live.history_ref(record)) in self.refs
+
+    def _with_previous(self):
+        """``(previous record, record)`` for each record in ``history``."""
+        previous = self.base
+        for record in self.history:
+            yield previous, record
+            previous = record
+
+    @cached_property
+    def later_records(self):
+        """Records since the changeset began that aren't in it, oldest first."""
+        return [record for record in self.history if not self._is_ours(record)]
+
+    @cached_property
+    def own_fields(self):
+        """What the changeset's own records changed, each against the record just before
+        it, as ``_changed_fields`` returns: a value another edit saved in between, and
+        a later save of the contributor's carried over unchanged, isn't theirs.
+        """
+        fields = {}
+        for previous, record in self._with_previous():
+            if not self._is_ours(record):
+                continue
+            if previous is None and record.history_type == "~":
+                continue  # Tracked only from here: nothing to compare it with.
+            for name, ids in _record_changes(self.model, previous, record).items():
+                if ids is None:
+                    fields.setdefault(name, None)
+                else:
+                    fields[name] = (fields.get(name) or set()) | ids
+        return fields
+
     @cached_property
     def changes(self):
         """The net ``ModelChange`` list (see ``net_changes``)."""
@@ -91,8 +128,10 @@ class ObjectChanges:
         if self.created or self.deleted:
             return {ALL_FIELDS}
         theirs = {}
-        for record in self.later_records:
-            for name, ids in record.changed_fields.items():
+        for previous, record in self._with_previous():
+            if self._is_ours(record):
+                continue
+            for name, ids in _record_changes(self.model, previous, record).items():
                 if name == ALL_FIELDS:
                     return {ALL_FIELDS}
                 theirs.setdefault(name, set()).update(ids or ())
@@ -138,80 +177,110 @@ def _record_changes(model, previous, record):
     )
 
 
-def load_records(changeset):
-    """Return the changeset's history records, oldest first. Missing ones are skipped."""
+def _only_own(model, change, own_fields):
+    """``change`` limited to what the changeset itself changed, or ``None`` if nothing
+    is left: an M2M change keeps only the links it made or removed.
+    """
+    if change.field not in own_fields:
+        return None
+    ids = own_fields[change.field]
+    if ids is None:
+        return change
+    m2m_field = history_diff.get_field(model, change.field, ManyToManyField)
+    key = m2m_field.m2m_reverse_field_name()
+
+    def own_rows(rows):
+        return [row for row in rows or () if isinstance(row, dict) and row.get(key) in ids]
+
+    old, new = own_rows(change.old), own_rows(change.new)
+    if old == new:
+        return None
+    return replace(change, old=old, new=new)
+
+
+def load_refs(changeset):
+    """Group the changeset's refs: ``{history model: [history ids]}``. Refs to models
+    that no longer exist are skipped.
+    """
     ids_by_label = defaultdict(list)
     for label, history_id in changeset.history_refs:
         ids_by_label[label].append(history_id)
-    records = []
+    grouped = {}
     for label, ids in ids_by_label.items():
         try:
-            history_model = apps.get_model(label)
+            grouped[apps.get_model(label)] = ids
         except LookupError:
             continue
-        records.extend(history_model.objects.select_related("history_user").filter(pk__in=ids))
-    records.sort(key=lambda record: (record.history_date, record.history_id))
-    return records
+    return grouped
 
 
 def _history_manager(model):
     return model._meta.simple_history_manager_attribute
 
 
-def _later_records(model, pk, base, first_id, refs):
-    """The object's records since ``first_id`` that aren't in ``refs``, each with
-    ``changed_fields`` set.
+#: How many objects one batched query looks up.
+BATCH_SIZE = 500
+
+
+def _batched_or(pk_attname, firsts, lookup):
+    """``Q`` filters, one per batch of objects, for each object's records ``lookup``
+    (``"lt"`` or ``"gte"``) its first record in the changeset.
     """
-    history = getattr(model, _history_manager(model))
-    records = history.filter(**{model._meta.pk.attname: pk}, history_id__gte=first_id)
-    later = []
-    previous = base
-    for record in records.order_by("history_id"):
-        if tuple(live.history_ref(record)) not in refs:
-            record.changed_fields = _record_changes(model, previous, record)
-            later.append(record)
-        previous = record
-    return later
+    items = list(firsts.items())
+    for start in range(0, len(items), BATCH_SIZE):
+        condition = Q()
+        for pk, first_id in items[start : start + BATCH_SIZE]:
+            condition |= Q(**{pk_attname: pk, f"history_id__{lookup}": first_id})
+        yield condition
 
 
 def object_changes(changeset):
     """Return an ``ObjectChanges`` for each object the changeset touches.
 
     The root object comes first, then its children, then secondary objects, each in the
-    order they were first changed.
+    order they were first changed. Records are looked up in batches per history model,
+    so a changeset touching thousands of objects costs a few queries, not thousands.
     """
-    grouped = {}
-    for record in load_records(changeset):
-        key = history_diff.record_key(record)
-        grouped.setdefault(key, []).append(record)
-
     root_model = changeset.content_type.model_class()
     root_key = (root_model, changeset.object_id)
-    refs = {tuple(ref) for ref in changeset.history_refs}
+    refs = frozenset(tuple(ref) for ref in changeset.history_refs)
     objects = []
-    for (model, pk), records in grouped.items():
-        history = getattr(model, _history_manager(model))
-        first_id = records[0].history_id
-        base = (
-            history.filter(**{model._meta.pk.attname: pk}, history_id__lt=first_id)
-            .order_by("-history_id")
-            .first()
-        )
-        objects.append(
-            ObjectChanges(
-                model,
-                pk,
-                records,
-                base=base,
-                later_records=_later_records(model, pk, base, first_id, refs),
-                secondary=(model, pk) != root_key and live.root_of(records[0]) != root_key,
+    for history_model, ids in load_refs(changeset).items():
+        model = history_model.instance_type
+        pk_attname = model._meta.pk.attname
+        firsts = {}
+        for pk, history_id in history_model.objects.filter(pk__in=ids).values_list(
+            pk_attname, "history_id"
+        ):
+            firsts[pk] = min(history_id, firsts.get(pk, history_id))
+        bases = {}
+        histories = defaultdict(list)
+        for condition in _batched_or(pk_attname, firsts, "lt"):
+            queryset = history_model.objects.filter(condition).order_by(pk_attname, "-history_id")
+            for base in queryset.distinct(pk_attname):
+                bases[getattr(base, pk_attname)] = base
+        for condition in _batched_or(pk_attname, firsts, "gte"):
+            queryset = history_model.objects.filter(condition).select_related("history_user")
+            for record in queryset.order_by("history_id"):
+                histories[getattr(record, pk_attname)].append(record)
+        for pk, history in histories.items():
+            own = [record for record in history if tuple(live.history_ref(record)) in refs]
+            objects.append(
+                ObjectChanges(
+                    model,
+                    pk,
+                    own,
+                    base=bases.get(pk),
+                    history=history,
+                    refs=refs,
+                    secondary=(model, pk) != root_key and live.root_of(own[0]) != root_key,
+                )
             )
-        )
 
     def order(changes):
         if (changes.model, changes.pk) == root_key:
-            return 0
-        return 2 if changes.secondary else 1
+            return 0, changes.first.history_date
+        return (2 if changes.secondary else 1), changes.first.history_date
 
     objects.sort(key=order)
     return objects
@@ -284,7 +353,8 @@ def _creation_changes(record):
 
 
 def net_changes(changes):
-    """The ``ModelChange`` list for ``changes``: base to last record.
+    """The ``ModelChange`` list for ``changes``: base to last record, limited to the
+    fields and links the changeset's own records changed (``ObjectChanges.own_fields``).
 
     Empty for a deleted object (the deletion is the change) and for one created and
     deleted inside the changeset.
@@ -300,7 +370,9 @@ def net_changes(changes):
         base = changes.first
     else:
         base = changes.base
-    return list(changes.last.diff_against(base, excluded_fields=EXCLUDED_FIELDS).changes)
+    delta = changes.last.diff_against(base, excluded_fields=EXCLUDED_FIELDS)
+    own = (_only_own(changes.model, change, changes.own_fields) for change in delta.changes)
+    return [change for change in own if change is not None]
 
 
 #: Secondary objects shown on a changeset page at most; deleting a character can unlink
