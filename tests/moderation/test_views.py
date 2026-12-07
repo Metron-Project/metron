@@ -132,6 +132,17 @@ def test_detail_visible_to_contributor_only_read_only(changeset, client, test_pa
     assert not response.context["can_review"]
 
 
+def test_detail_of_a_changeset_whose_model_is_gone(changeset, client, test_password):
+    changeset.content_type = ContentType.objects.create(app_label="comicsdb", model="gone")
+    changeset.save()
+    client.login(username=changeset.contributor.username, password=test_password)
+
+    response = client.get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["records"] == []
+
+
 def test_detail_refused_to_other_contributors(changeset, auto_login_user, user_at):
     client, _user = auto_login_user(user_at(Tier.T1))
     response = client.get(reverse("moderation:detail", args=[changeset.pk]))
@@ -237,6 +248,21 @@ def test_empty_comment_refused(changeset, auto_login_user, user_at):
     )
 
     assert "Write a comment or pick a guideline." in response.text
+    assert not ReviewComment.objects.exists()
+
+
+def test_comment_field_error_shown_with_htmx(changeset, auto_login_user, user_at):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+    # Deactivated after the reviewer loaded the page.
+    guideline = GuidelineIssue.objects.create(title="Cover date", url="/", active=False)
+
+    response = client.post(
+        reverse("moderation:comment", args=[changeset.pk]),
+        {"body": "", "guideline": guideline.pk},
+        **HTMX,
+    )
+
+    assert "Guideline: " in response.text
     assert not ReviewComment.objects.exists()
 
 

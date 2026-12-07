@@ -147,6 +147,15 @@ class ChangeSet(models.Model):
     def __str__(self) -> str:
         return f"#{self.pk} {self.content_type.model} by {self.contributor} ({self.status})"
 
+    @property
+    def target(self):
+        """The changed object, or ``None`` if it is gone, or its model is (a stale content
+        type), where ``content_object`` would raise.
+        """
+        if self.content_type.model_class() is None:
+            return None
+        return self.content_object
+
 
 class GuidelineIssue(models.Model):
     """A common problem reviewers can pick when leaving feedback, linking to the wiki."""

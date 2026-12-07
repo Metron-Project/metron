@@ -4,7 +4,7 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from moderation import conf, diff, files, revert, scoring
+from moderation import conf, diff, files, live, revert, scoring
 from moderation.models import ChangeSet, ReviewComment, ScoreEvent
 from moderation.services import can_review, can_review_model
 
@@ -54,21 +54,46 @@ def _lock_for_review(changeset, reviewer, seen_refs):
 
 
 def _lock_objects(changeset):
-    """Lock the rows of every object ``changeset`` changed, in one fixed order: by model
-    label, then pk.
+    """Lock the rows of every object ``changeset`` changed, in the order an edit writes
+    them: the root object, then its children (credits, variants, attributions), then
+    the rest by model label; each model's rows by pk.
 
-    A revert writes all of them, so locking them before any write keeps two reviews
-    touching the same objects (e.g. both sides of a reprint link) from deadlocking.
+    A revert writes all of them, so locking them before any write keeps it from
+    deadlocking with an edit of the same objects, or with another review.
     """
+    root_model = changeset.content_type.model_class()
     pks_by_model = {}
     for history_model, ids in diff.load_refs(changeset).items():
         model = history_model.instance_type
         pk_attname = model._meta.pk.attname
         pks = history_model.objects.filter(pk__in=ids).values_list(pk_attname, flat=True)
         pks_by_model.setdefault(model, set()).update(pks)
-    for model in sorted(pks_by_model, key=lambda m: m._meta.label):
-        rows = model._base_manager.select_for_update().filter(pk__in=pks_by_model[model])
-        list(rows.order_by("pk").values_list("pk", flat=True))
+    groups = []
+    if root_model is not None and changeset.object_id is not None:
+        groups.append((root_model, {changeset.object_id}))
+        if root_model in pks_by_model:
+            pks_by_model[root_model].discard(changeset.object_id)
+    children = list(live.CHILD_MODELS)
+
+    def order(model):
+        label = model._meta.label_lower
+        return (children.index(label) if label in children else len(children), label)
+
+    groups.extend((model, pks_by_model[model]) for model in sorted(pks_by_model, key=order))
+    for model, pks in groups:
+        if pks:
+            rows = model._base_manager.select_for_update().filter(pk__in=pks)
+            list(rows.order_by("pk").values_list("pk", flat=True))
+
+
+def _reviewable_now(changeset, reviewer):
+    """A fresh, unlocked copy of ``changeset``, once checked that ``reviewer`` may decide
+    it: checked before any lock is taken, so someone who can't review it can't lock the
+    rows it touched. Checked again once locked (``_lock_for_review``).
+    """
+    current = ChangeSet.objects.select_related("content_type").get(pk=changeset.pk)
+    _check_reviewable(current, reviewer)
+    return current
 
 
 def _close(changeset, reviewer, status, points=0):
@@ -88,6 +113,7 @@ def approve(changeset, reviewer, seen_refs=None):
         The points awarded.
     """
     with transaction.atomic():
+        _reviewable_now(changeset, reviewer)
         locked = _lock_for_review(changeset, reviewer, seen_refs)
         objects = diff.object_changes(locked)
         points = scoring.score_changes(locked, objects)
@@ -111,10 +137,7 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
     """
     try:
         with transaction.atomic():
-            # Checked first without locks (and again once locked), so someone who can't
-            # review it can't lock every row the changeset touched.
-            current = ChangeSet.objects.select_related("content_type").get(pk=changeset.pk)
-            _check_reviewable(current, reviewer)
+            current = _reviewable_now(changeset, reviewer)
             # Every object the revert writes, before the changeset's row, so the order is
             # the same as an edit's: objects, then changeset.
             _lock_objects(current)

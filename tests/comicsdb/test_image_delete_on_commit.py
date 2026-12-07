@@ -50,6 +50,23 @@ def test_replaced_image_deleted_on_commit(arc, django_capture_on_commit_callback
     assert not arc.image.storage.exists(old)
 
 
+def _run_at_once(func, robust=False):
+    """``transaction.on_commit`` outside a transaction: the callback runs at once."""
+    func()
+
+
+def test_replaced_image_deleted_outside_a_transaction(arc):
+    """E.g. an admin action or an API update, which run in autocommit."""
+    old = arc.image.name
+
+    with patch("django.db.transaction.on_commit", _run_at_once):
+        arc.image = _image("new.gif")
+        arc.save()
+
+    assert not arc.image.storage.exists(old)
+    assert arc.image.storage.exists(arc.image.name)
+
+
 def test_deleted_objects_image_deleted_on_commit(arc, django_capture_on_commit_callbacks):
     path = arc.image.path
     storage = arc.image.storage

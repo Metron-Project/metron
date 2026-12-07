@@ -145,3 +145,17 @@ def test_deleting_the_root_scores_one_change_whatever_it_cascades_to(
     assert len(diff.object_changes(changeset)) == 3  # The issue and its two credits.
 
     assert score_changes(changeset) == conf.get("POINTS_PER_FIELD")
+
+
+def test_a_refused_approval_locks_no_objects(issue, website_request):
+    issue.title = "Contributor's title"
+    issue.save()
+    changeset = changeset_for(issue)
+
+    with (
+        CaptureQueriesContext(connection) as queries,
+        pytest.raises(ReviewError, match="can't review"),
+    ):
+        approve(changeset, changeset.contributor)  # Their own change.
+
+    assert not [q for q in queries if "FOR UPDATE" in q["sql"]]

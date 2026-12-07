@@ -137,7 +137,10 @@ def check_revertible(objects):
                         ),
                     }
                 )
-        elif changes.base is None:
+        # Without an earlier record there is nothing to restore from, which matters only
+        # when there is something to restore: e.g. not for the other side of a link whose
+        # history begins with it, undone with the root's side.
+        elif changes.base is None and (changes.changes or changes.deleted):
             raise RevertRefusedError(
                 _("%(object)s has no earlier version to restore.") % {"object": _describe(changes)}
             )

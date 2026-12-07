@@ -14,8 +14,8 @@
         <h1 class="title">{% blocktrans with id=changeset.pk %}Change #{{ id }}{% endblocktrans %}</h1>
         <h2 class="subtitle">
             {{ changeset.content_type.name|capfirst }}:
-            {% if changeset.content_object %}
-                <a href="{{ changeset.content_object.get_absolute_url }}">{{ changeset.content_object }}</a>
+            {% if changeset.target %}
+                <a href="{{ changeset.target.get_absolute_url }}">{{ changeset.target }}</a>
             {% elif changeset.object_id %}
                 {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
             {% else %}

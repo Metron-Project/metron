@@ -61,8 +61,8 @@
                             <tr>
                                 <td>
                                     <a href="{% url 'moderation:detail' changeset.pk %}">
-                                        {% if changeset.content_object %}
-                                            {{ changeset.content_object }}
+                                        {% if changeset.target %}
+                                            {{ changeset.target }}
                                         {% elif changeset.object_id %}
                                             {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
                                         {% else %}

@@ -147,7 +147,8 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
         context = super().get_context_data(**kwargs)
         changeset = self.object
         user = self.request.user
-        if changeset.mode == ChangeSet.Mode.LIVE:
+        # A stale content type (its model removed or renamed) has nothing left to show.
+        if changeset.mode == ChangeSet.Mode.LIVE and changeset.content_type.model_class():
             objects = diff.object_changes(changeset)
             context["records"], context["hidden_records"] = diff.describe(changeset, objects)
         else:

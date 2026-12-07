@@ -32,6 +32,10 @@
               hx-swap="outerHTML">
             {% csrf_token %}
             {% for error in comment_form.non_field_errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+            {% comment %}Here, not by each field: the guideline field is left out once none is active.{% endcomment %}
+            {% for field in comment_form %}
+                {% for error in field.errors %}<p class="help is-danger">{{ field.label }}: {{ error }}</p>{% endfor %}
+            {% endfor %}
             {% if comment_form.guideline.field.queryset.exists %}
                 <div class="field">
                     <label class="label" for="{{ comment_form.guideline.id_for_label }}">{{ comment_form.guideline.label }}</label>

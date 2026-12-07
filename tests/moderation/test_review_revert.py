@@ -346,3 +346,39 @@ def test_a_refused_revert_locks_no_objects(issue, series, website_request):
         revert_changeset(changeset, changeset.contributor)  # Their own change.
 
     assert not [q for q in queries if "FOR UPDATE" in q["sql"]]
+
+
+def test_revert_locks_the_root_before_its_children(
+    credited_issue, creator, artist, reviewer, website_request
+):
+    """In the order an edit writes them, so a revert can't deadlock with an edit."""
+    Credits.objects.get(issue=credited_issue, creator=creator).role.set([artist])
+    credited_issue.desc = "Wrong description"
+    credited_issue.save()
+    changeset = changeset_for(credited_issue)
+
+    with CaptureQueriesContext(connection) as queries:
+        revert_changeset(changeset, reviewer)
+
+    locks = [q["sql"] for q in queries if "FOR UPDATE" in q["sql"]]
+    tables = [re.search(r'FROM "(\w+)"', sql).group(1) for sql in locks]
+    assert tables.index("comicsdb_issue") < tables.index("comicsdb_credits")
+
+
+def test_revert_of_a_link_to_an_object_without_earlier_history(
+    issue, series, reviewer, website_request
+):
+    """The other side's history begins with the link, which the root's side undoes."""
+    user = website_request.user
+    del HistoricalRecords.context.request
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    other.history.all().delete()  # As for data older than history.
+    HistoricalRecords.context.request = website_request
+    issue.reprints.add(other)
+
+    revert_changeset(changeset_for(issue), reviewer)
+
+    assert not issue.reprints.exists()
+    assert not other.reprints.exists()

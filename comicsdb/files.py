@@ -37,7 +37,8 @@ def delete_file_on_commit(old_file, instance):
     commits.
 
     Deleted at once, a file outlives nothing: if the transaction then rolls back, the
-    restored row points at a file that is gone. Outside a transaction it is deleted now.
+    restored row points at a file that is gone. Outside a transaction it is deleted now,
+    so call it after the save has written the row: the old row would still use the file.
     Not deleted if ``keep_replaced_files(instance)``, if the new upload was stored under
     the same name, over the old file (media storage overwrites), or if another object of
     the model still uses the file, e.g. one whose upload was stored over it.
