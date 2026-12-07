@@ -9,7 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from simple_history.models import HistoricalRecords
 
 from comicsdb.models import Character, Credits, Imprint, Issue, Series
-from moderation import conf, diff, live, revert, review
+from moderation import conf, diff, revert, review
 from moderation.models import ChangeSet, ScoreEvent, Tier
 from moderation.review import ReviewError, StaleReviewError, revert_changeset
 from moderation.scoring import score_changes
@@ -393,11 +393,8 @@ def test_revert_of_a_series_delete_brings_back_its_issues(
 
 
 @pytest.fixture
-def imprint(publisher, website_request, monkeypatch):
-    """An imprint the T1 contributor created, live: as before held changes existed, when
-    Publisher, Series and Imprint edits were saved at once and reviewed afterwards.
-    """
-    monkeypatch.setattr(live, "QUEUED_MODES", live.QUEUED_DELETE_MODES)
+def imprint(publisher, website_request):
+    """An imprint the T1 contributor created live, as outside the edit forms (the admin)."""
     return Imprint.objects.create(
         name="Vertigo",
         slug="vertigo",

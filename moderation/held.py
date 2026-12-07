@@ -29,9 +29,9 @@ from django.db.models.fields.files import FieldFile
 from django.http import QueryDict
 from django.utils.datastructures import MultiValueDict
 from django.utils.text import capfirst
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, gettext_lazy
 
-from moderation import handlers, live
+from moderation import conf, handlers, live
 from moderation.context import suppress_changesets
 from moderation.models import ChangeSet
 from moderation.services import EditMode, edit_mode, is_high_impact
@@ -41,6 +41,18 @@ PENDING_DIR = "moderation/pending"
 
 #: POST data that isn't part of the change.
 IGNORED_DATA = frozenset({"csrfmiddlewaretoken"})
+
+
+#: Why a stale held change can't be approved (see ``is_stale``), for the reviewer.
+STALE_MESSAGE = gettext_lazy(
+    "It has been edited since this change was submitted, so it can't be approved. "
+    "Rejecting it won't cost the contributor accuracy, and they can submit it again."
+)
+
+#: Why a held change whose object has been deleted can't be approved, for the reviewer.
+DELETED_MESSAGE = gettext_lazy(
+    "What this change edits has been deleted. Rejecting it won't cost the contributor accuracy."
+)
 
 
 class PendingChangeError(Exception):
@@ -85,8 +97,10 @@ def direct_edit_refusal(user, obj):
 
     Those shortcuts save at once, so they are refused for contributors whose edits are
     held, and for an object with a held change waiting, which approving it would
-    overwrite.
+    overwrite. Nothing is refused while moderation is off.
     """
+    if not conf.enabled():
+        return None
     if pending_change(obj) is not None:
         return _("This has a change waiting for review. Try again once it has been reviewed.")
     if is_held(user, type(obj)):
@@ -167,7 +181,9 @@ def submit(view, form, formsets):
                     model, "create" if view.creates_object else "update"
                 ),
                 payload=_payload(view.request.POST, uploads),
-                base_modified=getattr(instance, "modified", None),
+                base_history_date=(
+                    last_edited(model, instance.pk) if instance is not None else None
+                ),
             )
             _store_files(changeset, uploads, stored)
             changeset.files = stored
@@ -224,7 +240,7 @@ def bind(changeset):
         model = changeset.content_type.model_class()
         instance = model._default_manager.filter(pk=changeset.object_id).first()
         if instance is None:
-            raise HeldChangeError(_("What this change edits has been deleted."))
+            raise HeldChangeError(str(DELETED_MESSAGE))
     return handlers.bind_forms(
         changeset.handler_key, payload_data(changeset), load_files(changeset), instance
     )
@@ -257,15 +273,66 @@ def _form_errors(form):
     return messages
 
 
-def is_stale(changeset):
-    """Whether the object has changed (or gone) since the change was submitted."""
-    if changeset.object_id is None or changeset.base_modified is None:
-        return False
+def _histories(model, pk):
+    """Querysets of the history records of the ``model`` object ``pk``, and of the
+    children reviewed with it (its credits, variants and attributions).
+    """
+    histories = [_history(model).filter(**{model._meta.pk.attname: pk})]
+    for child_model, fk_name, _label_field in live.related_histories(model):
+        fk = child_model._meta.get_field(fk_name)
+        if hasattr(fk, "ct_field"):  # A GenericForeignKey.
+            lookup = {
+                fk.ct_field: ContentType.objects.get_for_model(model),
+                fk.fk_field: pk,
+            }
+        else:
+            lookup = {fk.attname: pk}
+        histories.append(_history(child_model).filter(**lookup))
+    return histories
+
+
+def _history(model):
+    return getattr(model, model._meta.simple_history_manager_attribute)
+
+
+def last_edited(model, pk):
+    """The date of the newest history record of the ``model`` object ``pk`` or of its
+    children, or ``None`` if there is none.
+    """
+    dates = [
+        history.order_by("-history_date").values_list("history_date", flat=True).first()
+        for history in _histories(model, pk)
+    ]
+    return max((date for date in dates if date is not None), default=None)
+
+
+def stale_problem(changeset):
+    """Why the change can't be approved because what it edits has been edited or deleted
+    since it was submitted (``STALE_MESSAGE`` or ``DELETED_MESSAGE``), or ``None``.
+
+    Edits are told from the object's history, and its children's, not from its
+    ``modified``: comicsdb's signals also bump ``modified`` when only related objects
+    change (an issue saved in a series, an issue linked to a character), and do it with
+    ``update()``, which writes no history.
+    """
+    if changeset.object_id is None:
+        return None
     model = changeset.content_type.model_class()
-    current = (
-        model._base_manager.filter(pk=changeset.object_id).values_list("modified", flat=True)
-    ).first()
-    return current != changeset.base_modified
+    if model is None or not model._base_manager.filter(pk=changeset.object_id).exists():
+        return str(DELETED_MESSAGE)
+    base = changeset.base_history_date
+    edited = any(
+        (history if base is None else history.filter(history_date__gt=base)).exists()
+        for history in _histories(model, changeset.object_id)
+    )
+    return str(STALE_MESSAGE) if edited else None
+
+
+def is_stale(changeset):
+    """Whether what the change edits has been edited or deleted since it was submitted:
+    it can't be approved, and rejecting it costs its contributor nothing.
+    """
+    return stale_problem(changeset) is not None
 
 
 # Applying.
@@ -495,10 +562,8 @@ def describe(changeset):
     except HeldChangeError as exc:
         return HeldDiff(problems=[str(exc)])
     problems = []
-    if is_stale(changeset):
-        problems.append(
-            _("It has been edited since this change was submitted, so it can't be approved.")
-        )
+    if (problem := stale_problem(changeset)) is not None:
+        problems.append(problem)
     problems += validate(view, form, formsets)
     creating = changeset.object_id is None
     return HeldDiff(

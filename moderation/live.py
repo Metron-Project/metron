@@ -143,14 +143,13 @@ def _deleting(state):
     return state.deleting
 
 
-#: Edit modes whose edits are queued in a live changeset. Held edits aren't saved until
-#: approved (``moderation.held``), and the website refuses the shortcuts that would save
-#: them at once (``held.direct_edit_refusal``).
-QUEUED_MODES = frozenset({EditMode.LIVE_REVIEWED})
-
-#: Edit modes whose deletes are queued. A delete can't be held, so a held contributor's
-#: delete (an editor's, of a Publisher, Series or Imprint) is reviewed after it goes live.
-QUEUED_DELETE_MODES = frozenset({EditMode.LIVE_REVIEWED, EditMode.HELD})
+#: Edit modes whose edits are queued in a live changeset. The edit forms hold a held
+#: contributor's creates and edits (``moderation.held``) and the website refuses the
+#: shortcuts that would save them at once (``held.direct_edit_refusal``), but anything
+#: else that saves in held mode on the website (the Django admin, a delete, which can't
+#: be held) goes live, so it is queued for review like a live edit. Approving a held
+#: change saves under ``suppress_changesets``, so its replay isn't queued.
+QUEUED_MODES = frozenset({EditMode.LIVE_REVIEWED, EditMode.HELD})
 
 
 def _end_delete(state):
@@ -179,14 +178,11 @@ def _queued_request():
     return request
 
 
-def _is_queued(request, user, root_model, *, deleting=False):
-    """Whether ``user``'s edits (or deletes) of ``root_model`` objects in ``request`` are
-    queued.
-    """
+def _is_queued(request, user, root_model):
+    """Whether ``user``'s edits to ``root_model`` objects in ``request`` are queued."""
     if user is None or not user.is_authenticated:
         return False
-    modes = QUEUED_DELETE_MODES if deleting else QUEUED_MODES
-    return _edit_mode(_state(request), user, root_model) in modes
+    return _edit_mode(_state(request), user, root_model) in QUEUED_MODES
 
 
 def _target(record, root=None):
@@ -198,13 +194,9 @@ def _target(record, root=None):
         return None
     user = record.history_user
     root = root or root_of(record)
-    if root is None or root[1] is None:
+    if root is None or root[1] is None or not _is_queued(request, user, root[0]):
         return None
-    state = _state(request)
-    deleting = record.history_type == "-" or bool(_deleting(state))
-    if not _is_queued(request, user, root[0], deleting=deleting):
-        return None
-    return state, user, root
+    return _state(request), user, root
 
 
 def track_record(record, root=None):
@@ -279,9 +271,7 @@ def is_reviewed_edit(instance, origin=None):
     origin_model = origin.model if isinstance(origin, QuerySet) else type(origin)
     if origin is not None and is_root_model(origin_model):
         root_model = origin_model
-    return _is_queued(
-        request, _history_user(instance, request), root_model, deleting=origin is not None
-    )
+    return _is_queued(request, _history_user(instance, request), root_model)
 
 
 def _writes_history(instance):

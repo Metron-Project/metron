@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from comicsdb.models import Credits, Issue, Publisher, Variant
+from comicsdb.models import Credits, Issue, Publisher, Series, Variant
 from moderation import conf, held
 from moderation.models import ChangeSet, ReviewComment, ScoreEvent, Tier
 from moderation.review import ReviewError, approve, reject, withdraw
@@ -104,7 +104,7 @@ def test_a_held_change_leaves_the_database_unchanged(
     assert changeset.handler_key == "issue.update"
     assert changeset.payload["desc"] == ["A new description"]
     assert "csrfmiddlewaretoken" not in changeset.payload
-    assert changeset.base_modified == modified
+    assert changeset.base_history_date == issue.history.first().history_date
     assert not changeset.high_impact
 
 
@@ -211,6 +211,22 @@ def test_duplicate_credits_are_refused_while_a_change_is_pending(submit_issue_ed
     assert "waiting for review" in str(next(iter(get_messages(response.wsgi_request))))
 
 
+def test_shortcuts_arent_refused_when_moderation_is_off(
+    submit_issue_edit, settings, issue, user_at
+):
+    submit_issue_edit(issue, desc="First")
+    settings.MODERATION_ENABLED = False
+    user = user_at(Tier.T2)
+
+    response = _client_for(user).post(
+        reverse("issue:duplicate-credits", kwargs={"slug": issue.slug})
+    )
+
+    assert held.direct_edit_refusal(user, issue) is None
+    sent = [str(message) for message in get_messages(response.wsgi_request)]
+    assert not any("waiting for review" in message for message in sent)
+
+
 # Reviewing.
 
 
@@ -281,7 +297,9 @@ def test_approving_through_the_view(submit_issue_edit, issue, user_at):
 
 def test_a_stale_change_is_blocked(submit_issue_edit, issue, user_at):
     submit_issue_edit(issue, desc="A new description")
-    Issue.objects.filter(pk=issue.pk).update(modified=timezone.now())
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.title = "Edited meanwhile"
+    edited.save()
     changeset = _held_changeset()
 
     with pytest.raises(ReviewError, match="edited since"):
@@ -291,6 +309,67 @@ def test_a_stale_change_is_blocked(submit_issue_edit, issue, user_at):
     assert issue.desc != "A new description"
     assert changeset.status == ChangeSet.Status.PENDING
     assert held.describe(changeset).problems
+
+
+def test_a_bumped_modified_doesnt_make_a_change_stale(submit_issue_edit, issue, user_at):
+    """comicsdb's signals bump ``modified`` when only related objects change (an issue
+    saved in a series, an issue linked to a character), so it can't tell an edit.
+    """
+    submit_issue_edit(issue, desc="A new description")
+    Issue.objects.filter(pk=issue.pk).update(modified=timezone.now())
+    changeset = _held_changeset()
+
+    assert not held.describe(changeset).problems
+    approve(changeset, user_at(Tier.T2))
+
+    issue.refresh_from_db()
+    assert issue.desc == "A new description"
+
+
+def test_a_held_series_edit_isnt_stale_once_an_issue_is_added(
+    moderation_on, user_at, series, issue
+):
+    changeset = ChangeSet.objects.create(
+        contributor=user_at(Tier.T1),
+        content_type=ContentType.objects.get_for_model(Series),
+        object_id=series.pk,
+        mode=ChangeSet.Mode.HELD,
+        handler_key="series.update",
+        base_history_date=held.last_edited(Series, series.pk),
+    )
+    modified = Series.objects.get(pk=series.pk).modified
+
+    Issue.objects.create(
+        series=series,
+        number="99",
+        cover_date=issue.cover_date,
+        edited_by=issue.edited_by,
+        created_by=issue.created_by,
+    )
+
+    assert Series.objects.get(pk=series.pk).modified != modified
+    assert not held.is_stale(changeset)
+
+
+def test_an_edit_of_a_child_makes_a_change_stale(submit_issue_edit, issue, creator, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    Credits.objects.create(issue=issue, creator=creator)
+    changeset = _held_changeset()
+
+    with pytest.raises(ReviewError, match="edited since"):
+        approve(changeset, user_at(Tier.T2))
+
+
+def test_a_change_to_a_deleted_object_is_blocked(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = _held_changeset()
+    Issue.objects.filter(pk=issue.pk).delete()
+
+    with pytest.raises(ReviewError, match="has been deleted"):
+        approve(changeset, user_at(Tier.T2))
+
+    assert held.is_stale(changeset)
+    assert held.describe(changeset).problems == [str(held.DELETED_MESSAGE)]
 
 
 def test_a_change_that_no_longer_validates_is_blocked(submit_issue_edit, issue, user_at):
@@ -407,6 +486,33 @@ def test_reject_costs_accuracy_and_cleans_up(
     )
     assert not held.pending_storage().exists(pending)
     assert not Variant.objects.exists()
+
+
+def test_rejecting_a_stale_change_costs_nothing(submit_issue_edit, t0_user, issue, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.title = "Edited meanwhile"
+    edited.save()
+    changeset = _held_changeset()
+
+    reject(changeset, user_at(Tier.T2), "It has been edited since.")
+
+    assert changeset.status == ChangeSet.Status.REJECTED
+    assert not ScoreEvent.objects.exists()
+    assert get_profile(t0_user).accuracy == conf.get("ACCURACY_START")
+
+
+def test_rejecting_a_change_to_a_deleted_object_costs_nothing(
+    submit_issue_edit, t0_user, issue, user_at
+):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = _held_changeset()
+    Issue.objects.filter(pk=issue.pk).delete()
+
+    reject(changeset, user_at(Tier.T2), "It has been deleted.")
+
+    assert changeset.status == ChangeSet.Status.REJECTED
+    assert not ScoreEvent.objects.exists()
 
 
 def test_only_held_changes_can_be_rejected(moderation_on, issue, user_at):

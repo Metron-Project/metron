@@ -7889,10 +7889,6 @@ msgstr "Si possono annullare solo le modifiche già pubblicate."
 msgid "Only held changes can be rejected."
 msgstr "Si possono rifiutare solo le modifiche in attesa di approvazione."
 
-#: moderation/review.py
-msgid "It has been edited since this change was submitted, so it can't be approved. Reject it, and the contributor can submit it again."
-msgstr "È stato modificato da quando questa modifica è stata inviata, quindi non può essere approvata. Rifiutala, e il contributore potrà inviarla di nuovo."
-
 #: moderation/review.py moderation/views.py
 msgid "Say why it is rejected: write a comment or pick a guideline."
 msgstr "Spiega perché viene rifiutata: scrivi un commento o scegli una linea guida."
@@ -7914,12 +7910,12 @@ msgid "A file uploaded with this change is missing."
 msgstr "Manca un file caricato con questa modifica."
 
 #: moderation/held.py
-msgid "What this change edits has been deleted."
-msgstr "Ciò che questa modifica cambia è stato eliminato."
+msgid "What this change edits has been deleted. Rejecting it won't cost the contributor accuracy."
+msgstr "Ciò che questa modifica cambia è stato eliminato. Rifiutarla non costerà precisione al contributore."
 
 #: moderation/held.py
-msgid "It has been edited since this change was submitted, so it can't be approved."
-msgstr "È stato modificato da quando questa modifica è stata inviata, quindi non può essere approvata."
+msgid "It has been edited since this change was submitted, so it can't be approved. Rejecting it won't cost the contributor accuracy, and they can submit it again."
+msgstr "È stato modificato da quando questa modifica è stata inviata, quindi non può essere approvata. Rifiutarla non costerà precisione al contributore, che potrà inviarla di nuovo."
 
 #: moderation/held.py
 #, python-format

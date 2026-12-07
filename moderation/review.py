@@ -182,14 +182,11 @@ def _approve_held(changeset, reviewer):
     Refused if the object has been edited since the change was submitted: the form was
     filled in against values that have changed, and saving it would undo that edit.
     """
+    # Locks the object's row before the changeset's, so no edit of it can commit between
+    # the staleness check and the replay.
     locked = _lock_for_review(changeset, reviewer, None, ChangeSet.Mode.HELD)
-    if held.is_stale(locked):
-        raise ReviewError(
-            _(
-                "It has been edited since this change was submitted, so it can't be "
-                "approved. Reject it, and the contributor can submit it again."
-            )
-        )
+    if (problem := held.stale_problem(locked)) is not None:
+        raise ReviewError(problem)
     try:
         held.apply(locked)
     except held.HeldChangeError as exc:
@@ -245,6 +242,9 @@ def reject(changeset, reviewer, body, guideline=None):
 
     Nothing was saved, so there is nothing to undo; its stored files are deleted.
 
+    A change that can't be approved through no fault of its contributor, because what it
+    edits has been edited or deleted since (``held.is_stale``), costs nothing.
+
     Raises:
         ReviewError: There is no comment, or the changeset can't be reviewed.
     """
@@ -254,12 +254,14 @@ def reject(changeset, reviewer, body, guideline=None):
         _reviewable_now(changeset, reviewer, ChangeSet.Mode.HELD)
         locked = _lock_for_review(changeset, reviewer, None, ChangeSet.Mode.HELD)
         add_comment(locked, reviewer, body, guideline)
-        scoring.penalize(
-            locked.contributor,
-            ScoreEvent.Reason.REJECTED,
-            conf.get("PENALTY_REJECTED"),
-            locked,
-        )
+        # Checked under _lock_for_review's lock on the object's row.
+        if not held.is_stale(locked):
+            scoring.penalize(
+                locked.contributor,
+                ScoreEvent.Reason.REJECTED,
+                conf.get("PENALTY_REJECTED"),
+                locked,
+            )
         _close(locked, reviewer, ChangeSet.Status.REJECTED)
         held.delete_files(locked)
     changeset.refresh_from_db()

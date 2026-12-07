@@ -245,11 +245,12 @@ def test_a_queryset_delete_gives_each_object_its_changeset(
     ("tier", "model_fixture"),
     [(Tier.T0, "issue"), (Tier.T3, "publisher"), (Tier.T1, "series")],
 )
-def test_held_edits_are_not_queued_as_live(
+def test_held_edits_saved_outside_the_edit_forms_are_queued_as_live(
     moderation_on, rf, user_at, request, tier, model_fixture
 ):
-    """T0 edits, and Publisher, Series and Imprint edits, are held for approval: the
-    edit forms store them instead of saving them, so a save in held mode isn't queued.
+    """The edit forms hold T0 edits, and Publisher, Series and Imprint edits, but a save
+    in held mode made elsewhere on the website (the Django admin) goes live, so it is
+    reviewed like a live one.
     """
     obj = request.getfixturevalue(model_fixture)
     web_request = rf.post("/")
@@ -260,7 +261,9 @@ def test_held_edits_are_not_queued_as_live(
         obj.save()
     finally:
         del HistoricalRecords.context.request
-    assert not ChangeSet.objects.exists()
+    changeset = ChangeSet.objects.get()
+    assert changeset.mode == ChangeSet.Mode.LIVE
+    assert changeset.contributor == web_request.user
 
 
 @pytest.mark.parametrize(
