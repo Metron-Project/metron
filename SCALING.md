@@ -74,20 +74,21 @@ Config file to change: `.quadlet/metron-web.container`, `metron.env`.
 
 ### 1b. Migrate Redis to DigitalOcean Managed Redis
 
-**Why:** The cache must be shared across all web instances, not local. (sorl-thumbnail's
-key-value store is in PostgreSQL, cached in it, so it moves with the database.)
+**Why:** Cache and thumbnail KV store must be shared across all web instances, not local.
 
 Steps:
 1. Provision a DO Managed Redis cluster.
 2. Update `metron.env`:
    ```
    REDIS_URL=rediss://<managed-redis-hostname>:25061/0
+   THUMBNAIL_REDIS_HOST=<managed-redis-hostname>
+   THUMBNAIL_REDIS_PORT=25061
    ```
    Note: DO Managed Redis uses TLS (`rediss://`). The existing `django.core.cache.backends.redis.RedisCache` backend supports this natively.
 3. Remove the `metron-redis.container` Quadlet file and `metron-redis.volume`.
 4. Remove the `Wants=metron-redis.service` line from `metron-web.container`.
 
-Config files to change: `.quadlet/metron-web.container`, `metron.env`.
+Config files to change: `.quadlet/metron-web.container`, `metron.env`, `metron/settings.py` (thumbnail host/port settings).
 
 ### 1c. Switch Sessions to Redis-Backed
 
@@ -210,7 +211,7 @@ This is a significant operational step up, and frankly best left to someone with
 | File | Change |
 |------|--------|
 | `metron/settings.py` | `SESSION_ENGINE`, `SESSION_CACHE_ALIAS`, `USE_X_FORWARDED_HOST`, `SECURE_PROXY_SSL_HEADER` |
-| `metron.env` | `DB_HOST`, `REDIS_URL` updated to managed services |
+| `metron.env` | `DB_HOST`, `REDIS_URL`, `THUMBNAIL_REDIS_HOST`/`PORT` updated to managed services |
 | `.quadlet/metron-web.container` | Remove `Wants` for postgres/redis containers |
 | `.quadlet/metron-postgres.container` | Delete (replaced by managed DB) |
 | `.quadlet/metron-redis.container` | Delete (replaced by managed Redis) |
