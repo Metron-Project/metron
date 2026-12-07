@@ -7779,3 +7779,305 @@ msgstr "Modifica %(name)s"
 
 msgid "Back to Maintenance"
 msgstr "Torna alla manutenzione"
+
+
+#: moderation/forms.py:9
+msgid "Any age"
+msgstr "Qualsiasi età"
+
+#: moderation/forms.py:11
+msgid "Over a week old"
+msgstr "Più vecchie di una settimana"
+
+#: moderation/forms.py:22 moderation/templates/moderation/queue.html:52
+msgid "Model"
+msgstr "Modello"
+
+#: moderation/forms.py:24
+msgid "Age"
+msgstr "Età"
+
+#: moderation/forms.py:26 moderation/templates/moderation/queue.html:54
+msgid "Mode"
+msgstr "Modalità"
+
+#: moderation/forms.py:28
+msgid "Any mode"
+msgstr "Qualsiasi modalità"
+
+#: moderation/forms.py:36
+#: moderation/templates/moderation/partials/comments.html:52
+msgid "Comment"
+msgstr "Commento"
+
+#: moderation/forms.py:48 moderation/review.py:112
+msgid "Write a comment or pick a guideline."
+msgstr "Scrivi un commento o scegli una linea guida."
+
+#: moderation/revert.py:67
+#, python-format
+msgid "%(object)s can't be deleted, because other records depend on it."
+msgstr "%(object)s non può essere eliminato, perché altri record dipendono da esso."
+
+#: moderation/revert.py:89
+#, python-format
+msgid ""
+"%(objects)s has been changed since by another edit to the same fields, so it "
+"can't be reverted."
+msgstr "%(objects)s è stato modificato in seguito da un'altra modifica agli stessi campi, quindi non può essere annullato."
+
+#: moderation/revert.py:102
+#, python-format
+msgid ""
+"Deleting %(object)s would also delete records the change didn't make: "
+"%(records)s."
+msgstr "Eliminare %(object)s eliminerebbe anche record non creati da questa modifica: %(records)s."
+
+#: moderation/revert.py:114
+#, python-format
+msgid "%(object)s has no earlier version to restore."
+msgstr "%(object)s non ha una versione precedente da ripristinare."
+
+#: moderation/revert.py:136
+#, python-format
+msgid ""
+"The earlier %(field)s of %(object)s no longer exists, so the current one was "
+"kept."
+msgstr "Il campo %(field)s precedente di %(object)s non esiste più, quindi è stato mantenuto quello attuale."
+
+#: moderation/revert.py:179
+#, python-format
+msgid ""
+"%(object)s was recreated, but any %(kinds)s deleted with it have no edit "
+"history and couldn't be restored."
+msgstr "%(object)s è stato ricreato, ma gli eventuali %(kinds)s eliminati insieme a esso non hanno una cronologia delle modifiche e non è stato possibile ripristinarli."
+
+#: moderation/revert.py:259
+msgid ""
+"It can't be reverted, because other records now depend on what it created."
+msgstr "Non può essere annullato, perché altri record ora dipendono da ciò che ha creato."
+
+#: moderation/revert.py:264
+msgid ""
+"It can't be reverted, because the earlier values clash with current data."
+msgstr "Non può essere annullato, perché i valori precedenti sono in conflitto con i dati attuali."
+
+#: moderation/review.py:38
+msgid "You can't review this change."
+msgstr "Non puoi revisionare questa modifica."
+
+#: moderation/review.py:40
+msgid "Only live changes can be approved or reverted here."
+msgstr "Qui si possono approvare o annullare solo le modifiche già pubblicate."
+
+#: moderation/review.py:43
+msgid ""
+"The contributor has made more changes since you opened this page. Review "
+"them too."
+msgstr "Il contributore ha apportato altre modifiche da quando hai aperto questa pagina. Revisiona anche quelle."
+
+#: moderation/templates/moderation/changeset_detail.html:22
+#: moderation/templates/moderation/queue.html:69
+msgid "New object"
+msgstr "Nuovo oggetto"
+
+#: moderation/templates/moderation/changeset_detail.html:27
+#, python-format
+msgid "By <a href=\"%(contributor_url)s\">%(contributor)s</a>, %(created)s"
+msgstr "Di <a href=\"%(contributor_url)s\">%(contributor)s</a>, %(created)s"
+
+#: moderation/templates/moderation/changeset_detail.html:29
+#: moderation/templates/moderation/queue.html:72
+msgid "High impact"
+msgstr "Alto impatto"
+
+#: moderation/templates/moderation/changeset_detail.html:49
+msgid "Changed since by another edit"
+msgstr "Modificato in seguito da un'altra modifica"
+
+#: moderation/templates/moderation/changeset_detail.html:57
+msgid "Field"
+msgstr "Campo"
+
+#: moderation/templates/moderation/changeset_detail.html:58
+msgid "Before"
+msgstr "Prima"
+
+#: moderation/templates/moderation/changeset_detail.html:59
+msgid "After"
+msgstr "Dopo"
+
+#: moderation/templates/moderation/changeset_detail.html:82
+#, python-format
+msgid "And %(counter)s more linked object."
+msgid_plural "And %(counter)s more linked objects."
+msgstr[0] "E %(counter)s altro oggetto collegato."
+msgstr[1] "E altri %(counter)s oggetti collegati."
+
+#: moderation/templates/moderation/changeset_detail.html:86
+msgid "This change is held for approval and hasn't been applied."
+msgstr "Questa modifica è in attesa di approvazione e non è stata applicata."
+
+#: moderation/templates/moderation/partials/review_panel.html:13
+#, python-format
+msgid "Reviewed by <a href=\"%(reviewer_url)s\">%(reviewer)s</a>, %(reviewed)s"
+msgstr "Revisionata da <a href=\"%(reviewer_url)s\">%(reviewer)s</a>, %(reviewed)s"
+
+#: moderation/templates/moderation/partials/review_panel.html:25
+msgid ""
+"Another edit has since changed the same fields, so this can't be reverted."
+msgstr "Un'altra modifica ha in seguito cambiato gli stessi campi, quindi questa non può essere annullata."
+
+#: moderation/templates/moderation/partials/review_panel.html:38
+msgid "Approve"
+msgstr "Approva"
+
+#: moderation/templates/moderation/partials/review_panel.html:44
+msgid "Revert every change in this changeset?"
+msgstr "Annullare tutte le modifiche di questo gruppo?"
+
+#: moderation/templates/moderation/queue.html:56
+msgid "Submitted"
+msgstr "Inviata"
+
+#: moderation/templates/moderation/queue.html:94
+msgid "Nothing to review."
+msgstr "Niente da revisionare."
+
+#: moderation/views.py:211
+msgid "Approved."
+msgstr "Approvata."
+
+#: moderation/views.py:216
+#, python-format
+msgid "Approved. %(contributor)s earned %(points)d point."
+msgid_plural "Approved. %(contributor)s earned %(points)d points."
+msgstr[0] "Approvata. %(contributor)s ha guadagnato %(points)d punto."
+msgstr[1] "Approvata. %(contributor)s ha guadagnato %(points)d punti."
+
+#: moderation/views.py:229
+msgid "Reverted."
+msgstr "Annullata."
+
+#: templates/partials/navbar.html:252
+#, python-format
+msgid "Review queue: %(counter)s change pending"
+msgid_plural "Review queue: %(counter)s changes pending"
+msgstr[0] "Coda di revisione: %(counter)s modifica in attesa"
+msgstr[1] "Coda di revisione: %(counter)s modifiche in attesa"
+
+#: moderation/forms.py:10
+msgid "Over a day old"
+msgstr "Più vecchie di un giorno"
+
+#: moderation/forms.py:12
+msgid "Over a month old"
+msgstr "Più vecchie di un mese"
+
+#: moderation/forms.py:18
+msgid "All models"
+msgstr "Tutti i modelli"
+
+#: moderation/forms.py:23 moderation/templates/moderation/queue.html:53
+msgid "Contributor"
+msgstr "Contributore"
+
+#: moderation/forms.py:36
+msgid "Guideline"
+msgstr "Linea guida"
+
+#: moderation/review.py:36
+msgid "This change has already been reviewed."
+msgstr "Questa modifica è già stata revisionata."
+
+#: moderation/templates/moderation/changeset_detail.html:4
+#, python-format
+msgid "Change #%(id)s - Metron"
+msgstr "Modifica #%(id)s - Metron"
+
+#: moderation/templates/moderation/changeset_detail.html:11
+#: templates/partials/navbar.html:256
+msgid "Review queue"
+msgstr "Coda di revisione"
+
+#: moderation/templates/moderation/changeset_detail.html:14
+#, python-format
+msgid "Change #%(id)s"
+msgstr "Modifica #%(id)s"
+
+#: moderation/templates/moderation/changeset_detail.html:35
+msgid "Changes"
+msgstr "Modifiche"
+
+#: moderation/templates/moderation/changeset_detail.html:76
+msgid "No net change."
+msgstr "Nessuna modifica effettiva."
+
+#: moderation/templates/moderation/changeset_detail.html:88
+msgid "No changes to show."
+msgstr "Nessuna modifica da mostrare."
+
+#: moderation/templates/moderation/partials/comments.html:3
+msgid "Comments"
+msgstr "Commenti"
+
+#: moderation/templates/moderation/partials/comments.html:10
+msgid "Deleted user"
+msgstr "Utente eliminato"
+
+#: moderation/templates/moderation/partials/comments.html:25
+msgid "No comments yet."
+msgstr "Ancora nessun commento."
+
+#: moderation/templates/moderation/partials/review_panel.html:15
+#, python-format
+msgid "(%(counter)s point)"
+msgid_plural "(%(counter)s points)"
+msgstr[0] "(%(counter)s punto)"
+msgstr[1] "(%(counter)s punti)"
+
+#: moderation/templates/moderation/partials/review_panel.html:21
+#, python-format
+msgid "Approving earns the contributor %(counter)s point."
+msgid_plural "Approving earns the contributor %(counter)s points."
+msgstr[0] "Approvando, il contributore guadagna %(counter)s punto."
+msgstr[1] "Approvando, il contributore guadagna %(counter)s punti."
+
+#: moderation/templates/moderation/partials/review_panel.html:47
+msgid "Revert"
+msgstr "Annulla"
+
+#: moderation/templates/moderation/queue.html:4
+msgid "Review Queue - Metron"
+msgstr "Coda di Revisione - Metron"
+
+#: moderation/templates/moderation/queue.html:8
+msgid "Review Queue"
+msgstr "Coda di Revisione"
+
+#: moderation/templates/moderation/queue.html:10
+#, python-format
+msgid "%(counter)s change waiting for review"
+msgid_plural "%(counter)s changes waiting for review"
+msgstr[0] "%(counter)s modifica in attesa di revisione"
+msgstr[1] "%(counter)s modifiche in attesa di revisione"
+
+#: moderation/templates/moderation/queue.html:26
+msgid "Username"
+msgstr "Nome utente"
+
+#: moderation/templates/moderation/queue.html:38
+msgid "Filter"
+msgstr "Filtra"
+
+#: moderation/templates/moderation/queue.html:41
+msgid "Clear"
+msgstr "Azzera"
+
+#: moderation/templates/moderation/queue.html:51
+msgid "Change"
+msgstr "Modifica"
+
+#: moderation/templates/moderation/queue.html:55
+msgid "Edits"
+msgstr "Salvataggi"
