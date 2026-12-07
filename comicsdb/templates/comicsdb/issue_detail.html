@@ -1,5 +1,5 @@
 {% extends parent_template|default:"base.html" %}
-{% load thumbnail moderation_tags %}
+{% load thumbnail %}
 {% load humanize %}
 {% load i18n static %}
 {% block sitedesc %}
@@ -168,7 +168,6 @@
                         </div>
                         <div class="dropdown-menu" id="issue-actions-menu" role="menu">
                             <div class="dropdown-content">
-                                {% pending_change issue as held_change %}
                                 {% if held_change %}
                                     {% if held_change.viewable %}
                                         <a class="dropdown-item" href="{% url 'moderation:detail' held_change.pk %}">

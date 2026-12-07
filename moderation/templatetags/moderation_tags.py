@@ -1,6 +1,6 @@
 from django import template
 
-from moderation import conf, held, review
+from moderation import held
 
 register = template.Library()
 
@@ -12,10 +12,4 @@ def pending_change(context, obj):
     Its ``viewable`` says whether the current user may open it. Detail pages use it to
     show a link to the change in place of their Edit button, which would be refused.
     """
-    if not conf.enabled():
-        return None
-    changeset = held.pending_change(obj)
-    if changeset is not None:
-        user = context.get("user")
-        changeset.viewable = user is not None and review.can_view(user, changeset)
-    return changeset
+    return held.pending_change_for(context.get("user"), obj)

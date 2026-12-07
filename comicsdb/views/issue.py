@@ -203,10 +203,13 @@ class IssueDetail(DetailView):
             ).first()
 
         # The shortcuts save at once, so they aren't offered when the change would be held.
-        direct_edits = (
-            self.request.user.is_authenticated
-            and held.direct_edit_refusal(self.request.user, issue) is None
-        )
+        direct_edits = False
+        if self.request.user.is_authenticated:
+            # Shown in place of the Edit button; looked up once for both.
+            context["held_change"] = held_change = held.pending_change_for(self.request.user, issue)
+            direct_edits = (
+                held.direct_edit_refusal(self.request.user, issue, pending=held_change) is None
+            )
         context["show_duplicate_credits"] = direct_edits and supports_credit_duplication(issue)
         context["show_reprint_sync"] = direct_edits and supports_reprint_sync(issue)
         context["can_rate"] = self.request.user.is_authenticated and issue.is_released

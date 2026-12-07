@@ -1,5 +1,6 @@
 """Hold the website's creates and edits for review."""
 
+from django import forms
 from django.contrib import messages
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
@@ -19,7 +20,8 @@ class ModerationMixin:
 
     An update view also refuses to open its form, to anyone, while the object has a held
     change waiting: approving it would overwrite the new edit, or the new edit would make
-    it stale.
+    it stale. Its form carries when the object had last been edited when it was opened
+    (``held.BASE_FIELD``), so a held change can't undo an edit saved meanwhile.
     """
 
     pending_template_name = "moderation/change_pending.html"
@@ -40,6 +42,14 @@ class ModerationMixin:
         if not form.is_valid():
             return self.form_invalid(form)
         return self.hold(form)
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        if not self.creates_object and conf.enabled():
+            form.fields[held.BASE_FIELD] = forms.CharField(
+                widget=forms.HiddenInput, required=False, initial=held.sign_base(self.object)
+            )
+        return form
 
     def _refuse_if_pending(self):
         if self.creates_object or not conf.enabled():
@@ -63,11 +73,27 @@ class ModerationMixin:
         formsets = self.get_formsets(self.request.POST, self.request.FILES)
         if not self.formsets_valid(form, formsets):
             return self.render_to_response(self.get_context_data(form=form, **formsets))
+        changed = [name for name in form.changed_data if name != held.BASE_FIELD]
+        if not self.creates_object and not (
+            changed or any(formset.has_changed() for formset in formsets.values())
+        ):
+            # Held, it would block the object's edit form until a reviewer decided it.
+            form.add_error(None, _("You haven't changed anything."))
+            return self.render_to_response(self.get_context_data(form=form, **formsets))
         try:
             changeset = held.submit(self, form, formsets)
         except held.PendingChangeError:
             form.add_error(
                 None, _("Someone else has just submitted a change to this. Try again later.")
+            )
+            return self.render_to_response(self.get_context_data(form=form, **formsets))
+        except held.EditedSinceLoadedError:
+            form.add_error(
+                None,
+                _(
+                    "Someone else has edited this since you opened the form. Open it again "
+                    "to see their changes, then make yours."
+                ),
             )
             return self.render_to_response(self.get_context_data(form=form, **formsets))
         if self.creates_object:

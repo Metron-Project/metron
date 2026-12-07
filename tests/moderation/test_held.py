@@ -6,9 +6,12 @@ from http import HTTPStatus
 from io import BytesIO
 
 import pytest
+from django import forms
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
+from django.contrib.postgres.forms import SimpleArrayField
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -563,3 +566,99 @@ def test_withdraw_through_the_view(submit_issue_edit, t0_client, issue):
     assert "moderation/change_pending.html" not in [
         t.name for t in t0_client.get(update_url).templates
     ]
+
+
+def test_a_live_change_cant_be_withdrawn(moderation_on, issue, user_at):
+    contributor = user_at(Tier.T1)
+    changeset = ChangeSet.objects.create(
+        contributor=contributor,
+        content_type=ContentType.objects.get_for_model(Issue),
+        object_id=issue.pk,
+        mode=ChangeSet.Mode.LIVE,
+    )
+
+    with pytest.raises(ReviewError, match="Only held changes can be withdrawn"):
+        withdraw(changeset, contributor)
+
+
+# Edits saved while the contributor had the form open.
+
+
+def _loaded_base(client, issue):
+    """``held.BASE_FIELD``'s value in ``issue``'s edit form, as opened by ``client``."""
+    page = client.get(reverse("issue:update", kwargs={"slug": issue.slug}))
+    return page.context["form"][held.BASE_FIELD].value()
+
+
+def test_the_base_is_when_the_form_was_opened(submit_issue_edit, t0_client, issue):
+    base = _loaded_base(t0_client, issue)
+
+    submit_issue_edit(issue, desc="A new description", **{held.BASE_FIELD: base})
+
+    assert _held_changeset().base_history_date == issue.history.first().history_date
+
+
+def test_an_edit_saved_while_the_form_was_open_refuses_the_change(
+    submit_issue_edit, t0_client, issue
+):
+    base = _loaded_base(t0_client, issue)
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.desc = "Edited meanwhile"
+    edited.save()
+
+    response = submit_issue_edit(issue, desc="A new description", **{held.BASE_FIELD: base})
+
+    assert response.status_code == HTTPStatus.OK
+    [error] = response.context["form"].non_field_errors()
+    assert "edited this since you opened the form" in error
+    assert not ChangeSet.objects.exists()
+
+
+def test_a_forged_base_is_ignored(submit_issue_edit, issue):
+    submit_issue_edit(issue, desc="A new description", **{held.BASE_FIELD: "forged"})
+
+    # As if the form hadn't sent one: the base is when it was submitted.
+    assert _held_changeset().base_history_date == issue.history.first().history_date
+
+
+def test_an_unchanged_form_isnt_held(submit_issue_edit, issue):
+    response = submit_issue_edit(issue)
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["form"].non_field_errors() == ["You haven't changed anything."]
+    assert not ChangeSet.objects.exists()
+
+
+# Storing and showing.
+
+
+def test_an_unrelated_integrity_error_isnt_reported_as_a_pending_change(
+    submit_issue_edit, monkeypatch, issue
+):
+    def fail(*args, **kwargs):
+        raise IntegrityError("something else")
+
+    monkeypatch.setattr(ChangeSet.objects, "create", fail)
+
+    with pytest.raises(IntegrityError):
+        submit_issue_edit(issue, desc="A new description")
+
+
+def test_showing_a_change_doesnt_read_its_files(held_with_image, monkeypatch):
+    changeset, _pending = held_with_image
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("A stored file was read.")
+
+    monkeypatch.setattr(type(held.pending_storage()), "open", refuse)
+    diff = held.describe(changeset)
+
+    assert not diff.problems
+    [variants] = [f for f in diff.formsets if f.rows]
+    assert "cover.png" in [change.new for change in variants.rows[0].changes]
+
+
+def test_array_values_are_shown_as_lists():
+    field = SimpleArrayField(forms.CharField(), delimiter=";")
+
+    assert held._display(field, ["Marvel Comics", "Timely"]) == "Marvel Comics, Timely"

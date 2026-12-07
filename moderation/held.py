@@ -14,12 +14,15 @@ live changeset's are, so it is scored, shown and reported on the same way afterw
 import mimetypes
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from functools import partial
+from datetime import datetime
+from functools import cache, partial
+from io import BytesIO
 from pathlib import PurePosixPath
 
 from django import forms
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
+from django.core import signing
 from django.core.exceptions import NON_FIELD_ERRORS
 from django.core.files.storage import storages
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
@@ -30,6 +33,7 @@ from django.http import QueryDict
 from django.utils.datastructures import MultiValueDict
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _, gettext_lazy
+from PIL import Image
 
 from moderation import conf, handlers, live
 from moderation.context import suppress_changesets
@@ -39,8 +43,18 @@ from moderation.services import EditMode, edit_mode, is_high_impact
 #: Where a held change's uploaded files wait, in the pending storage: ``<dir>/<id>/``.
 PENDING_DIR = "moderation/pending"
 
+#: The edit form's hidden field holding when the object had last been edited when the
+#: form was opened (signed: see ``loaded_base``).
+BASE_FIELD = "moderation_base"
+
 #: POST data that isn't part of the change.
-IGNORED_DATA = frozenset({"csrfmiddlewaretoken"})
+IGNORED_DATA = frozenset({"csrfmiddlewaretoken", BASE_FIELD})
+
+#: ``signing`` salt of ``BASE_FIELD``'s value.
+_BASE_SALT = "moderation.held.base"
+
+#: The constraint a second held change to the same object fails.
+_ONE_PENDING_CONSTRAINT = "one_pending_held_change_per_object"
 
 
 #: Why a stale held change can't be approved (see ``is_stale``), for the reviewer.
@@ -57,6 +71,10 @@ DELETED_MESSAGE = gettext_lazy(
 
 class PendingChangeError(Exception):
     """The object already has a change waiting for review."""
+
+
+class EditedSinceLoadedError(Exception):
+    """The object was edited after the contributor opened its edit form."""
 
 
 class HeldChangeError(Exception):
@@ -91,17 +109,41 @@ def pending_change(obj):
     ).first()
 
 
-def direct_edit_refusal(user, obj):
+def pending_change_for(user, obj):
+    """The held change waiting for review on ``obj``, or ``None`` (always, while
+    moderation is off), with ``viewable`` set to whether ``user`` may open it.
+    """
+    if not conf.enabled():
+        return None
+    changeset = pending_change(obj)
+    if changeset is not None:
+        # Imported here: review imports this module.
+        from moderation.review import can_view  # noqa: PLC0415
+
+        changeset.viewable = user is not None and can_view(user, changeset)
+    return changeset
+
+
+#: ``direct_edit_refusal``'s ``pending`` when the caller hasn't looked it up.
+_UNKNOWN = object()
+
+
+def direct_edit_refusal(user, obj, pending=_UNKNOWN):
     """Why ``user`` can't change ``obj`` outside its edit form (duplicating an issue's
     credits, syncing it from its reprints), or ``None`` if they can.
 
     Those shortcuts save at once, so they are refused for contributors whose edits are
     held, and for an object with a held change waiting, which approving it would
     overwrite. Nothing is refused while moderation is off.
+
+    ``pending`` is ``obj``'s held change waiting for review (or ``None``), if the caller
+    has already looked it up (``pending_change_for``).
     """
     if not conf.enabled():
         return None
-    if pending_change(obj) is not None:
+    if pending is _UNKNOWN:
+        pending = pending_change(obj)
+    if pending is not None:
         return _("This has a change waiting for review. Try again once it has been reviewed.")
     if is_held(user, type(obj)):
         return _("Your edits are reviewed before they go live, so use the edit form instead.")
@@ -148,8 +190,37 @@ def _store_files(changeset, uploads, stored):
         stored[name] = storage.save(f"{PENDING_DIR}/{changeset.pk}/{name}/{filename}", upload)
 
 
+def sign_base(obj):
+    """``BASE_FIELD``'s value for ``obj``'s edit form: when it was last edited, signed,
+    so a contributor can't move it forward to hide an edit from ``is_stale``.
+    """
+    date = last_edited(type(obj), obj.pk)
+    return signing.dumps(
+        [obj._meta.label_lower, str(obj.pk), date.isoformat() if date else None],
+        salt=_BASE_SALT,
+    )
+
+
+def loaded_base(data, obj):
+    """When ``obj`` had last been edited when its edit form, submitted with ``data``, was
+    opened: ``(True, date or None)``, or ``(False, None)`` if the form didn't say (it
+    was opened before the field existed) or its value isn't valid for ``obj``.
+    """
+    try:
+        label, pk, date = signing.loads(data.get(BASE_FIELD, ""), salt=_BASE_SALT)
+    except signing.BadSignature, ValueError, TypeError:
+        return False, None
+    if label != obj._meta.label_lower or pk != str(obj.pk):
+        return False, None
+    return True, datetime.fromisoformat(date) if date else None
+
+
 def submit(view, form, formsets):
     """Hold a validated create or edit for review, instead of saving it.
+
+    An edit's base (``base_history_date``) is when the object had last been edited when
+    the contributor opened the form (``BASE_FIELD``), so an edit saved while they filled
+    it in isn't undone when the change is approved: the submission is refused instead.
 
     Args:
         view: The create or update view (a ``FormsetEditMixin``); its ``object`` is the
@@ -162,9 +233,17 @@ def submit(view, form, formsets):
 
     Raises:
         PendingChangeError: The object already has a held change waiting.
+        EditedSinceLoadedError: The object has been edited since the form was opened.
     """
     model = view.model
     instance = None if view.creates_object else view.object
+    base = None
+    if instance is not None:
+        known, base = loaded_base(view.request.POST, instance)
+        if not known:
+            base = last_edited(model, instance.pk)
+        elif _edited_since(model, instance.pk, base):
+            raise EditedSinceLoadedError
     uploads = {}
     for each in _all_forms(form, formsets):
         uploads.update(_uploads(each))
@@ -181,20 +260,26 @@ def submit(view, form, formsets):
                     model, "create" if view.creates_object else "update"
                 ),
                 payload=_payload(view.request.POST, uploads),
-                base_history_date=(
-                    last_edited(model, instance.pk) if instance is not None else None
-                ),
+                base_history_date=base,
             )
             _store_files(changeset, uploads, stored)
             changeset.files = stored
             changeset.save(update_fields=["files", "modified"])
-    except IntegrityError as exc:
-        # one_pending_held_change_per_object: another submission got there first.
-        raise PendingChangeError from exc
-    except BaseException:
+    except BaseException as exc:
         _delete_paths(stored.values())
+        if isinstance(exc, IntegrityError) and _violated_constraint(exc) == (
+            _ONE_PENDING_CONSTRAINT
+        ):
+            # Another submission got there first.
+            raise PendingChangeError from exc
         raise
     return changeset
+
+
+def _violated_constraint(exc):
+    """The name of the constraint an ``IntegrityError`` reports, or ``None``."""
+    diag = getattr(exc.__cause__, "diag", None)
+    return getattr(diag, "constraint_name", None)
 
 
 # Rebuilding the forms.
@@ -208,28 +293,47 @@ def payload_data(changeset):
     return data
 
 
-def load_files(changeset):
+@cache
+def _placeholder_image():
+    """A 1x1 PNG, standing in for a stored upload that isn't read (see ``load_files``)."""
+    image = BytesIO()
+    Image.new("RGB", (1, 1)).save(image, format="PNG")
+    return image.getvalue()
+
+
+def load_files(changeset, contents=True):
     """The stored uploads, as the ``MultiValueDict`` a form takes for ``files``.
+
+    Without ``contents``, each is a placeholder image with the stored file's name, so
+    showing a change doesn't download every file it uploaded. Every upload is an image,
+    and was validated when the change was submitted.
 
     Raises:
         HeldChangeError: A stored file is missing.
     """
     storage = pending_storage()
+    missing = HeldChangeError(_("A file uploaded with this change is missing."))
     files = MultiValueDict()
     for name, path in changeset.files.items():
-        try:
-            with storage.open(path, "rb") as stored:
-                content = stored.read()
-        except FileNotFoundError as exc:
-            raise HeldChangeError(_("A file uploaded with this change is missing.")) from exc
+        if not contents:
+            if not storage.exists(path):
+                raise missing
+            content = _placeholder_image()
+        else:
+            try:
+                with storage.open(path, "rb") as stored:
+                    content = stored.read()
+            except FileNotFoundError as exc:
+                raise missing from exc
         filename = PurePosixPath(path).name
         content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
         files[name] = SimpleUploadedFile(filename, content, content_type)
     return files
 
 
-def bind(changeset):
-    """Rebuild the change's view, form and formsets (see ``handlers.bind_forms``).
+def bind(changeset, contents=True):
+    """Rebuild the change's view, form and formsets (see ``handlers.bind_forms``), with
+    its uploads' contents, or placeholders for them (see ``load_files``).
 
     Raises:
         HeldChangeError: The object it edits has been deleted, or an uploaded file is
@@ -242,7 +346,10 @@ def bind(changeset):
         if instance is None:
             raise HeldChangeError(str(DELETED_MESSAGE))
     return handlers.bind_forms(
-        changeset.handler_key, payload_data(changeset), load_files(changeset), instance
+        changeset.handler_key,
+        payload_data(changeset),
+        load_files(changeset, contents),
+        instance,
     )
 
 
@@ -320,12 +427,19 @@ def stale_problem(changeset):
     model = changeset.content_type.model_class()
     if model is None or not model._base_manager.filter(pk=changeset.object_id).exists():
         return str(DELETED_MESSAGE)
-    base = changeset.base_history_date
-    edited = any(
+    if _edited_since(model, changeset.object_id, changeset.base_history_date):
+        return str(STALE_MESSAGE)
+    return None
+
+
+def _edited_since(model, pk, base):
+    """Whether the ``model`` object ``pk`` or its children have history newer than
+    ``base`` (any history, if ``base`` is ``None``).
+    """
+    return any(
         (history if base is None else history.filter(history_date__gt=base)).exists()
-        for history in _histories(model, changeset.object_id)
+        for history in _histories(model, pk)
     )
-    return str(STALE_MESSAGE) if edited else None
 
 
 def is_stale(changeset):
@@ -483,12 +597,19 @@ def _display(form_field, value):
         return ""  # A file field's "clear".
     if isinstance(form_field, forms.ModelChoiceField):
         return _display_objects(form_field, value)
-    if isinstance(form_field, forms.ChoiceField):
-        choices = dict(form_field.choices)
-        return str(choices.get(value, choices.get(str(value), value)))
     if isinstance(value, FieldFile | UploadedFile):
         return PurePosixPath(value.name).name
-    return str(value)
+    label = str
+    if isinstance(form_field, forms.ChoiceField):
+        choices = dict(form_field.choices)
+
+        def label(item):
+            return str(choices.get(item, choices.get(str(item), item)))
+
+    # A multiple choice, or an array field's items (alternative names, aliases, ...).
+    if isinstance(value, list | tuple):
+        return ", ".join(label(item) for item in value)
+    return label(value)
 
 
 def _old(form, name):
@@ -556,9 +677,12 @@ def _formset_changes(formset):
 
 
 def describe(changeset):
-    """Return a ``HeldDiff`` of what ``changeset`` would change if approved now."""
+    """Return a ``HeldDiff`` of what ``changeset`` would change if approved now.
+
+    Its uploads aren't downloaded (see ``load_files``): only ``apply`` reads them.
+    """
     try:
-        view, form, formsets = bind(changeset)
+        view, form, formsets = bind(changeset, contents=False)
     except HeldChangeError as exc:
         return HeldDiff(problems=[str(exc)])
     problems = []

@@ -284,10 +284,12 @@ def withdraw(changeset, user):
         ReviewError: ``user`` isn't its contributor, or it isn't a held change waiting
             for review.
     """
-    with transaction.atomic():
+    with _lock_conflicts_reported(), transaction.atomic():
         locked = ChangeSet.objects.select_for_update(of=("self",)).get(pk=changeset.pk)
         if locked.status != ChangeSet.Status.PENDING:
             raise ReviewError(_("This change has already been reviewed."))
+        if locked.mode != ChangeSet.Mode.HELD:
+            raise ReviewError(_("Only held changes can be withdrawn."))
         if not can_withdraw(user, locked):
             raise ReviewError(_("Only its contributor can withdraw a held change."))
         locked.status = ChangeSet.Status.WITHDRAWN

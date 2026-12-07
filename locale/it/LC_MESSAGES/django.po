@@ -7897,6 +7897,10 @@ msgstr "Spiega perché viene rifiutata: scrivi un commento o scegli una linea gu
 msgid "Only its contributor can withdraw a held change."
 msgstr "Solo il suo contributore può ritirare una modifica in attesa di approvazione."
 
+#: moderation/review.py
+msgid "Only held changes can be withdrawn."
+msgstr "Si possono ritirare solo le modifiche in attesa di approvazione."
+
 #: moderation/held.py
 msgid "This has a change waiting for review. Try again once it has been reviewed."
 msgstr "C'è una modifica in attesa di revisione. Riprova quando sarà stata revisionata."
@@ -7929,6 +7933,14 @@ msgstr "Non può essere applicata, perché è in conflitto con dati salvati nel 
 #: moderation/mixins.py
 msgid "Someone else has just submitted a change to this. Try again later."
 msgstr "Qualcun altro ha appena inviato una modifica a questo elemento. Riprova più tardi."
+
+#: moderation/mixins.py
+msgid "You haven't changed anything."
+msgstr "Non hai cambiato nulla."
+
+#: moderation/mixins.py
+msgid "Someone else has edited this since you opened the form. Open it again to see their changes, then make yours."
+msgstr "Qualcun altro ha modificato questo elemento da quando hai aperto il modulo. Aprilo di nuovo per vedere le sue modifiche, poi apporta le tue."
 
 #: moderation/mixins.py
 msgid "Submitted for review. It will be added once a reviewer approves it, and can't be linked to until then."
