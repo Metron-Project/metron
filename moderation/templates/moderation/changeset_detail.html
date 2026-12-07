@@ -82,8 +82,79 @@
                             {% blocktrans count counter=hidden_records %}And {{ counter }} more linked object.{% plural %}And {{ counter }} more linked objects.{% endblocktrans %}
                         </p>
                     {% endif %}
+                {% elif held_diff %}
+                    <p class="block is-size-7">{% trans "Held for approval: nothing of this has been saved yet." %}</p>
+                    {% if held_diff.fields %}
+                        <div class="table-container">
+                            <table class="table is-fullwidth is-narrow">
+                                <thead>
+                                    <tr>
+                                        <th>{% trans "Field" %}</th>
+                                        <th>{% trans "Before" %}</th>
+                                        <th>{% trans "After" %}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for change in held_diff.fields %}
+                                        <tr>
+                                            <td>
+                                                <strong>{{ change.label }}</strong>
+                                            </td>
+                                            <td class="has-text-danger">{{ change.old|default:"&lt;empty&gt;" }}</td>
+                                            <td class="has-text-success">{{ change.new|default:"&lt;empty&gt;" }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    {% endif %}
+                    {% for formset in held_diff.formsets %}
+                        {% for row in formset.rows %}
+                            <article class="block">
+                                <p class="mb-2">
+                                    <strong>{{ formset.title }}: {{ row.label|default:"?" }}</strong>
+                                    {% if row.kind == "+" %}
+                                        <span class="tag is-success">{% trans "Added" %}</span>
+                                    {% elif row.kind == "-" %}
+                                        <span class="tag is-danger">{% trans "Deleted" %}</span>
+                                    {% else %}
+                                        <span class="tag is-info">{% trans "Updated" %}</span>
+                                    {% endif %}
+                                </p>
+                                {% if row.changes %}
+                                    <div class="table-container">
+                                        <table class="table is-fullwidth is-narrow">
+                                            <tbody>
+                                                {% for change in row.changes %}
+                                                    <tr>
+                                                        <td>
+                                                            <strong>{{ change.label }}</strong>
+                                                        </td>
+                                                        {% if row.kind == "~" %}
+                                                            <td class="has-text-danger">{{ change.old|default:"&lt;empty&gt;" }}</td>
+                                                        {% endif %}
+                                                        <td class="has-text-success">{{ change.new|default:"&lt;empty&gt;" }}</td>
+                                                    </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                {% endif %}
+                            </article>
+                        {% endfor %}
+                    {% endfor %}
+                    {% if held_diff.empty and not held_diff.problems %}
+                        <p>{% trans "No changes to show." %}</p>
+                    {% endif %}
+                    {% if held_diff.problems and not can_review %}
+                        <div class="notification is-warning">
+                            <ul>
+                                {% for problem in held_diff.problems %}<li>{{ problem }}</li>{% endfor %}
+                            </ul>
+                        </div>
+                    {% endif %}
                 {% elif changeset.mode == "held" %}
-                    <p>{% trans "This change is held for approval and hasn't been applied." %}</p>
+                    <p>{% trans "This held change was not applied." %}</p>
                 {% else %}
                     <p>{% trans "No changes to show." %}</p>
                 {% endif %}

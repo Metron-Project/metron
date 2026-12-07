@@ -8,5 +8,7 @@ urlpatterns = [
     path("<int:pk>/", views.ChangeSetDetailView.as_view(), name="detail"),
     path("<int:pk>/approve/", views.ApproveView.as_view(), name="approve"),
     path("<int:pk>/revert/", views.RevertView.as_view(), name="revert"),
+    path("<int:pk>/reject/", views.RejectView.as_view(), name="reject"),
+    path("<int:pk>/withdraw/", views.WithdrawView.as_view(), name="withdraw"),
     path("<int:pk>/comment/", views.CommentView.as_view(), name="comment"),
 ]

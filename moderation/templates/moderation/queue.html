@@ -78,7 +78,13 @@
                                 <td>
                                     <span class="tag {% if changeset.mode == 'held' %}is-danger{% else %}is-info{% endif %}">{{ changeset.get_mode_display }}</span>
                                 </td>
-                                <td>{{ changeset.history_refs|length }}</td>
+                                <td>
+                                    {% if changeset.mode == "held" %}
+                                        —
+                                    {% else %}
+                                        {{ changeset.history_refs|length }}
+                                    {% endif %}
+                                </td>
                                 <td>
                                     <time datetime="{{ changeset.created_on|date:'c' }}"
                                           title="{{ changeset.created_on }}">{{ changeset.created_on|naturaltime }}</time>
