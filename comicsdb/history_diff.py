@@ -18,6 +18,7 @@ from datetime import timedelta
 
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
@@ -167,6 +168,43 @@ def fetch_names(related_model, ids):
     return {obj.pk: str(obj) for obj in queryset}
 
 
+def record_names(records):
+    """Return ``str()`` of the object each history record is a version of, in order, or
+    ``None`` for one that can't be named, e.g. an issue whose series has since been
+    deleted.
+
+    The relations ``NAME_SELECT_RELATED`` lists are loaded once per model and relation,
+    not once per record.
+    """
+    # Not ``record.instance``, which queries for the fields history doesn't track (as
+    # Issue has): built from the tracked ones alone, which is all a name needs.
+    instances = [
+        record.instance_type(
+            **{field.attname: getattr(record, field.attname) for field in record.tracked_fields}
+        )
+        for record in records
+    ]
+    by_model = defaultdict(list)
+    for instance in instances:
+        by_model[type(instance)].append(instance)
+    for model, group in by_model.items():
+        for name in NAME_SELECT_RELATED.get(model._meta.label_lower, ()):
+            field = model._meta.get_field(name)
+            ids = {getattr(instance, field.attname) for instance in group} - {None}
+            related = field.related_model._base_manager.in_bulk(ids)
+            for instance in group:
+                # One that is gone stays uncached: reading it raises, and isn't named.
+                if (obj := related.get(getattr(instance, field.attname))) is not None:
+                    field.set_cached_value(instance, obj)
+    names = []
+    for instance in instances:
+        try:
+            names.append(str(instance))
+        except ObjectDoesNotExist:
+            names.append(None)
+    return names
+
+
 def _try_fetch_names(related_model, ids):
     """``fetch_names``, or ``None`` if the lookup fails (logged), so a database error
     leaves names unresolved instead of failing the history page.
@@ -207,6 +245,12 @@ def label_records(history_list, model, related_histories=()):
     """
     fields_by_model = label_fields(related_histories)
     names = prefetch_label_names(history_list, fields_by_model)
+    unlabelled = [
+        record
+        for record in history_list
+        if record.instance_type is not model and record.instance_type not in fields_by_model
+    ]
+    instance_names = dict(zip(map(id, unlabelled), record_names(unlabelled), strict=True))
     for record in history_list:
         record_model = record.instance_type
         if record_model is model:
@@ -214,7 +258,7 @@ def label_records(history_list, model, related_histories=()):
             continue
         label_field = fields_by_model.get(record_model)
         if label_field is None:
-            name = str(record.instance)
+            name = instance_names[id(record)]
         else:
             field = record_model._meta.get_field(label_field)
             value = getattr(record, field.attname)

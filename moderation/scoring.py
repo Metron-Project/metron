@@ -18,10 +18,15 @@ def score_changes(changeset, objects=None):
     child record (credit, variant, attribution) added, changed or removed. Objects
     created and deleted again, or saved without any change, earn nothing, and nor do
     secondary objects (the other side of a link, or a cascaded deletion).
+
+    Deleting the root object counts as one change, whatever its delete cascaded to (its
+    credits, variants, ...), and whatever the changeset did to it before.
     """
     if objects is None:
         objects = diff.object_changes(changeset)
     root = diff.find_root(changeset, objects)
+    if root is not None and root.deleted and not root.net_unchanged:
+        return conf.get("POINTS_PER_FIELD")
     points = 0
     for changes in objects:
         if changes.net_unchanged or changes.secondary:

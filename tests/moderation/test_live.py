@@ -14,6 +14,7 @@ from simple_history.models import HistoricalRecords
 from comicsdb.models import Character, Creator, Credits, Genre, Issue
 from comicsdb.services import copy_credits
 from moderation.context import suppress_changesets
+from moderation.live import is_reviewed_edit
 from moderation.models import ChangeSet, Tier
 
 
@@ -172,11 +173,12 @@ def test_cascaded_deletions_go_with_the_deleted_root(
     ("tier", "model_fixture"),
     [(Tier.T0, "issue"), (Tier.T3, "publisher"), (Tier.T1, "series")],
 )
-def test_held_edits_are_not_queued_as_live(
+def test_held_edits_are_queued_as_live_until_holding_exists(
     moderation_on, rf, user_at, request, tier, model_fixture
 ):
-    """T0 edits, and Publisher, Series and Imprint edits, are held when submitted (#711),
-    so they never open a live changeset.
+    """T0 edits, and Publisher, Series and Imprint edits, are to be held for approval
+    (#711), but nothing holds them yet: they are saved at once, so they must be reviewed
+    like live ones.
     """
     obj = request.getfixturevalue(model_fixture)
     web_request = rf.post("/")
@@ -187,7 +189,28 @@ def test_held_edits_are_not_queued_as_live(
         obj.save()
     finally:
         del HistoricalRecords.context.request
-    assert not ChangeSet.objects.exists()
+    changeset = ChangeSet.objects.get()
+    assert changeset.mode == ChangeSet.Mode.LIVE
+    assert changeset.contributor == web_request.user
+    assert changeset.high_impact == (model_fixture != "issue")
+
+
+def test_files_are_kept_for_a_reviewed_edit(issue, website_request):
+    assert is_reviewed_edit(issue)
+
+
+def test_files_are_not_kept_when_the_edit_is_recorded_under_a_trusted_user(
+    issue, user_at, website_request
+):
+    issue._history_user = user_at(Tier.T2)
+
+    assert not is_reviewed_edit(issue)
+
+
+def test_files_are_not_kept_when_the_save_writes_no_history(issue, website_request):
+    issue.skip_history_when_saving = True
+
+    assert not is_reviewed_edit(issue)
 
 
 def test_copied_credits_are_queued(moderation_on, issue, creator, writer, website_request):

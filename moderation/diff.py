@@ -410,10 +410,16 @@ def describe(changeset, objects=None):
         records.append(record)
     root_model = changeset.content_type.model_class()
     history_diff.label_records(records, root_model, live.related_histories(root_model))
-    for record in records:
-        if record.object_changes.secondary and record.instance_type is root_model:
-            # label_records gives the root model's records just its name ("Issue"); name
-            # a secondary one (e.g. a reprinted issue) so it can't be taken for the root.
-            record.history_target = f"{capfirst(root_model._meta.verbose_name)}: {record.instance}"
+    # label_records gives the root model's records just its name ("Issue"); name a
+    # secondary one (e.g. a reprinted issue) so it can't be taken for the root.
+    same_model = [
+        record
+        for record in records
+        if record.object_changes.secondary and record.instance_type is root_model
+    ]
+    verbose_name = capfirst(root_model._meta.verbose_name)
+    for record, name in zip(same_model, history_diff.record_names(same_model), strict=True):
+        pk = getattr(record, root_model._meta.pk.attname)
+        record.history_target = f"{verbose_name}: {name or f'#{pk}'}"
     history_diff.resolve_deltas(records)
     return records, hidden

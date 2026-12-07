@@ -327,3 +327,22 @@ def test_revert_reports_a_deadlock_apart_from_a_clash(issue, reviewer, website_r
 def test_other_database_errors_are_not_lock_conflicts():
     error = OperationalError("connection lost")
     assert not revert.is_lock_conflict(error)
+
+
+def test_a_refused_revert_locks_no_objects(issue, series, website_request):
+    user = website_request.user
+    del HistoricalRecords.context.request
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    HistoricalRecords.context.request = website_request
+    issue.reprints.add(other)
+    changeset = changeset_for(issue)
+
+    with (
+        CaptureQueriesContext(connection) as queries,
+        pytest.raises(ReviewError, match="can't review"),
+    ):
+        revert_changeset(changeset, changeset.contributor)  # Their own change.
+
+    assert not [q for q in queries if "FOR UPDATE" in q["sql"]]

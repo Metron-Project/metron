@@ -5,10 +5,11 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from simple_history.models import HistoricalRecords
 
-from comicsdb.models import Issue
-from moderation import conf
+from comicsdb.models import Credits, Issue
+from moderation import conf, diff
 from moderation.models import ChangeSet, ScoreEvent
 from moderation.review import ReviewError, approve, revert_changeset
+from moderation.scoring import score_changes
 from moderation.services import get_profile
 from tests.moderation.helpers import changeset_for
 
@@ -129,3 +130,18 @@ def test_approving_a_large_changeset_stays_cheap(
 
     with django_assert_max_num_queries(25):
         approve(changeset, reviewer)
+
+
+def test_deleting_the_root_scores_one_change_whatever_it_cascades_to(
+    issue, creator, other_creator, writer, reviewer, website_request
+):
+    del HistoricalRecords.context.request
+    for credit_creator in (creator, other_creator):
+        Credits.objects.create(issue=issue, creator=credit_creator).role.add(writer)
+    HistoricalRecords.context.request = website_request
+    issue_pk = issue.pk
+    issue.delete()
+    changeset = ChangeSet.objects.get(object_id=issue_pk, content_type__model="issue")
+    assert len(diff.object_changes(changeset)) == 3  # The issue and its two credits.
+
+    assert score_changes(changeset) == conf.get("POINTS_PER_FIELD")

@@ -17,6 +17,15 @@ class StaleReviewError(ReviewError):
     """The contributor has changed more since the reviewer loaded the changeset."""
 
 
+def _check_reviewable(changeset, reviewer):
+    if changeset.status != ChangeSet.Status.PENDING:
+        raise ReviewError(_("This change has already been reviewed."))
+    if not can_review(reviewer, changeset):
+        raise ReviewError(_("You can't review this change."))
+    if changeset.mode != ChangeSet.Mode.LIVE:
+        raise ReviewError(_("Only live changes can be approved or reverted here."))
+
+
 def _lock_for_review(changeset, reviewer, seen_refs):
     """Lock ``changeset`` and check ``reviewer`` may still decide it.
 
@@ -36,12 +45,7 @@ def _lock_for_review(changeset, reviewer, seen_refs):
         .select_related("content_type")
         .get(pk=changeset.pk)
     )
-    if locked.status != ChangeSet.Status.PENDING:
-        raise ReviewError(_("This change has already been reviewed."))
-    if not can_review(reviewer, locked):
-        raise ReviewError(_("You can't review this change."))
-    if locked.mode != ChangeSet.Mode.LIVE:
-        raise ReviewError(_("Only live changes can be approved or reverted here."))
+    _check_reviewable(locked, reviewer)
     if seen_refs is not None and seen_refs != len(locked.history_refs):
         raise StaleReviewError(
             _("The contributor has made more changes since you opened this page. Review them too.")
@@ -107,9 +111,13 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
     """
     try:
         with transaction.atomic():
+            # Checked first without locks (and again once locked), so someone who can't
+            # review it can't lock every row the changeset touched.
+            current = ChangeSet.objects.select_related("content_type").get(pk=changeset.pk)
+            _check_reviewable(current, reviewer)
             # Every object the revert writes, before the changeset's row, so the order is
             # the same as an edit's: objects, then changeset.
-            _lock_objects(changeset)
+            _lock_objects(current)
             locked = _lock_for_review(changeset, reviewer, seen_refs)
             # Any objects added to the changeset since the first lock; usually none.
             _lock_objects(locked)

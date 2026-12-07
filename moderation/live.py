@@ -18,6 +18,7 @@ as a whole:
 from dataclasses import dataclass, field
 
 from django.apps import apps
+from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError, transaction
 from simple_history.models import HistoricalRecords
@@ -136,6 +137,12 @@ def _deleting(state):
     return state.deleting
 
 
+#: Edit modes whose edits are queued in a live changeset. Held edits are too, for now:
+#: nothing in the website holds an edit for approval yet, so they are saved at once like
+#: live ones, and must still be reviewed. Remove ``HELD`` once held edits are held.
+QUEUED_MODES = frozenset({EditMode.LIVE_REVIEWED, EditMode.HELD})
+
+
 def _edit_mode(state, user, model):
     key = (user.pk, model)
     if key not in state.modes:
@@ -143,25 +150,38 @@ def _edit_mode(state, user, model):
     return state.modes[key]
 
 
-def _target(record, root=None):
-    """``(state, user, (root model, root pk))`` for a record that needs review, or
-    ``None`` (see ``track_record``).
+def _queued_request():
+    """The current request, if its edits may be queued: moderation is on, the review
+    system isn't making them (``suppress_changesets``), and it is a website request, not
+    an API request or none at all (a management command).
     """
     if not conf.enabled() or changesets_suppressed():
         return None
     request = _current_request()
     if request is None or is_api_request(request):
         return None
-    user = record.history_user
+    return request
+
+
+def _is_queued(request, user, root_model):
+    """Whether ``user``'s edits to ``root_model`` objects in ``request`` are queued."""
     if user is None or not user.is_authenticated:
+        return False
+    return _edit_mode(_state(request), user, root_model) in QUEUED_MODES
+
+
+def _target(record, root=None):
+    """``(state, user, (root model, root pk))`` for a record that needs review, or
+    ``None`` (see ``track_record``).
+    """
+    request = _queued_request()
+    if request is None:
         return None
+    user = record.history_user
     root = root or root_of(record)
-    if root is None or root[1] is None:
+    if root is None or root[1] is None or not _is_queued(request, user, root[0]):
         return None
-    state = _state(request)
-    if _edit_mode(state, user, root[0]) != EditMode.LIVE_REVIEWED:
-        return None
-    return state, user, root
+    return _state(request), user, root
 
 
 def track_record(record, root=None):
@@ -175,8 +195,7 @@ def track_record(record, root=None):
     Skipped unless moderation is on, the write is part of a website request (not an API
     request or a management command), the review system isn't making it
     (``suppress_changesets``), and the editor's edits to the root object's model are
-    reviewed after going live (``EditMode.LIVE_REVIEWED``). Held edits are handled when
-    they are submitted, and trusted ones aren't reviewed.
+    reviewed (``QUEUED_MODES``). Trusted edits aren't reviewed.
 
     While a root object's delete runs, which can write thousands of records (e.g. on each
     issue a deleted character is unlinked from), the refs are held back and written once
@@ -215,19 +234,36 @@ def is_reviewed_edit(instance):
     """Whether an edit of ``instance`` now is reviewed after going live, so the files it
     replaces or deletes must be kept until it is reviewed (a revert puts them back).
     Registered in ``comicsdb.files.KEEP_REPLACED_FILES``.
+
+    Decided as ``track_record`` decides whether the edit's history record is queued, so
+    a file is kept only when a changeset will refer to it (and ``moderation.files``
+    cleans it up once the changeset is decided): by the user the record is written
+    under, and not when the save writes no history.
     """
-    if not conf.enabled() or changesets_suppressed():
-        return False
-    request = _current_request()
-    if request is None or is_api_request(request):
-        return False
-    user = getattr(request, "user", None)
-    if user is None or not user.is_authenticated:
+    request = _queued_request()
+    if request is None or not _writes_history(instance):
         return False
     root = root_of(instance)
-    if root is None:
+    if root is None or root[1] is None:
         return False
-    return _edit_mode(_state(request), user, root[0]) == EditMode.LIVE_REVIEWED
+    return _is_queued(request, _history_user(instance, request), root[0])
+
+
+def _writes_history(instance):
+    """Whether saving or deleting ``instance`` writes a history record."""
+    return getattr(settings, "SIMPLE_HISTORY_ENABLED", True) and not hasattr(
+        instance, "skip_history_when_saving"
+    )
+
+
+def _history_user(instance, request):
+    """The user an edit of ``instance`` is recorded under, as
+    ``HistoricalRecords.get_history_user`` picks it.
+    """
+    try:
+        return instance._history_user
+    except AttributeError:
+        return getattr(request, "user", None)
 
 
 def _append(user, root_model, root_pk, base_date, refs):
