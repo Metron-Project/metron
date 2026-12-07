@@ -1,4 +1,6 @@
 from django import forms
+from django.apps import apps
+from django.utils.text import capfirst
 from django.utils.translation import gettext_lazy as _
 
 from moderation.models import GuidelineIssue, ReviewComment
@@ -14,8 +16,14 @@ AGE_CHOICES = (
 
 
 def _model_choices():
-    names = sorted(label.split(".")[1] for label in ROOT_MODELS)
-    return [("", _("All models")), *[(name, name.title()) for name in names]]
+    """The root models, by name, labelled with their (translated) verbose names."""
+    models = sorted(
+        (apps.get_model(label) for label in ROOT_MODELS), key=lambda m: m._meta.model_name
+    )
+    return [
+        ("", _("All models")),
+        *[(model._meta.model_name, capfirst(model._meta.verbose_name)) for model in models],
+    ]
 
 
 class QueueFilterForm(forms.Form):

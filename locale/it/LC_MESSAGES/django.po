@@ -7801,10 +7801,6 @@ msgstr "Età"
 msgid "Mode"
 msgstr "Modalità"
 
-#: moderation/forms.py:28
-msgid "Any mode"
-msgstr "Qualsiasi modalità"
-
 #: moderation/forms.py:36
 #: moderation/templates/moderation/partials/comments.html:52
 msgid "Comment"

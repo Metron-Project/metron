@@ -382,3 +382,21 @@ def test_revert_of_a_link_to_an_object_without_earlier_history(
 
     assert not issue.reprints.exists()
     assert not other.reprints.exists()
+
+
+def test_revert_of_a_series_delete_brings_back_its_issues(
+    series, issue, creator, writer, user_at, website_request
+):
+    Credits.objects.create(issue=issue, creator=creator).role.add(writer)
+    ChangeSet.objects.all().delete()
+    series_pk, issue_pk = series.pk, issue.pk
+    series.delete()
+    changeset = ChangeSet.objects.get()
+
+    warnings = revert_changeset(changeset, user_at(Tier.T3))  # Series are high impact.
+
+    restored = Issue.objects.get(pk=issue_pk)
+    assert restored.series_id == series_pk
+    assert list(restored.credits_set.values_list("creator", flat=True)) == [creator.pk]
+    # The reviewer is told what couldn't come back with it.
+    assert any(f"#{issue_pk} was recreated" in warning for warning in warnings)

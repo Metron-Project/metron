@@ -21,6 +21,7 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError, transaction
+from django.db.models import QuerySet
 from simple_history.models import HistoricalRecords
 
 from moderation import conf
@@ -99,6 +100,11 @@ class _RequestState:
 
     #: Root objects whose delete is running, as ``(model, pk)``.
     deleting: set = field(default_factory=set)
+    #: Those the delete was called on (its ``origin``), not cascaded to.
+    origins: set = field(default_factory=set)
+    #: For each root object of the delete, the root objects it points at:
+    #: ``key -> [keys]``. Unlike ``deleting``, kept until the delete ends.
+    parents: dict = field(default_factory=dict)
     #: The connection's savepoints when the delete began (see ``_deleting``).
     savepoints: list = field(default_factory=list)
     #: Refs held back while a delete runs, written when it ends (see ``_flush``):
@@ -132,7 +138,7 @@ def _deleting(state):
             and connection.savepoint_ids[: len(state.savepoints)] == state.savepoints
         )
         if not running:
-            state.deleting.clear()
+            _end_delete(state)
             state.pending.clear()
     return state.deleting
 
@@ -141,6 +147,12 @@ def _deleting(state):
 #: nothing in the website holds an edit for approval yet, so they are saved at once like
 #: live ones, and must still be reviewed. Remove ``HELD`` once held edits are held.
 QUEUED_MODES = frozenset({EditMode.LIVE_REVIEWED, EditMode.HELD})
+
+
+def _end_delete(state):
+    state.deleting.clear()
+    state.origins.clear()
+    state.parents.clear()
 
 
 def _edit_mode(state, user, model):
@@ -302,21 +314,47 @@ def _flush(state):
         _append(user, root_model, root_pk, base_date, refs)
 
 
-def _deleted_root(record, deleting):
-    """The root object a deletion during a delete belongs to: its own root if that is
-    being deleted too, else a root being deleted it points at (a deleted creator's
-    credit), else its own.
+def _owner(key, state, seen=()):
+    """The root object a cascaded deletion of the root object ``key`` is reviewed with:
+    the one the delete was called on that it belongs to (a deleted series' issues go
+    with the series), or ``None`` if it leads to none.
     """
-    natural = root_of(record)
-    if natural in deleting:
-        return natural
-    model = record.instance_type
-    for model_field in model._meta.concrete_fields:
-        if model_field.many_to_one:
-            key = (model_field.related_model, getattr(record, model_field.attname))
-            if key in deleting:
-                return key
-    return natural
+    if key in state.origins:
+        return key
+    for parent in state.parents.get(key, ()):
+        if (
+            parent in state.parents
+            and parent not in seen
+            and (owner := _owner(parent, state, (*seen, key))) is not None
+        ):
+            return owner
+    return None
+
+
+def _deleted_root(record, state):
+    """The root object a deletion during a delete belongs to.
+
+    First the root being deleted it belongs to: its own root if that is being deleted
+    too, else one it points at (a deleted creator's credit), else its own. A root that
+    was itself only cascaded to (an issue of a deleted series) is then reviewed with the
+    object the delete was called on, so the whole delete is one changeset, reverted as
+    one.
+    """
+    deleting = state.deleting
+    root = root_of(record)
+    if root not in deleting:
+        model = record.instance_type
+        for model_field in model._meta.concrete_fields:
+            if model_field.many_to_one:
+                key = (model_field.related_model, getattr(record, model_field.attname))
+                if key in deleting:
+                    root = key
+                    break
+    # ``parents``, not ``deleting``: it keeps every root of the delete until it ends,
+    # while ``root_post_delete`` drops each from ``deleting`` as its rows go.
+    if root in state.parents:
+        return _owner(root, state) or root
+    return root
 
 
 def record_live_change(sender, instance, history_instance, **kwargs):
@@ -329,27 +367,43 @@ def record_live_change(sender, instance, history_instance, **kwargs):
     elif (
         history_instance.history_type == "-"
         and (request := _current_request()) is not None
-        and (deleting := _deleting(_state(request)))
+        and _deleting(state := _state(request))
     ):
-        root = _deleted_root(history_instance, deleting)
+        root = _deleted_root(history_instance, state)
     track_record(history_instance, root)
 
 
-def root_pre_delete(sender, instance, **kwargs):
+def root_pre_delete(sender, instance, origin=None, **kwargs):
     """``pre_delete`` receiver: note a root object whose delete is starting, so the
     deletions it cascades to are reviewed with it.
 
     Django sends every ``pre_delete`` of a delete before any row goes, so all the roots a
     queryset delete removes are known before the first cascaded deletion is recorded.
+    ``origin`` is what ``delete()`` was called on: that object, or each object of a
+    queryset's model, gets a changeset; the roots its delete cascades to (a series'
+    issues) are reviewed with it.
     """
     request = _current_request()
-    if request is None or not is_root_model(type(instance)):
+    model = type(instance)
+    if request is None or not is_root_model(model):
         return
     state = _state(request)
     if not _deleting(state):
         state.pending.clear()
         state.savepoints = list(transaction.get_connection().savepoint_ids)
-    state.deleting.add((type(instance), instance.pk))
+    key = (model, instance.pk)
+    state.deleting.add(key)
+    if (
+        origin is None  # Not sent by a delete: on its own.
+        or (isinstance(origin, QuerySet) and origin.model is model)
+        or (type(origin) is model and origin.pk == instance.pk)
+    ):
+        state.origins.add(key)
+    state.parents[key] = [
+        (model_field.related_model, getattr(instance, model_field.attname))
+        for model_field in model._meta.concrete_fields
+        if model_field.many_to_one and is_root_model(model_field.related_model)
+    ]
 
 
 def root_post_delete(sender, instance, **kwargs):
@@ -368,4 +422,5 @@ def root_post_delete(sender, instance, **kwargs):
         return
     state.deleting.discard(key)
     if not state.deleting:
+        _end_delete(state)
         _flush(state)

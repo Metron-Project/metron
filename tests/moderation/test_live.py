@@ -169,6 +169,47 @@ def test_cascaded_deletions_go_with_the_deleted_root(
     assert labels == ["comicsdb.historicalcreator", "comicsdb.historicalcredits"]
 
 
+def test_a_deleted_series_issues_go_with_the_series(
+    moderation_on, series, issue, creator, writer, create_user, website_request
+):
+    user = create_user()
+    Credits.objects.create(issue=issue, creator=creator).role.add(writer)
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    ChangeSet.objects.all().delete()
+    series_pk = series.pk
+
+    series.delete()
+
+    # One changeset for the whole delete, reviewed as a Series change.
+    changeset = ChangeSet.objects.get()
+    assert (changeset.content_type.model, changeset.object_id) == ("series", series_pk)
+    assert changeset.high_impact
+    refs = {(label, history_id) for label, history_id in changeset.history_refs}
+    for deleted in (issue, other):
+        record = Issue.history.get(id=deleted.pk, history_type="-")
+        assert ("comicsdb.historicalissue", record.history_id) in refs
+    assert any(label == "comicsdb.historicalcredits" for label, _id in refs)
+
+
+def test_a_queryset_delete_gives_each_object_its_changeset(
+    moderation_on, series, issue, create_user, website_request
+):
+    user = create_user()
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    ChangeSet.objects.all().delete()
+
+    Issue.objects.filter(pk__in=[issue.pk, other.pk]).delete()
+
+    assert set(ChangeSet.objects.values_list("content_type__model", "object_id")) == {
+        ("issue", issue.pk),
+        ("issue", other.pk),
+    }
+
+
 @pytest.mark.parametrize(
     ("tier", "model_fixture"),
     [(Tier.T0, "issue"), (Tier.T3, "publisher"), (Tier.T1, "series")],
