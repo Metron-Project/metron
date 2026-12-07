@@ -221,9 +221,10 @@ CACHES = {
 }
 
 # sorl-thumbnail settings
-THUMBNAIL_KVSTORE = "sorl.thumbnail.kvstores.redis_kvstore.KVStore"
-THUMBNAIL_REDIS_HOST = config("THUMBNAIL_REDIS_HOST", default="localhost")
-THUMBNAIL_REDIS_PORT = 6379  # default
+# Its default key-value store: thumbnail records are kept in the database
+# (thumbnail_kvstore) and cached in this cache, which falls back to the database while
+# Redis is down. Records from the old Redis store: manage.py copy_thumbnail_kvstore.
+THUMBNAIL_CACHE = "default"
 THUMBNAIL_DEBUG = DEBUG
 
 # REST settings

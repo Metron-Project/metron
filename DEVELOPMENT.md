@@ -42,7 +42,6 @@ Copy `.env.example` to `.env` and fill in the values. Add the following variable
 DB_HOST=localhost
 
 REDIS_URL=redis://localhost:6379/0
-THUMBNAIL_REDIS_HOST=localhost
 ```
 
 ## Database Setup
