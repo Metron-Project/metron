@@ -1,19 +1,24 @@
 import logging
+from functools import partial
 
 from django.core.exceptions import FieldDoesNotExist
+from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
-from sorl.thumbnail import delete
 
 from api.cache import ModelLabel, bump_model_version
+from comicsdb.files import delete_unless_in_use, keep_replaced_files
 from comicsdb.m2m_changes import changed_pks
 
 LOGGER = logging.getLogger(__name__)
 
 
-def pre_delete_image(sender, instance, **kwargs):
-    if instance.image:
-        delete(instance.image)
+def pre_delete_image(sender, instance, origin=None, **kwargs):
+    """Delete the image and its thumbnails once the delete commits, so a delete that is
+    rolled back keeps them. Kept for now if ``keep_replaced_files`` says so, and kept if
+    another object still uses the file."""
+    if instance.image and not keep_replaced_files(instance, origin=origin):
+        transaction.on_commit(partial(delete_unless_in_use, sender, instance.image), robust=True)
 
 
 def pre_delete_credit(sender, instance, **kwargs):

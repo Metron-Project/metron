@@ -2,6 +2,9 @@
 
 from enum import StrEnum
 
+from django.apps import apps
+from django.contrib.contenttypes.models import ContentType
+
 from moderation import conf
 from moderation.models import ChangeSet, ContributorProfile, Tier
 
@@ -121,3 +124,69 @@ def can_review(user, changeset):
         # A stale content type: its model was removed or renamed.
         return False
     return can_review_model(user, model)
+
+
+#: Models whose objects are reviewed (``app_label.model_name``). Matches the models
+#: ``moderation.handlers`` can replay.
+ROOT_MODELS = frozenset(
+    f"comicsdb.{name}"
+    for name in (
+        "arc",
+        "character",
+        "creator",
+        "imprint",
+        "issue",
+        "publisher",
+        "series",
+        "team",
+        "universe",
+    )
+)
+
+
+def is_reviewer(user, tier=None):
+    """Whether ``user`` may review changes to any model, i.e. sees the review queue.
+
+    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+    """
+    if not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    return (effective_tier(user) if tier is None else tier) >= Tier.T2
+
+
+def _content_types(labels):
+    models = []
+    for label in labels:
+        try:
+            models.append(apps.get_model(label))
+        except LookupError, ValueError:
+            continue
+    return list(ContentType.objects.get_for_models(*models).values())
+
+
+def reviewable_changesets(user, tier=None):
+    """The pending changesets ``user`` may review (see ``can_review``).
+
+    Live changesets of the reviewed models only: held changes are listed once they can
+    be reviewed (#711), and a changeset whose model no longer exists can't be reviewed.
+    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+    """
+    pending = ChangeSet.objects.filter(
+        status=ChangeSet.Status.PENDING,
+        mode=ChangeSet.Mode.LIVE,
+        content_type__in=_content_types(ROOT_MODELS),
+    )
+    if not user.is_authenticated:
+        return pending.none()
+    if user.is_superuser:
+        return pending
+    if tier is None:
+        tier = effective_tier(user)
+    if tier < Tier.T2:
+        return pending.none()
+    pending = pending.exclude(contributor=user)
+    if tier < Tier.T3:
+        pending = pending.exclude(content_type__in=_content_types(conf.get("HIGH_IMPACT_MODELS")))
+    return pending

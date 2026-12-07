@@ -48,7 +48,7 @@ class ComicsdbConfig(AppConfig):
         # dropping the connection.
 
         # Delete the stored image (and its thumbnails) along with the object.
-        for model in (arc, character, creator, issue, publisher, team, variant):
+        for model in (arc, character, creator, imprint, issue, publisher, team, universe, variant):
             pre_delete.connect(
                 pre_delete_image, sender=model, dispatch_uid=f"pre_delete_{model._meta.model_name}"
             )

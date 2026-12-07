@@ -26,6 +26,7 @@ from comicsdb.urls import (
     universe as universe_urls,
 )
 from issue_ratings import urls as issue_ratings_urls
+from moderation import urls as moderation_urls
 from polls import urls as polls_urls
 from pull_list import urls as pull_list_urls
 from reading_lists import urls as reading_lists_urls
@@ -71,6 +72,7 @@ urlpatterns = [
     path("reading-lists/", include(reading_lists_urls)),
     path("collection/", include(user_collection_urls)),
     path("pull-list/", include(pull_list_urls)),
+    path("review/", include(moderation_urls)),
     path("wish-list/", include(wish_list_urls)),
     path("series/", include(series_urls)),
     path("team/", include(team_urls)),

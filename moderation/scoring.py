@@ -1,0 +1,106 @@
+"""Points and accuracy: what an approved review earns, and what a reverted one costs.
+
+Every change to a profile's points or accuracy is written to the ``ScoreEvent`` ledger.
+"""
+
+from django.db import transaction
+
+from moderation import conf, diff
+from moderation.models import ContributorProfile, ScoreEvent, Tier
+from moderation.services import get_profile, recalculate_tier
+
+
+def score_changes(changeset, objects=None):
+    """Return the points ``changeset``'s net changes earn when approved.
+
+    ``POINTS_PER_FIELD`` for each field of the root object that changed (each field set,
+    for an object the changeset created), and ``POINTS_PER_RELATED_RECORD`` for each
+    child record (credit, variant, attribution) added, changed or removed. Objects
+    created and deleted again, or saved without any change, earn nothing, and nor do
+    secondary objects (the other side of a link, or a cascaded deletion).
+
+    Deleting the root object counts as one change, whatever its delete cascaded to (its
+    credits, variants, ...), and whatever the changeset did to it before.
+    """
+    if objects is None:
+        objects = diff.object_changes(changeset)
+    root = diff.find_root(changeset, objects)
+    if root is not None and root.deleted and not root.net_unchanged:
+        return conf.get("POINTS_PER_FIELD")
+    points = 0
+    for changes in objects:
+        if changes.net_unchanged or changes.secondary:
+            continue
+        # A deletion counts as one change.
+        changed = 1 if changes.deleted else len(_scored(changes.changes))
+        if changes is root:
+            points += conf.get("POINTS_PER_FIELD") * changed
+        elif changed:
+            points += conf.get("POINTS_PER_RELATED_RECORD")
+    return points
+
+
+def _scored(changes):
+    """The changes that earn points: not the slug, which is generated from the name, nor
+    a money field's currency, which counts with its amount.
+    """
+    return [c for c in changes if c.field != "slug" and not c.field.endswith("_currency")]
+
+
+def _locked_profile(user):
+    profile = get_profile(user)
+    return ContributorProfile.objects.select_for_update().get(pk=profile.pk)
+
+
+def award_points(user, points, changeset=None):
+    """Give ``user`` ``points`` for an approved review, with the accuracy bonus they earn.
+
+    Accuracy gains 1 for every ``ACCURACY_BONUS_EVERY`` points crossed, up to
+    ``ACCURACY_MAX``.
+
+    Returns:
+        The profile's ``(old_tier, new_tier)``.
+    """
+    if points <= 0:
+        # Nothing to record: approving a change that adds up to nothing earns nothing.
+        profile = get_profile(user)
+        return Tier(profile.tier), Tier(profile.tier)
+    with transaction.atomic():
+        profile = _locked_profile(user)
+        old_points = profile.points
+        profile.points += points
+        every = conf.get("ACCURACY_BONUS_EVERY")
+        earned = profile.points // every - old_points // every
+        bonus = max(0, min(earned, conf.get("ACCURACY_MAX") - profile.accuracy))
+        profile.accuracy += bonus
+        profile.save(update_fields=["points", "accuracy", "modified"])
+        ScoreEvent.objects.create(
+            user=user,
+            changeset=changeset,
+            reason=ScoreEvent.Reason.APPROVED,
+            points_delta=points,
+        )
+        if bonus:
+            ScoreEvent.objects.create(
+                user=user,
+                changeset=changeset,
+                reason=ScoreEvent.Reason.ACCURACY_BONUS,
+                accuracy_delta=bonus,
+            )
+        return recalculate_tier(profile)
+
+
+def penalize(user, reason, amount, changeset=None):
+    """Take ``amount`` accuracy from ``user`` for ``reason`` (a ``ScoreEvent.Reason``).
+
+    Returns:
+        The profile's ``(old_tier, new_tier)``.
+    """
+    with transaction.atomic():
+        profile = _locked_profile(user)
+        profile.accuracy -= amount
+        profile.save(update_fields=["accuracy", "modified"])
+        ScoreEvent.objects.create(
+            user=user, changeset=changeset, reason=reason, accuracy_delta=-amount
+        )
+        return recalculate_tier(profile)

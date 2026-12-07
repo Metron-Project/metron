@@ -1,0 +1,101 @@
+{% extends parent_template|default:"base.html" %}
+{% load i18n humanize %}
+{% block title %}
+    {% trans "Review Queue - Metron" %}
+{% endblock title %}
+{% block content %}
+    <header class="block">
+        <h1 class="title">{% trans "Review Queue" %}</h1>
+        <p class="subtitle is-6">
+            {% blocktrans count counter=paginator.count %}{{ counter }} change waiting for review{% plural %}{{ counter }} changes waiting for review{% endblocktrans %}
+        </p>
+    </header>
+    <form class="box" method="get" action="{% url 'moderation:queue' %}">
+        <div class="columns is-multiline is-align-items-flex-end">
+            {% for field in filter_form %}
+                <div class="column is-3-desktop is-6-tablet">
+                    <div class="field">
+                        <label class="label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        <div class="control">
+                            {% if field.name == "contributor" %}
+                                <input class="input"
+                                       type="text"
+                                       name="{{ field.html_name }}"
+                                       id="{{ field.id_for_label }}"
+                                       value="{{ field.value|default:'' }}"
+                                       placeholder="{% trans 'Username' %}">
+                            {% else %}
+                                <div class="select is-fullwidth">{{ field }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        <div class="buttons">
+            <button class="button is-link" type="submit">
+                <span class="icon" aria-hidden="true"><i class="fas fa-filter"></i></span>
+                <span>{% trans "Filter" %}</span>
+            </button>
+            {% if request.GET %}
+                <a class="button" href="{% url 'moderation:queue' %}">{% trans "Clear" %}</a>
+            {% endif %}
+        </div>
+    </form>
+    {% if changesets %}
+        <div class="box">
+            <div class="table-container">
+                <table class="table is-fullwidth is-hoverable">
+                    <thead>
+                        <tr>
+                            <th>{% trans "Change" %}</th>
+                            <th>{% trans "Model" %}</th>
+                            <th>{% trans "Contributor" %}</th>
+                            <th>{% trans "Mode" %}</th>
+                            <th>{% trans "Edits" %}</th>
+                            <th>{% trans "Submitted" %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for changeset in changesets %}
+                            <tr>
+                                <td>
+                                    <a href="{% url 'moderation:detail' changeset.pk %}">
+                                        {% if changeset.target %}
+                                            {{ changeset.target }}
+                                        {% elif changeset.object_id %}
+                                            {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
+                                        {% else %}
+                                            {% trans "New object" %}
+                                        {% endif %}
+                                    </a>
+                                    {% if changeset.high_impact %}<span class="tag is-warning ml-1">{% trans "High impact" %}</span>{% endif %}
+                                </td>
+                                <td>{{ changeset.content_type.name|capfirst }}</td>
+                                <td>
+                                    <a href="{% url 'user-detail' username=changeset.contributor.username %}">{{ changeset.contributor.username }}</a>
+                                </td>
+                                <td>
+                                    <span class="tag {% if changeset.mode == 'held' %}is-danger{% else %}is-info{% endif %}">{{ changeset.get_mode_display }}</span>
+                                </td>
+                                <td>{{ changeset.history_refs|length }}</td>
+                                <td>
+                                    <time datetime="{{ changeset.created_on|date:'c' }}"
+                                          title="{{ changeset.created_on }}">{{ changeset.created_on|naturaltime }}</time>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    {% else %}
+        <div class="notification is-success">
+            <p>{% trans "Nothing to review." %}</p>
+        </div>
+    {% endif %}
+{% endblock content %}
+{% block pagination %}
+    {% load pagination_tags %}
+    {% include "comicsdb/partials/pagination.html" %}
+{% endblock %}

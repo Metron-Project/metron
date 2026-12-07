@@ -18,6 +18,7 @@ from datetime import timedelta
 
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
@@ -151,7 +152,7 @@ def choice_display(field, value):
 
 #: Relations a model's ``__str__`` reads, loaded with it when names are fetched so each
 #: name doesn't cost a query. Keyed by model label, e.g. Issue's name includes its series.
-NAME_SELECT_RELATED = {"comicsdb.issue": ("series",)}
+NAME_SELECT_RELATED = {"comicsdb.issue": ("series",), "comicsdb.credits": ("issue", "creator")}
 
 
 def fetch_names(related_model, ids):
@@ -165,6 +166,75 @@ def fetch_names(related_model, ids):
     if select := NAME_SELECT_RELATED.get(related_model._meta.label_lower):
         queryset = queryset.select_related(*select)
     return {obj.pk: str(obj) for obj in queryset}
+
+
+def _from_history(record):
+    """The object ``record`` is a version of, built from its tracked fields alone.
+
+    Not ``record.instance``, which queries for the fields history doesn't track (as
+    Issue has): a name needs only the tracked ones.
+    """
+    return record.instance_type(
+        **{field.attname: getattr(record, field.attname) for field in record.tracked_fields}
+    )
+
+
+def _last_versions(model, ids):
+    """``{pk: object}`` for the ``model`` objects with ``ids``, each built from its last
+    history record (``{}`` if ``model`` has no history): for objects since deleted.
+    """
+    manager_name = getattr(model._meta, "simple_history_manager_attribute", None)
+    if not ids or manager_name is None:
+        return {}
+    history_model = getattr(model, manager_name).model
+    pk_attname = model._meta.pk.attname
+    records = (
+        history_model.objects.filter(**{f"{pk_attname}__in": ids})
+        .order_by(pk_attname, "-history_id")
+        .distinct(pk_attname)
+    )
+    return {getattr(record, pk_attname): _from_history(record) for record in records}
+
+
+def _load_name_relations(model, instances):
+    """Cache on ``instances`` the relations ``NAME_SELECT_RELATED`` lists for ``model``,
+    and theirs in turn: one query per relation, plus one for the related objects since
+    deleted, named as they last were.
+    """
+    for name in NAME_SELECT_RELATED.get(model._meta.label_lower, ()):
+        field = model._meta.get_field(name)
+        ids = {getattr(instance, field.attname) for instance in instances} - {None}
+        related = field.related_model._base_manager.in_bulk(ids)
+        related |= _last_versions(field.related_model, ids - related.keys())
+        for instance in instances:
+            # One that can't be found stays uncached: reading it raises, and isn't named.
+            if (obj := related.get(getattr(instance, field.attname))) is not None:
+                field.set_cached_value(instance, obj)
+        if related:
+            _load_name_relations(field.related_model, list(related.values()))
+
+
+def record_names(records):
+    """Return ``str()`` of the object each history record is a version of, in order, or
+    ``None`` for one that can't be named.
+
+    The relations ``NAME_SELECT_RELATED`` lists are loaded once per model and relation,
+    not once per record. A related object since deleted, as in a changeset for a deleted
+    series or creator, is named as it last was, from its history.
+    """
+    instances = [_from_history(record) for record in records]
+    by_model = defaultdict(list)
+    for instance in instances:
+        by_model[type(instance)].append(instance)
+    for model, group in by_model.items():
+        _load_name_relations(model, group)
+    names = []
+    for instance in instances:
+        try:
+            names.append(str(instance))
+        except ObjectDoesNotExist:
+            names.append(None)
+    return names
 
 
 def _try_fetch_names(related_model, ids):
@@ -207,6 +277,12 @@ def label_records(history_list, model, related_histories=()):
     """
     fields_by_model = label_fields(related_histories)
     names = prefetch_label_names(history_list, fields_by_model)
+    unlabelled = [
+        record
+        for record in history_list
+        if record.instance_type is not model and record.instance_type not in fields_by_model
+    ]
+    instance_names = dict(zip(map(id, unlabelled), record_names(unlabelled), strict=True))
     for record in history_list:
         record_model = record.instance_type
         if record_model is model:
@@ -214,7 +290,7 @@ def label_records(history_list, model, related_histories=()):
             continue
         label_field = fields_by_model.get(record_model)
         if label_field is None:
-            name = str(record.instance)
+            name = instance_names[id(record)]
         else:
             field = record_model._meta.get_field(label_field)
             value = getattr(record, field.attname)

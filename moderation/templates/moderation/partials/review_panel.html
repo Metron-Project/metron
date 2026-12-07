@@ -1,0 +1,51 @@
+{% load i18n humanize %}
+<section id="review-panel" class="box">
+    <h3 class="title is-5">{% trans "Review" %}</h3>
+    {% if feedback %}
+        {% include "partials/messages.html" with messages=feedback %}
+    {% endif %}
+    <p class="block">
+        <span class="tag is-medium {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% else %}is-warning{% endif %}">{{ changeset.get_status_display }}</span>
+    </p>
+    {% if changeset.reviewer %}
+        <p class="block">
+            {% url 'user-detail' username=changeset.reviewer.username as reviewer_url %}
+            {% blocktrans with reviewer=changeset.reviewer.username reviewed=changeset.reviewed_at|naturaltime %}Reviewed by <a href="{{ reviewer_url }}">{{ reviewer }}</a>, {{ reviewed }}{% endblocktrans %}
+            {% if changeset.status == "approved" %}
+                {% blocktrans count counter=changeset.points_awarded %}({{ counter }} point){% plural %}({{ counter }} points){% endblocktrans %}
+            {% endif %}
+        </p>
+    {% endif %}
+    {% if can_review %}
+        <p class="block">
+            {% blocktrans count counter=points %}Approving earns the contributor {{ counter }} point.{% plural %}Approving earns the contributor {{ counter }} points.{% endblocktrans %}
+        </p>
+        {% if conflicts %}
+            <p class="block has-text-danger">
+                {% trans "Another edit has since changed the same fields, so this can't be reverted." %}
+            </p>
+        {% endif %}
+        <form method="post"
+              action="{% url 'moderation:approve' changeset.pk %}"
+              hx-post="{% url 'moderation:approve' changeset.pk %}"
+              hx-target="#review-panel"
+              hx-swap="outerHTML"
+              class="buttons">
+            {% csrf_token %}
+            <input type="hidden" name="seen_refs" value="{{ seen_refs }}">
+            <button class="button is-success" type="submit">
+                <span class="icon" aria-hidden="true"><i class="fas fa-check"></i></span>
+                <span>{% trans "Approve" %}</span>
+            </button>
+            <button class="button is-danger"
+                    type="submit"
+                    formaction="{% url 'moderation:revert' changeset.pk %}"
+                    hx-post="{% url 'moderation:revert' changeset.pk %}"
+                    hx-confirm="{% trans 'Revert every change in this changeset?' %}"
+                    {% if conflicts %}disabled{% endif %}>
+                <span class="icon" aria-hidden="true"><i class="fas fa-undo"></i></span>
+                <span>{% trans "Revert" %}</span>
+            </button>
+        </form>
+    {% endif %}
+</section>

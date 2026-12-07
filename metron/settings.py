@@ -116,6 +116,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "comicsdb.context_processors.announcement_context_processor",
                 "comicsdb.context_processors.detail_page_size_context_processor",
+                "moderation.context_processors.review_queue",
                 "sekizai.context_processors.sekizai",
                 "django.template.context_processors.i18n",
             ],

@@ -112,6 +112,9 @@ class M2MHistoricalRecords(HistoricalRecords):
             obj._change_reason = change_reason
             if history_date is not None:
                 obj._history_date = history_date
+            # Lets post_create_historical_record receivers tell this record, a side effect
+            # of an edit made through ``instance``, from an edit of ``obj`` itself.
+            obj._history_cause = instance
             self.create_historical_record(obj, "~", using=using)
 
 

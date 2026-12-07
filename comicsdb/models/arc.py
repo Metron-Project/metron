@@ -12,6 +12,7 @@ from django.urls import reverse
 from simple_history.models import HistoricalRecords
 from sorl.thumbnail import ImageField
 
+from comicsdb.files import avoid_overwrite, delete_file_on_commit
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo, pre_save_slug
 from users.models import CustomUser
@@ -32,6 +33,7 @@ class Arc(CommonInfo):
 
     def save(self, *args, **kwargs) -> None:
         # Let's delete the original image if we're replacing it by uploading a new one.
+        replaced = None
         with contextlib.suppress(ObjectDoesNotExist):
             this = Arc.objects.get(id=self.id)
             if this.image and this.image != self.image:
@@ -39,8 +41,13 @@ class Arc(CommonInfo):
                     LOGGER.info("Replacing '%s' with '%s'", this.image, self.image)
                 else:
                     LOGGER.info("Replacing '%s' with 'None'.", this.image)
-                this.image.delete(save=False)
-        return super().save(*args, **kwargs)
+                replaced = this.image
+        avoid_overwrite(self)
+        super().save(*args, **kwargs)
+        # Only once the row is written: outside a transaction the deletion runs at once,
+        # and it skips a file still in use, as the old row's would be.
+        if replaced:
+            delete_file_on_commit(replaced, self)
 
     def get_absolute_url(self):
         return reverse("arc:detail", args=[self.slug])
