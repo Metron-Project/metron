@@ -61,7 +61,6 @@ jobs:
       DB_PASSWORD: metron
       DB_HOST: localhost
       REDIS_URL: "redis://localhost:6379"
-      THUMBNAIL_REDIS_HOST: localhost
       EMAIL_BACKEND: "django.core.mail.backends.console.EmailBackend"
       EMAIL_HOST: "localhost"
       EMAIL_USER: "test@example.com"
