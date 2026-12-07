@@ -1,5 +1,7 @@
 """Approving and reverting live changesets."""
 
+from pathlib import Path
+
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -7,6 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from simple_history.models import HistoricalRecords
 
+from comicsdb.files import avoid_overwrite
 from comicsdb.models import Arc, Character, Creator, Credits, Issue, Series
 from moderation import conf, diff
 from moderation.models import ChangeSet, ScoreEvent, Tier
@@ -630,3 +633,58 @@ def test_approving_a_large_changeset_stays_cheap(
 
     with django_assert_max_num_queries(25):
         approve(changeset, reviewer)
+
+
+def test_a_reviewed_upload_does_not_overwrite_a_file_in_use(arc_with_image, website_request):
+    arc = arc_with_image
+    taken = Arc.objects.get(pk=arc.pk).image.name
+    arc.image = _gif(Path(taken).name)  # The same name, the same day.
+
+    avoid_overwrite(arc)
+
+    assert arc.image.name != Path(taken).name
+    assert arc.image.name.endswith(".gif")
+
+
+def test_a_trusted_upload_keeps_its_name(arc_with_image):
+    arc = arc_with_image
+    name = Path(Arc.objects.get(pk=arc.pk).image.name).name
+    arc.image = _gif(name)
+
+    avoid_overwrite(arc)
+
+    assert arc.image.name == name
+
+
+def test_cleanup_keeps_a_file_another_object_uses(
+    arc_with_image, reviewer, create_user, django_capture_on_commit_callbacks, website_request
+):
+    arc = arc_with_image
+    shared = arc.image.name
+    user = create_user()
+    del HistoricalRecords.context.request
+    other = Arc.objects.create(name="Other", slug="other", edited_by=user, created_by=user)
+    Arc.objects.filter(pk=other.pk).update(image=shared)
+    HistoricalRecords.context.request = website_request
+    changeset = _replace_image(arc, django_capture_on_commit_callbacks)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        approve(changeset, reviewer)
+
+    assert arc.image.storage.exists(shared)
+
+
+def test_secondary_object_of_the_root_model_is_named(issue, series, website_request):
+    user = website_request.user
+    del HistoricalRecords.context.request
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    HistoricalRecords.context.request = website_request
+    issue.reprints.add(other)
+
+    records, _hidden = diff.describe(_changeset_for(issue))
+
+    labels = [record.history_target for record in records]
+    assert labels[0] == "Issue"
+    assert labels[1] == f"Issue: {other}"

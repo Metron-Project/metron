@@ -18,7 +18,7 @@ def pre_delete_image(sender, instance, **kwargs):
     """Delete the image and its thumbnails once the delete commits, so a delete that is
     rolled back keeps them. Kept for now if ``keep_replaced_files`` says so."""
     if instance.image and not keep_replaced_files(instance):
-        transaction.on_commit(partial(delete, instance.image))
+        transaction.on_commit(partial(delete, instance.image), robust=True)
 
 
 def pre_delete_credit(sender, instance, **kwargs):

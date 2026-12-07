@@ -326,3 +326,21 @@ def test_decision_without_what_the_reviewer_saw_reloads(
     assert response.headers["HX-Refresh"] == "true"
     changeset.refresh_from_db()
     assert changeset.status == ChangeSet.Status.PENDING
+
+
+def test_decided_changeset_shows_no_later_conflict(
+    changeset, edited_issue, auto_login_user, user_at, create_user
+):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+    client.post(
+        reverse("moderation:approve", args=[changeset.pk]),
+        {"seen_refs": len(changeset.history_refs)},
+    )
+    # Someone edits the same field after the decision.
+    edited_issue._history_user = create_user(is_superuser=True)
+    edited_issue.desc = "Changed after the review"
+    edited_issue.save()
+
+    response = client.get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert "Changed since by another edit" not in response.text

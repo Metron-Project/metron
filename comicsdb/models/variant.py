@@ -8,7 +8,7 @@ from djmoney.models.fields import MoneyField
 from simple_history.models import HistoricalRecords
 from sorl.thumbnail import ImageField
 
-from comicsdb.files import delete_file_on_commit
+from comicsdb.files import avoid_overwrite, delete_file_on_commit
 from comicsdb.models.issue import Issue
 from comicsdb.validators import clean_upc, validate_upc_format
 
@@ -41,6 +41,7 @@ class Variant(models.Model):
                 else:
                     LOGGER.info("Replacing '%s' with 'None'.", this.image)
                 delete_file_on_commit(this.image, self)
+        avoid_overwrite(self)
         return super().save(*args, **kwargs)
 
     def clean(self) -> None:

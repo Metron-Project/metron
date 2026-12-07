@@ -3,7 +3,11 @@
 Kept free of model imports, so ``comicsdb.signals`` can use it before models load.
 """
 
+from pathlib import Path
+
 from django.db import transaction
+from django.utils.crypto import get_random_string
+from sorl.thumbnail import delete as delete_image
 
 #: Callables ``(instance) -> bool``. When any returns True, a file an edit of
 #: ``instance`` replaces or deletes is kept: the review system registers one, so an edit
@@ -32,6 +36,26 @@ def delete_file_on_commit(old_file, instance):
     def delete():
         if getattr(instance, field_name).name == old_file.name:
             return
-        old_file.delete(save=False)
+        # Removes its thumbnails as well.
+        delete_image(old_file)
 
-    transaction.on_commit(delete)
+    # robust: the change is already saved, so a storage error is logged, not raised, and
+    # doesn't stop the other deletions.
+    transaction.on_commit(delete, robust=True)
+
+
+def avoid_overwrite(instance, field_name="image"):
+    """Give a new upload to ``instance`` a unique name if its path is taken and the file
+    there must be kept (``keep_replaced_files``).
+
+    Media storage overwrites a file uploaded under a name in use, e.g. a second
+    ``cover.jpg`` the same day. That would destroy the file a revert needs. Call it in
+    ``save()``, before the file is stored.
+    """
+    file = getattr(instance, field_name)
+    if not file or file._committed or not keep_replaced_files(instance):
+        return
+    field = file.field
+    if field.storage.exists(field.generate_filename(instance, file.name)):
+        path = Path(file.name)
+        file.name = f"{path.stem}_{get_random_string(7).lower()}{path.suffix}"

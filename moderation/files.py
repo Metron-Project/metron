@@ -44,24 +44,28 @@ def _own_files(changes, field, *, approved):
 def cleanup(objects, *, approved):
     """After a decision, delete (on commit) the files it leaves unused.
 
+    A file still used by any object of the model is kept: one object's file can be
+    another's too, e.g. when an upload was stored over a file of the same name.
+
     Args:
         objects: The changeset's ``moderation.diff.ObjectChanges``.
         approved: Whether the changeset was approved, rather than reverted.
     """
-    candidates = defaultdict(dict)  # model -> {pk: [(field, names)]}
+    candidates = defaultdict(set)  # (model, field) -> file names
     for changes in objects:
         fields = [f for f in changes.model._meta.concrete_fields if isinstance(f, FileField)]
         for field in fields:
-            if names := _own_files(changes, field, approved=approved):
-                candidates[changes.model].setdefault(changes.pk, []).append((field, names))
-    for model, by_pk in candidates.items():
-        # The files the objects use now, one query per model.
-        attnames = sorted({field.attname for entries in by_pk.values() for field, _ in entries})
-        in_use = {
-            row[0]: set(row[1:])
-            for row in model._base_manager.filter(pk__in=by_pk).values_list("pk", *attnames)
-        }
-        for pk, entries in by_pk.items():
-            for field, names in entries:
-                for name in names - in_use.get(pk, set()):
-                    transaction.on_commit(partial(_delete, field, name))
+            candidates[changes.model, field] |= _own_files(changes, field, approved=approved)
+    for (model, field), names in candidates.items():
+        if not names:
+            continue
+        # One query per model and field.
+        in_use = set(
+            model._base_manager.filter(**{f"{field.attname}__in": names}).values_list(
+                field.attname, flat=True
+            )
+        )
+        for name in names - in_use:
+            # robust: the decision is already saved, so a storage error is logged, not
+            # raised, and doesn't stop the other deletions.
+            transaction.on_commit(partial(_delete, field, name), robust=True)

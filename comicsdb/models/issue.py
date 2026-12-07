@@ -17,7 +17,7 @@ from djmoney.models.fields import MoneyField
 from PIL import Image
 from sorl.thumbnail import ImageField
 
-from comicsdb.files import delete_file_on_commit
+from comicsdb.files import avoid_overwrite, delete_file_on_commit
 from comicsdb.models.arc import Arc
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.character import Character
@@ -187,6 +187,7 @@ class Issue(CommonInfo):
                 else:
                     LOGGER.info("Replacing '%s' with 'None'.", this.image)
                 delete_file_on_commit(this.image, self)
+        avoid_overwrite(self)
         return super().save(*args, **kwargs)
 
     def __str__(self) -> str:

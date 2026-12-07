@@ -14,6 +14,7 @@ from functools import cached_property
 from django.apps import apps
 from django.db.models import ManyToManyField, Q
 from django.forms.models import model_to_dict
+from django.utils.text import capfirst
 from simple_history import utils as history_utils
 from simple_history.models import ModelChange, ModelDelta
 
@@ -409,5 +410,10 @@ def describe(changeset, objects=None):
         records.append(record)
     root_model = changeset.content_type.model_class()
     history_diff.label_records(records, root_model, live.related_histories(root_model))
+    for record in records:
+        if record.object_changes.secondary and record.instance_type is root_model:
+            # label_records gives the root model's records just its name ("Issue"); name
+            # a secondary one (e.g. a reprinted issue) so it can't be taken for the root.
+            record.history_target = f"{capfirst(root_model._meta.verbose_name)}: {record.instance}"
     history_diff.resolve_deltas(records)
     return records, hidden

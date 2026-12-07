@@ -45,7 +45,7 @@
                                 {% else %}
                                     <span class="tag is-info">{% trans "Updated" %}</span>
                                 {% endif %}
-                                {% if record.object_changes.conflicted %}
+                                {% if changeset.status == "pending" and record.object_changes.conflicted %}
                                     <span class="tag is-warning">{% trans "Changed since by another edit" %}</span>
                                 {% endif %}
                             </p>

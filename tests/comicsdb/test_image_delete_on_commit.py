@@ -1,5 +1,7 @@
 """Replaced and deleted images are removed only once the transaction commits."""
 
+from unittest.mock import patch
+
 import pytest
 from django.contrib import admin
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -138,3 +140,32 @@ def test_remove_cover_admin_action_deletes_on_commit(
     issue.refresh_from_db()
     assert not issue.image
     assert not storage.exists(path)
+
+
+def test_replaced_image_thumbnails_deleted_too(arc, django_capture_on_commit_callbacks):
+    old = Arc.objects.get(pk=arc.pk).image
+    with (
+        patch("comicsdb.files.delete_image") as delete_image,
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        arc.image = _image("new.gif")
+        arc.save()
+
+    # sorl's delete removes the file and its thumbnails.
+    delete_image.assert_called_once()
+    assert delete_image.call_args.args[0].name == old.name
+
+
+def test_a_failed_file_delete_does_not_fail_the_request(
+    arc, django_capture_on_commit_callbacks, caplog
+):
+    with (
+        patch("comicsdb.files.delete_image", side_effect=OSError("S3 timeout")),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        arc.image = _image("new.gif")
+        arc.save()
+
+    arc.refresh_from_db()
+    assert arc.image.name.endswith("new.gif")
+    assert "S3 timeout" in caplog.text

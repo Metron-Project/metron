@@ -12,7 +12,7 @@ from django.urls import reverse
 from simple_history.models import HistoricalRecords
 from sorl.thumbnail import ImageField
 
-from comicsdb.files import delete_file_on_commit
+from comicsdb.files import avoid_overwrite, delete_file_on_commit
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.common import CommonInfo, pre_save_slug
 from comicsdb.models.publisher import Publisher
@@ -44,6 +44,7 @@ class Universe(CommonInfo):
                 else:
                     LOGGER.info("Replacing '%s' with 'None'.", this.image)
                 delete_file_on_commit(this.image, self)
+        avoid_overwrite(self)
         return super().save(*args, **kwargs)
 
     def get_absolute_url(self):
