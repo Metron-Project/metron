@@ -29,8 +29,12 @@ def _lock_for_review(changeset, reviewer, seen_refs):
     model = changeset.content_type.model_class()
     if model is not None and changeset.object_id is not None:
         list(model._base_manager.select_for_update().filter(pk=changeset.object_id).values("pk"))
+    # of=("self",): only the changeset's row. Joined rows would be locked too, and the
+    # content type row is shared by every changeset (and other rows) of the model.
     locked = (
-        ChangeSet.objects.select_for_update().select_related("content_type").get(pk=changeset.pk)
+        ChangeSet.objects.select_for_update(of=("self",))
+        .select_related("content_type")
+        .get(pk=changeset.pk)
     )
     if locked.status != ChangeSet.Status.PENDING:
         raise ReviewError(_("This change has already been reviewed."))
@@ -68,7 +72,7 @@ def approve(changeset, reviewer, seen_refs=None):
         scoring.award_points(locked.contributor, points, locked)
         _close(locked, reviewer, ChangeSet.Status.APPROVED, points)
         # The files the change replaced or deleted were kept in case of a revert.
-        files.cleanup(objects)
+        files.cleanup(objects, approved=True)
     changeset.refresh_from_db()
     return points
 
@@ -90,7 +94,7 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
         except revert.RevertRefusedError as exc:
             raise ReviewError(str(exc)) from exc
         # Files the change uploaded, now replaced by the restored ones.
-        files.cleanup(objects)
+        files.cleanup(objects, approved=False)
         scoring.penalize(
             locked.contributor,
             ScoreEvent.Reason.REVERTED,

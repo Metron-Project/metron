@@ -2,9 +2,13 @@
 
 An edit reviewed after going live doesn't delete the files it replaces or deletes
 (``live.is_reviewed_edit``), so a revert can put them back. Once the changeset is
-decided, ``cleanup`` deletes the files its objects referenced but no longer use.
+decided, ``cleanup`` deletes the files that decision leaves unused: those the changeset
+replaced or deleted, if it was approved, or those it uploaded, if it was reverted. Only
+this changeset's own files: another pending changeset on the same object may still need
+the rest for its own revert.
 """
 
+from collections import defaultdict
 from functools import partial
 
 from django.db import transaction
@@ -19,24 +23,45 @@ def _delete(field, name):
         delete_image(file)
 
 
-def cleanup(objects):
-    """After a decision, delete (on commit) the files each object's base or changeset
-    records referenced that the object no longer uses.
+def _own_files(changes, field, *, approved):
+    """The file names in ``field`` that the changeset's own records replaced or deleted
+    (``approved``), or uploaded (not ``approved``).
+    """
+    names = set()
+    for previous, record in changes.with_previous():
+        if not changes.is_own(record):
+            continue
+        old = getattr(previous, field.attname) if previous is not None else None
+        new = getattr(record, field.attname)
+        if record.history_type == "-":
+            if approved:
+                names.add(new)
+        elif previous is None or previous.history_type == "-" or old != new:
+            names.add(old if approved else new)
+    return names - {None, ""}
+
+
+def cleanup(objects, *, approved):
+    """After a decision, delete (on commit) the files it leaves unused.
 
     Args:
         objects: The changeset's ``moderation.diff.ObjectChanges``.
+        approved: Whether the changeset was approved, rather than reverted.
     """
+    candidates = defaultdict(dict)  # model -> {pk: [(field, names)]}
     for changes in objects:
-        file_fields = [f for f in changes.model._meta.concrete_fields if isinstance(f, FileField)]
-        if not file_fields:
-            continue
-        current = changes.model._base_manager.filter(pk=changes.pk).first()
-        for field in file_fields:
-            in_use = getattr(current, field.attname).name if current is not None else None
-            referenced = {
-                getattr(record, field.attname)
-                for record in (changes.base, *changes.records)
-                if record is not None
-            }
-            for name in referenced - {in_use, None, ""}:
-                transaction.on_commit(partial(_delete, field, name))
+        fields = [f for f in changes.model._meta.concrete_fields if isinstance(f, FileField)]
+        for field in fields:
+            if names := _own_files(changes, field, approved=approved):
+                candidates[changes.model].setdefault(changes.pk, []).append((field, names))
+    for model, by_pk in candidates.items():
+        # The files the objects use now, one query per model.
+        attnames = sorted({field.attname for entries in by_pk.values() for field, _ in entries})
+        in_use = {
+            row[0]: set(row[1:])
+            for row in model._base_manager.filter(pk__in=by_pk).values_list("pk", *attnames)
+        }
+        for pk, entries in by_pk.items():
+            for field, names in entries:
+                for name in names - in_use.get(pk, set()):
+                    transaction.on_commit(partial(_delete, field, name))

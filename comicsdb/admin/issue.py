@@ -129,7 +129,10 @@ class IssueAdmin(AdminImageMixin, SimpleHistoryAdmin):
         count = 0
         for issue in queryset:
             if issue.image:
-                issue.image.delete(save=True)
+                # Saved through Issue.save(), which deletes the old file once this commits
+                # (and keeps it while an edit waits for review, so a revert can restore it).
+                issue.image = None
+                issue.save()
                 count += 1
 
         self.message_user(

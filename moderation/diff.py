@@ -79,10 +79,10 @@ class ObjectChanges:
         """Created and deleted again inside the changeset: nothing to review or revert."""
         return self.created and self.deleted
 
-    def _is_ours(self, record):
+    def is_own(self, record):
         return tuple(live.history_ref(record)) in self.refs
 
-    def _with_previous(self):
+    def with_previous(self):
         """``(previous record, record)`` for each record in ``history``."""
         previous = self.base
         for record in self.history:
@@ -92,7 +92,7 @@ class ObjectChanges:
     @cached_property
     def later_records(self):
         """Records since the changeset began that aren't in it, oldest first."""
-        return [record for record in self.history if not self._is_ours(record)]
+        return [record for record in self.history if not self.is_own(record)]
 
     @cached_property
     def own_fields(self):
@@ -101,8 +101,8 @@ class ObjectChanges:
         a later save of the contributor's carried over unchanged, isn't theirs.
         """
         fields = {}
-        for previous, record in self._with_previous():
-            if not self._is_ours(record):
+        for previous, record in self.with_previous():
+            if not self.is_own(record):
                 continue
             if previous is None and record.history_type == "~":
                 continue  # Tracked only from here: nothing to compare it with.
@@ -128,8 +128,8 @@ class ObjectChanges:
         if self.created or self.deleted:
             return {ALL_FIELDS}
         theirs = {}
-        for previous, record in self._with_previous():
-            if self._is_ours(record):
+        for previous, record in self.with_previous():
+            if self.is_own(record):
                 continue
             for name, ids in _record_changes(self.model, previous, record).items():
                 if name == ALL_FIELDS:

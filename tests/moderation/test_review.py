@@ -3,6 +3,8 @@
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from simple_history.models import HistoricalRecords
 
 from comicsdb.models import Arc, Character, Creator, Credits, Issue, Series
@@ -534,3 +536,97 @@ def test_recreated_without_a_missing_image_says_so(
 
     assert Arc.objects.get(pk=arc_pk).image.name == ""
     assert any("recreated without its" in warning for warning in warnings)
+
+
+def test_revert_restores_a_replaced_character_image(
+    settings, tmp_path, reviewer, django_capture_on_commit_callbacks, website_request
+):
+    settings.MEDIA_ROOT = str(tmp_path)
+    user = website_request.user
+    del HistoricalRecords.context.request
+    character = Character.objects.create(
+        name="Superman",
+        slug="superman-2",
+        image=_gif("good.gif"),
+        edited_by=user,
+        created_by=user,
+    )
+    HistoricalRecords.context.request = website_request
+    good = character.image.name
+    with django_capture_on_commit_callbacks(execute=True):
+        character.image = _gif("wrong.gif")
+        character.save()
+    assert character.image.storage.exists(good)
+
+    revert_changeset(_changeset_for(character), reviewer)
+
+    character.refresh_from_db()
+    assert character.image.name == good
+
+
+def test_deciding_one_changeset_keeps_files_another_needs(
+    arc_with_image, reviewer, user_at, django_capture_on_commit_callbacks, website_request
+):
+    arc = arc_with_image
+    storage = arc.image.storage
+    first = arc.image.name
+    contributor_a = website_request.user
+    with django_capture_on_commit_callbacks(execute=True):
+        arc.image = _gif("second.gif")
+        arc.save()
+    second = Arc.objects.get(pk=arc.pk).image.name
+    website_request.user = user_at(Tier.T1)  # Contributor B.
+    with django_capture_on_commit_callbacks(execute=True):
+        arc.image = _gif("third.gif")
+        arc.save()
+    changeset_a = ChangeSet.objects.get(object_id=arc.pk, contributor=contributor_a)
+    changeset_b = ChangeSet.objects.get(object_id=arc.pk, contributor=website_request.user)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        approve(changeset_a, reviewer)
+
+    # A replaced the first image; B's revert still needs the second.
+    assert not storage.exists(first)
+    assert storage.exists(second)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        revert_changeset(changeset_b, reviewer)
+
+    arc.refresh_from_db()
+    assert arc.image.name == second
+
+
+def test_review_locks_only_the_changeset_row(issue, reviewer, website_request):
+    issue.title = "Locked"
+    issue.save()
+    changeset = _changeset_for(issue)
+
+    with CaptureQueriesContext(connection) as queries:
+        approve(changeset, reviewer)
+
+    locks = [
+        q["sql"] for q in queries if "moderation_changeset" in q["sql"] and "FOR UPDATE" in q["sql"]
+    ]
+    assert locks
+    assert all('FOR UPDATE OF "moderation_changeset"' in sql for sql in locks)
+
+
+def test_approving_a_large_changeset_stays_cheap(
+    series, character, create_user, reviewer, website_request, django_assert_max_num_queries
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    for number in range(30):
+        Issue.objects.create(
+            series=series,
+            number=str(number + 10),
+            cover_date="2020-01-01",
+            edited_by=user,
+            created_by=user,
+        ).characters.add(character)
+    HistoricalRecords.context.request = website_request
+    character.delete()
+    changeset = ChangeSet.objects.get(content_type__model="character")
+
+    with django_assert_max_num_queries(25):
+        approve(changeset, reviewer)

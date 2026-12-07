@@ -1,10 +1,14 @@
 """Replaced and deleted images are removed only once the transaction commits."""
 
 import pytest
+from django.contrib import admin
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from comicsdb.admin.issue import IssueAdmin
 from comicsdb.files import delete_file_on_commit
+from comicsdb.models import Imprint, Issue, Publisher, Series, Universe
 from comicsdb.models.arc import Arc
+from comicsdb.models.series import SeriesType
 
 
 @pytest.fixture
@@ -66,3 +70,71 @@ def test_upload_stored_over_the_old_file_is_kept(arc, django_capture_on_commit_c
         delete_file_on_commit(old, arc)
 
     assert old.storage.exists(old.name)
+
+
+@pytest.mark.parametrize("model_name", ["Imprint", "Universe"])
+def test_imprint_and_universe_images_deleted_with_them(
+    media_root, create_user, model_name, django_capture_on_commit_callbacks
+):
+    user = create_user()
+    publisher = Publisher.objects.create(
+        name="DC Comics", slug="dc-comics", edited_by=user, created_by=user
+    )
+    model = Imprint if model_name == "Imprint" else Universe
+    obj = model.objects.create(
+        name="Vertigo",
+        slug="vertigo",
+        publisher=publisher,
+        image=_image("logo.gif"),
+        edited_by=user,
+        created_by=user,
+    )
+    storage, path = obj.image.storage, obj.image.name
+
+    with django_capture_on_commit_callbacks(execute=True):
+        obj.delete()
+
+    assert not storage.exists(path)
+
+
+def test_remove_cover_admin_action_deletes_on_commit(
+    media_root, create_user, rf, django_capture_on_commit_callbacks
+):
+    user = create_user(is_superuser=True, is_staff=True)
+    publisher = Publisher.objects.create(
+        name="DC Comics", slug="dc-comics", edited_by=user, created_by=user
+    )
+    series = Series.objects.create(
+        name="Final Crisis",
+        slug="final-crisis",
+        publisher=publisher,
+        volume="1",
+        year_began=2008,
+        series_type=SeriesType.objects.get(name="Single Issue"),
+        status=Series.Status.COMPLETED,
+        edited_by=user,
+        created_by=user,
+    )
+    issue = Issue.objects.create(
+        series=series,
+        number="1",
+        cover_date="2008-07-01",
+        image=_image("cover.gif"),
+        edited_by=user,
+        created_by=user,
+    )
+    storage, path = issue.image.storage, issue.image.name
+    request = rf.post("/")
+    request.user = user
+    model_admin = IssueAdmin(Issue, admin.site)
+    model_admin.message_user = lambda *args, **kwargs: None
+
+    with django_capture_on_commit_callbacks() as callbacks:
+        model_admin.remove_cover(request, Issue.objects.filter(pk=issue.pk))
+        assert storage.exists(path)  # Not before the change commits.
+
+    for callback in callbacks:
+        callback()
+    issue.refresh_from_db()
+    assert not issue.image
+    assert not storage.exists(path)
