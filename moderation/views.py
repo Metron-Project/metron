@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.contenttypes.prefetch import GenericPrefetch
 from django.contrib.messages.constants import DEFAULT_TAGS
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -238,8 +238,14 @@ class CommentView(ChangeSetMixin, View):
             )
             form = None
         elif not request.htmx:
-            for error in form.non_field_errors():
-                messages.error(request, error)
+            # The redirect drops the form, so every error goes in a message: a field's
+            # (e.g. a guideline deactivated since the page loaded) named by its label.
+            for name, errors in form.errors.items():
+                for error in errors:
+                    if name == NON_FIELD_ERRORS:
+                        messages.error(request, error)
+                    else:
+                        messages.error(request, f"{form.fields[name].label}: {error}")
         if request.htmx:
             return render(
                 request,

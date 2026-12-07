@@ -240,6 +240,22 @@ def test_empty_comment_refused(changeset, auto_login_user, user_at):
     assert not ReviewComment.objects.exists()
 
 
+def test_comment_field_error_reported_without_htmx(changeset, auto_login_user, user_at):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+    # Deactivated after the reviewer loaded the page.
+    guideline = GuidelineIssue.objects.create(title="Cover date", url="/", active=False)
+
+    response = client.post(
+        reverse("moderation:comment", args=[changeset.pk]),
+        {"body": "", "guideline": guideline.pk},
+        follow=True,
+    )
+
+    messages = [str(message) for message in response.context["messages"]]
+    assert any(message.startswith("Guideline: ") for message in messages)
+    assert not ReviewComment.objects.exists()
+
+
 @pytest.mark.parametrize(
     ("tier", "shown"),
     [(Tier.T1, False), (Tier.T2, True)],

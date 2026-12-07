@@ -6,11 +6,12 @@ from django.urls import reverse
 from django.utils import timezone
 from simple_history.models import HistoricalRecords
 
-from comicsdb.models import Character, Creator, Issue, Publisher, Series
+from comicsdb.models import Arc, Character, Creator, Credits, Issue, Publisher, Series
 from comicsdb.models.credits import Role
 from moderation import conf
 from moderation.models import Tier
 from moderation.services import get_profile, recalculate_tier
+from tests.moderation.helpers import gif
 
 
 @pytest.fixture
@@ -145,3 +146,80 @@ def website_request(moderation_on, rf, user_at):
     # A test client request in the test also clears it (HistoryRequestMiddleware).
     with contextlib.suppress(AttributeError):
         del HistoricalRecords.context.request
+
+
+@pytest.fixture
+def contributor(auto_login_user, user_at):
+    _client, user = auto_login_user(user_at(Tier.T1))
+    return user
+
+
+@pytest.fixture
+def reviewer(user_at):
+    return user_at(Tier.T2)
+
+
+@pytest.fixture
+def other_creator(create_user):
+    user = create_user()
+    return Creator.objects.create(
+        name="Walter Simonson", slug="walter-simonson", edited_by=user, created_by=user
+    )
+
+
+@pytest.fixture
+def credited_issue(issue, creator, other_creator, writer):
+    """``issue`` with two credits, both made before any review began."""
+    for credit_creator in (creator, other_creator):
+        Credits.objects.create(issue=issue, creator=credit_creator).role.add(writer)
+    return issue
+
+
+@pytest.fixture
+def big_edit(moderation_on, contributor, edit_issue, credited_issue, creator, other_creator):
+    """The contributor rewrites the issue's description, adds a character, changes one
+    credit's roles, deletes the other and adds a third.
+    """
+
+    def run(character, writer, artist):
+        changed = Credits.objects.get(issue=credited_issue, creator=creator)
+        deleted = Credits.objects.get(issue=credited_issue, creator=other_creator)
+        new_creator = Creator.objects.create(
+            name="New Creator", slug="new-creator", edited_by=contributor, created_by=contributor
+        )
+        edit_issue(
+            credited_issue,
+            desc="Wrong description",
+            characters=[character.pk],
+            **{
+                "credits-TOTAL_FORMS": "3",
+                "credits-INITIAL_FORMS": "2",
+                "credits-0-id": changed.pk,
+                "credits-0-issue": credited_issue.pk,
+                "credits-0-creator": creator.pk,
+                "credits-0-role": [artist.pk],
+                "credits-1-id": deleted.pk,
+                "credits-1-issue": credited_issue.pk,
+                "credits-1-creator": other_creator.pk,
+                "credits-1-role": [writer.pk],
+                "credits-1-DELETE": "on",
+                "credits-2-creator": new_creator.pk,
+                "credits-2-role": [writer.pk],
+            },
+        )
+        return changed, deleted, new_creator
+
+    return run
+
+
+@pytest.fixture
+def arc_with_image(settings, tmp_path, create_user):
+    settings.MEDIA_ROOT = str(tmp_path)
+    user = create_user()
+    return Arc.objects.create(
+        name="Final Crisis",
+        slug="final-crisis",
+        image=gif("good.gif"),
+        edited_by=user,
+        created_by=user,
+    )

@@ -20,24 +20,36 @@ def keep_replaced_files(instance):
     return any(keep(instance) for keep in KEEP_REPLACED_FILES)
 
 
+def delete_unless_in_use(model, file):
+    """Delete ``file`` and its thumbnails, unless an object of ``model`` still uses it.
+
+    One object's file can be another's too, e.g. when an upload was stored over a file of
+    the same name. Call it once the change that stopped using the file is committed.
+    """
+    if model._base_manager.filter(**{file.field.attname: file.name}).exists():
+        return
+    # Removes its thumbnails as well.
+    delete_image(file)
+
+
 def delete_file_on_commit(old_file, instance):
     """Delete ``old_file``, which ``instance``'s save replaces, once the transaction
     commits.
 
     Deleted at once, a file outlives nothing: if the transaction then rolls back, the
     restored row points at a file that is gone. Outside a transaction it is deleted now.
-    Not deleted if ``keep_replaced_files(instance)``, or if the new upload was stored
-    under the same name, over the old file (media storage overwrites).
+    Not deleted if ``keep_replaced_files(instance)``, if the new upload was stored under
+    the same name, over the old file (media storage overwrites), or if another object of
+    the model still uses the file, e.g. one whose upload was stored over it.
     """
     if keep_replaced_files(instance):
         return
-    field_name = old_file.field.name
+    field = old_file.field
 
     def delete():
-        if getattr(instance, field_name).name == old_file.name:
+        if getattr(instance, field.attname).name == old_file.name:
             return
-        # Removes its thumbnails as well.
-        delete_image(old_file)
+        delete_unless_in_use(type(instance), old_file)
 
     # robust: the change is already saved, so a storage error is logged, not raised, and
     # doesn't stop the other deletions.
@@ -45,15 +57,15 @@ def delete_file_on_commit(old_file, instance):
 
 
 def avoid_overwrite(instance, field_name="image"):
-    """Give a new upload to ``instance`` a unique name if its path is taken and the file
-    there must be kept (``keep_replaced_files``).
+    """Give a new upload to ``instance`` a unique name if its path is taken.
 
     Media storage overwrites a file uploaded under a name in use, e.g. a second
-    ``cover.jpg`` the same day. That would destroy the file a revert needs. Call it in
-    ``save()``, before the file is stored.
+    ``cover.jpg`` the same day. That would replace another object's file, or one kept so
+    a pending change can be reverted. Whoever uploads, the file there may be needed, so
+    the new upload is always renamed. Call it in ``save()``, before the file is stored.
     """
     file = getattr(instance, field_name)
-    if not file or file._committed or not keep_replaced_files(instance):
+    if not file or file._committed:
         return
     field = file.field
     if field.storage.exists(field.generate_filename(instance, file.name)):

@@ -74,6 +74,36 @@ def test_upload_stored_over_the_old_file_is_kept(arc, django_capture_on_commit_c
     assert old.storage.exists(old.name)
 
 
+@pytest.fixture
+def other_arc_sharing_the_image(arc, create_user):
+    """Another arc using ``arc``'s file, as when an upload was stored over it."""
+    user = create_user()
+    other = Arc.objects.create(name="Other", slug="other", edited_by=user, created_by=user)
+    Arc.objects.filter(pk=other.pk).update(image=arc.image.name)
+    return other
+
+
+@pytest.mark.usefixtures("other_arc_sharing_the_image")
+def test_replaced_image_another_object_uses_is_kept(arc, django_capture_on_commit_callbacks):
+    old = arc.image.name
+
+    with django_capture_on_commit_callbacks(execute=True):
+        arc.image = _image("new.gif")
+        arc.save()
+
+    assert arc.image.storage.exists(old)
+
+
+@pytest.mark.usefixtures("other_arc_sharing_the_image")
+def test_deleted_objects_image_another_object_uses_is_kept(arc, django_capture_on_commit_callbacks):
+    name, storage = arc.image.name, arc.image.storage
+
+    with django_capture_on_commit_callbacks(execute=True):
+        arc.delete()
+
+    assert storage.exists(name)
+
+
 @pytest.mark.parametrize("model_name", ["Imprint", "Universe"])
 def test_imprint_and_universe_images_deleted_with_them(
     media_root, create_user, model_name, django_capture_on_commit_callbacks

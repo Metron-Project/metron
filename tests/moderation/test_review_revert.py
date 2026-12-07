@@ -1,0 +1,329 @@
+"""Reverting live changesets."""
+
+import re
+from unittest.mock import patch
+
+import pytest
+from django.db import OperationalError, connection
+from django.test.utils import CaptureQueriesContext
+from simple_history.models import HistoricalRecords
+
+from comicsdb.models import Character, Credits, Issue, Series
+from moderation import conf, diff, revert
+from moderation.models import ChangeSet, ScoreEvent, Tier
+from moderation.review import ReviewError, revert_changeset
+from moderation.scoring import score_changes
+from moderation.services import get_profile
+from tests.moderation.helpers import changeset_for, role_ids
+
+
+def test_revert_restores_fields_m2m_and_children(
+    big_edit, credited_issue, character, writer, artist, reviewer
+):
+    changed, deleted, new_creator = big_edit(character, writer, artist)
+    changeset = changeset_for(credited_issue)
+    accuracy_before = get_profile(changeset.contributor).accuracy
+
+    warnings = revert_changeset(changeset, reviewer, seen_refs=len(changeset.history_refs))
+
+    assert warnings == []
+    issue = Issue.objects.get(pk=credited_issue.pk)
+    assert issue.desc == ""
+    assert not issue.characters.exists()
+    assert issue.edited_by == reviewer
+    assert role_ids(Credits.objects.get(pk=changed.pk)) == {writer.pk}
+    recreated = Credits.objects.get(pk=deleted.pk)
+    assert role_ids(recreated) == {writer.pk}
+    assert not Credits.objects.filter(issue=issue, creator=new_creator).exists()
+
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.REVERTED
+    assert changeset.reviewer == reviewer
+    assert get_profile(changeset.contributor).accuracy == accuracy_before - conf.get(
+        "PENALTY_REJECTED"
+    )
+    assert ScoreEvent.objects.filter(changeset=changeset, reason=ScoreEvent.Reason.REVERTED)
+    record = issue.history.first()
+    assert record.history_user == reviewer
+    assert record.history_change_reason == f"Reverted in review #{changeset.pk}"
+    # The revert itself isn't queued for review.
+    assert not ChangeSet.objects.filter(status=ChangeSet.Status.PENDING).exists()
+
+
+def test_revert_deletes_created_objects(series, creator, reviewer, website_request):
+    contributor = website_request.user
+    issue = Issue.objects.create(
+        series=series,
+        number="99",
+        cover_date="2020-01-01",
+        edited_by=contributor,
+        created_by=contributor,
+    )
+    Credits.objects.create(issue=issue, creator=creator)
+    changeset = changeset_for(issue)
+    # Series, number and cover date (the rest are left empty or at their defaults), and
+    # the credit.
+    assert score_changes(changeset) == 3 + 1
+
+    revert_changeset(changeset, reviewer)
+
+    assert not Issue.objects.filter(pk=issue.pk).exists()
+    assert not Credits.objects.filter(issue_id=issue.pk).exists()
+    deletion = Issue.history.filter(id=issue.pk, history_type="-").get()
+    assert deletion.history_user == reviewer
+    assert deletion.history_change_reason == f"Reverted in review #{changeset.pk}"
+
+
+def test_revert_refused_on_conflict(issue, reviewer, create_user, website_request):
+    issue.title = "Contributor's title"
+    issue.save()
+    changeset = changeset_for(issue)
+    # Someone else changes the same field afterwards.
+    issue._history_user = create_user(is_superuser=True)
+    issue.title = "Someone else's title"
+    issue.save()
+
+    with pytest.raises(ReviewError, match="same fields"):
+        revert_changeset(changeset, reviewer)
+
+    issue.refresh_from_db()
+    assert issue.title == "Someone else's title"
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.PENDING
+    assert not ScoreEvent.objects.exists()
+
+
+def test_revert_keeps_later_edits_to_other_fields(issue, reviewer, create_user, website_request):
+    issue.title = "Contributor's title"
+    issue.save()
+    changeset = changeset_for(issue)
+    issue._history_user = create_user(is_superuser=True)
+    issue.desc = "Someone else's description"
+    issue.save()
+
+    revert_changeset(changeset, reviewer)
+
+    issue.refresh_from_db()
+    assert issue.title == ""
+    assert issue.desc == "Someone else's description"
+
+
+def test_revert_restores_a_deleted_characters_links(character, issue, reviewer, website_request):
+    website_request_user = website_request.user
+    del HistoricalRecords.context.request  # Linking it isn't part of the change.
+    issue.characters.add(character)
+    HistoricalRecords.context.request = website_request
+    character._history_user = website_request_user
+    character_pk = character.pk
+
+    character.delete()
+    changeset = ChangeSet.objects.get(object_id=character_pk, content_type__model="character")
+
+    revert_changeset(changeset, reviewer)
+
+    restored = Character.objects.get(pk=character_pk)
+    assert list(issue.characters.all()) == [restored]
+
+
+def test_revert_recreates_a_deleted_creators_credits(
+    issue, creator, writer, reviewer, website_request
+):
+    credit = Credits.objects.create(issue=issue, creator=creator)
+    credit.role.add(writer)
+    ChangeSet.objects.all().delete()
+    creator_pk, credit_pk = creator.pk, credit.pk
+
+    creator.delete()
+    changeset = ChangeSet.objects.get()
+
+    warnings = revert_changeset(changeset, reviewer)
+
+    assert warnings == []  # Creators have nothing without history to lose.
+    restored = Credits.objects.get(pk=credit_pk)
+    assert restored.creator_id == creator_pk
+    assert role_ids(restored) == {writer.pk}
+
+
+def test_own_reprint_link_elsewhere_does_not_block_revert(issue, series, reviewer, website_request):
+    user = website_request.user
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    ChangeSet.objects.all().delete()
+    issue.desc = "Contributor's description"
+    issue.save()
+    issue_changeset = changeset_for(issue)
+    # The contributor then links the other issue to this one, from the other issue.
+    other.reprints.add(issue)
+
+    revert_changeset(issue_changeset, reviewer)
+
+    issue.refresh_from_db()
+    assert issue.desc == ""
+    assert list(issue.reprints.all()) == [other]
+
+
+def test_revert_refused_when_deleting_would_remove_others_records(
+    series, creator, reviewer, create_user, website_request
+):
+    user = website_request.user
+    created = Issue.objects.create(
+        series=series, number="7", cover_date="2020-01-01", edited_by=user, created_by=user
+    )
+    changeset = changeset_for(created)
+    # A trusted editor adds a credit to the new issue (not part of the changeset).
+    del HistoricalRecords.context.request
+    Credits.objects.create(issue=created, creator=creator)
+    HistoricalRecords.context.request = website_request
+
+    with pytest.raises(ReviewError, match="would also delete"):
+        revert_changeset(changeset, reviewer)
+
+    assert Issue.objects.filter(pk=created.pk).exists()
+
+
+def test_revert_of_a_deleted_issue_warns_about_untracked_records(issue, reviewer, website_request):
+    issue_pk = issue.pk
+    issue.delete()
+    changeset = changeset_for(Issue(pk=issue_pk))
+
+    warnings = revert_changeset(changeset, reviewer)
+
+    assert Issue.objects.filter(pk=issue_pk).exists()
+    assert len(warnings) == 1
+    assert "collection items" in warnings[0]
+    assert "reading list items" in warnings[0]
+
+
+def test_edits_saved_in_between_are_not_the_contributors(issue, reviewer, user_at, website_request):
+    contributor = website_request.user
+    issue.title = "Contributor's title"
+    issue.save()
+    # Another T1 user changes the description between the contributor's saves...
+    website_request.user = user_at(Tier.T1)
+    issue.desc = "Someone else's description"
+    issue.save()
+    # ...and the contributor's next save carries it over unchanged.
+    website_request.user = contributor
+    issue.save()
+    changeset = ChangeSet.objects.get(object_id=issue.pk, contributor=contributor)
+
+    root = diff.object_changes(changeset)[0]
+    assert [change.field for change in root.changes] == ["title"]
+    assert not root.conflicted
+    assert score_changes(changeset) == 1
+
+    revert_changeset(changeset, reviewer)
+
+    issue.refresh_from_db()
+    assert issue.title == ""
+    assert issue.desc == "Someone else's description"
+
+
+def test_revert_refused_when_deleting_would_remove_others_links(issue, reviewer, website_request):
+    created = Character.objects.create(
+        name="New", slug="new", edited_by=website_request.user, created_by=website_request.user
+    )
+    changeset = changeset_for(created)
+    # A trusted editor links an issue to it, which records history on the issue only.
+    del HistoricalRecords.context.request
+    issue.characters.add(created)
+    HistoricalRecords.context.request = website_request
+
+    with pytest.raises(ReviewError, match="links from issues"):
+        revert_changeset(changeset, reviewer)
+
+    assert list(issue.characters.all()) == [created]
+
+
+def test_revert_refused_when_a_restored_reference_is_gone(
+    issue, series, publisher, single_issue_type, reviewer, create_user, website_request
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    new_series = Series.objects.create(
+        name="New Series",
+        slug="new-series",
+        publisher=publisher,
+        volume="1",
+        year_began=2010,
+        series_type=single_issue_type,
+        status=Series.Status.COMPLETED,
+        edited_by=user,
+        created_by=user,
+    )
+    HistoricalRecords.context.request = website_request
+    issue.series = new_series
+    issue.save()
+    changeset = changeset_for(issue)
+    # An admin then deletes the issue's old series, now empty.
+    del HistoricalRecords.context.request
+    series.delete()
+    HistoricalRecords.context.request = website_request
+
+    with pytest.raises(ReviewError, match="clash"):
+        revert_changeset(changeset, reviewer)
+
+    issue.refresh_from_db()
+    assert issue.series == new_series
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.PENDING
+
+
+def test_revert_locks_every_changed_object_before_the_changeset(
+    issue, series, reviewer, website_request
+):
+    user = website_request.user
+    del HistoricalRecords.context.request
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    HistoricalRecords.context.request = website_request
+    issue.reprints.add(other)  # Changes both issues.
+    changeset = changeset_for(issue)
+
+    with CaptureQueriesContext(connection) as queries:
+        revert_changeset(changeset, reviewer)
+
+    locks = [q["sql"] for q in queries if "FOR UPDATE" in q["sql"]]
+    changeset_lock = next(i for i, sql in enumerate(locks) if "moderation_changeset" in sql)
+    issue_locks = locks[:changeset_lock]
+    locked_pks = {
+        int(pk)
+        for sql in issue_locks
+        if '"comicsdb_issue"' in sql
+        for found in re.findall(r"IN \(([\d, ]+)\)", sql)
+        for pk in found.split(",")
+    }
+    assert {issue.pk, other.pk} <= locked_pks
+
+
+class _DeadlockError(Exception):
+    sqlstate = "40P01"
+
+
+def _deadlock(*args, **kwargs):
+    error = OperationalError("deadlock detected")
+    error.__cause__ = _DeadlockError()
+    raise error
+
+
+def test_revert_reports_a_deadlock_apart_from_a_clash(issue, reviewer, website_request):
+    issue.title = "Contributor's title"
+    issue.save()
+    changeset = changeset_for(issue)
+
+    with (
+        patch.object(revert, "_undo", _deadlock),
+        pytest.raises(ReviewError, match="same moment"),
+    ):
+        revert_changeset(changeset, reviewer)
+
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.PENDING
+    assert not ScoreEvent.objects.exists()
+
+
+def test_other_database_errors_are_not_lock_conflicts():
+    error = OperationalError("connection lost")
+    assert not revert.is_lock_conflict(error)

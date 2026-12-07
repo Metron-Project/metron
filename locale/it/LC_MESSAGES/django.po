@@ -7862,6 +7862,10 @@ msgid ""
 "It can't be reverted, because the earlier values clash with current data."
 msgstr "Non può essere annullato, perché i valori precedenti sono in conflitto con i dati attuali."
 
+#: moderation/review.py
+msgid "Someone else was saving related records at the same moment. Try again."
+msgstr "Qualcun altro stava salvando record correlati nello stesso momento. Riprova."
+
 #: moderation/review.py:38
 msgid "You can't review this change."
 msgstr "Non puoi revisionare questa modifica."

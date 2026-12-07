@@ -37,6 +37,18 @@ LOGGER = logging.getLogger(__name__)
 KEPT_FIELDS = frozenset({"created_on", "created_by", "edited_by"})
 
 
+#: Postgres errors from rows locked by another transaction, not from the data:
+#: deadlock_detected, serialization_failure and lock_not_available.
+LOCK_CONFLICT_CODES = frozenset({"40P01", "40001", "55P03"})
+
+
+def is_lock_conflict(exc):
+    """Whether the ``DatabaseError`` ``exc`` came from a lock conflict, e.g. a deadlock."""
+    cause = exc.__cause__
+    code = getattr(cause, "sqlstate", None) or getattr(cause, "pgcode", None)
+    return code in LOCK_CONFLICT_CODES
+
+
 class RevertRefusedError(Exception):
     """The changeset can't be reverted; the message says why, for the reviewer."""
 
@@ -287,6 +299,8 @@ def revert(changeset, reviewer, objects=None):
             _("It can't be reverted, because other records now depend on what it created.")
         ) from exc
     except DatabaseError as exc:  # An IntegrityError: a slug taken, an object gone, ...
+        if is_lock_conflict(exc):
+            raise  # Not a clash with the data; the caller reports it.
         LOGGER.warning("Reverting changeset #%s failed: %s", changeset.pk, exc)
         raise RevertRefusedError(
             _("It can't be reverted, because the earlier values clash with current data.")
