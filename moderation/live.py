@@ -242,7 +242,7 @@ def track_records(records):
         _append(user, root_model, root_pk, base_date, refs)
 
 
-def is_reviewed_edit(instance):
+def is_reviewed_edit(instance, origin=None):
     """Whether an edit of ``instance`` now is reviewed after going live, so the files it
     replaces or deletes must be kept until it is reviewed (a revert puts them back).
     Registered in ``comicsdb.files.KEEP_REPLACED_FILES``.
@@ -251,6 +251,12 @@ def is_reviewed_edit(instance):
     a file is kept only when a changeset will refer to it (and ``moderation.files``
     cleans it up once the changeset is decided): by the user the record is written
     under, and not when the save writes no history.
+
+    Args:
+        origin: For a deletion, what ``delete()`` was called on (``pre_delete``'s
+            ``origin``). The deletion of an object it cascades to is queued with the
+            origin (``_deleted_root``), so it is the origin's model whose edits decide,
+            e.g. a deleted series' issue covers are kept if series edits are reviewed.
     """
     request = _queued_request()
     if request is None or not _writes_history(instance):
@@ -258,7 +264,11 @@ def is_reviewed_edit(instance):
     root = root_of(instance)
     if root is None or root[1] is None:
         return False
-    return _is_queued(request, _history_user(instance, request), root[0])
+    root_model = root[0]
+    origin_model = origin.model if isinstance(origin, QuerySet) else type(origin)
+    if origin is not None and is_root_model(origin_model):
+        root_model = origin_model
+    return _is_queued(request, _history_user(instance, request), root_model)
 
 
 def _writes_history(instance):
@@ -360,15 +370,17 @@ def _deleted_root(record, state):
 def record_live_change(sender, instance, history_instance, **kwargs):
     """``post_create_historical_record`` receiver: queue the record for review."""
     root = None
+    request = _current_request()
+    deleting = request is not None and _deleting(state := _state(request))
     if (cause := getattr(instance, "_history_cause", None)) is not None:
         root = root_of(cause)
         if root is None:
             return
-    elif (
-        history_instance.history_type == "-"
-        and (request := _current_request()) is not None
-        and _deleting(state := _state(request))
-    ):
+        # Caused by an object a delete cascaded to (e.g. the reprint link a deleted
+        # series' issue had to an issue elsewhere): reviewed with the delete's origin.
+        if deleting and root in state.parents:
+            root = _owner(root, state) or root
+    elif history_instance.history_type == "-" and deleting:
         root = _deleted_root(history_instance, state)
     track_record(history_instance, root)
 

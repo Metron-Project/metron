@@ -7848,6 +7848,13 @@ msgid ""
 "history and couldn't be restored."
 msgstr "%(object)s è stato ricreato, ma gli eventuali %(kinds)s eliminati insieme a esso non hanno una cronologia delle modifiche e non è stato possibile ripristinarli."
 
+#: moderation/revert.py
+#, python-format
+msgid ""
+"%(object)s was recreated, but any %(kinds)s that were linked to it were "
+"unlinked without edit history, so they couldn't be linked again."
+msgstr "%(object)s è stato ricreato, ma gli eventuali %(kinds)s collegati a esso sono stati scollegati senza cronologia delle modifiche, quindi non è stato possibile ricollegarli."
+
 #: moderation/revert.py:259
 msgid ""
 "It can't be reverted, because other records now depend on what it created."

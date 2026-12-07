@@ -9,15 +9,19 @@ from django.db import transaction
 from django.utils.crypto import get_random_string
 from sorl.thumbnail import delete as delete_image
 
-#: Callables ``(instance) -> bool``. When any returns True, a file an edit of
-#: ``instance`` replaces or deletes is kept: the review system registers one, so an edit
-#: still waiting for review can be reverted with its files.
+#: Callables ``(instance, origin=None) -> bool``. When any returns True, a file an edit
+#: of ``instance`` replaces or deletes is kept: the review system registers one, so an
+#: edit still waiting for review can be reverted with its files.
 KEEP_REPLACED_FILES = []
 
 
-def keep_replaced_files(instance):
-    """Whether files an edit of ``instance`` replaces or deletes must be kept for now."""
-    return any(keep(instance) for keep in KEEP_REPLACED_FILES)
+def keep_replaced_files(instance, origin=None):
+    """Whether files an edit of ``instance`` replaces or deletes must be kept for now.
+
+    ``origin``, for a deletion, is what ``delete()`` was called on (``pre_delete``'s
+    ``origin``): ``instance`` itself, a queryset, or an object the delete cascaded from.
+    """
+    return any(keep(instance, origin=origin) for keep in KEEP_REPLACED_FILES)
 
 
 def delete_unless_in_use(model, file):

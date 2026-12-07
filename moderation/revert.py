@@ -15,6 +15,7 @@ from collections import Counter
 
 from django.db import DatabaseError, router, transaction
 from django.db.models import (
+    CASCADE,
     DO_NOTHING,
     PROTECT,
     RESTRICT,
@@ -96,6 +97,16 @@ def _deleted_elsewhere(changes, keys):
                     ] += 1
             elif (model, instance.pk) not in keys:
                 found[str(model._meta.verbose_name_plural)] += 1
+    # Objects a SET_NULL (or SET_DEFAULT, SET) relation would unlink, e.g. the series of
+    # a created imprint another editor has since put series in: written without history.
+    for (field, _value), batches in collector.field_updates.items():
+        for batch in batches:
+            for instance in batch:
+                if (field.model, instance.pk) not in keys:
+                    found[
+                        _("links from %(models)s")
+                        % {"models": str(field.model._meta.verbose_name_plural).lower()}
+                    ] += 1
     return found
 
 
@@ -203,9 +214,22 @@ def _untracked_dependents(model):
         if rel.many_to_many:
             if not rel.through._meta.auto_created:
                 continue  # Listed through its link model's foreign key instead.
-        elif rel.on_delete in (DO_NOTHING, PROTECT, RESTRICT):
-            continue  # Left alone, or would have blocked the delete.
+        elif rel.on_delete is not CASCADE:
+            continue  # Left alone, unlinked (``_unlinked_dependents``), or blocking.
         names.add(str(related._meta.verbose_name_plural).lower())
+    return sorted(names)
+
+
+def _unlinked_dependents(model):
+    """The kinds of records a delete of a ``model`` object unlinks, tracked or not, e.g.
+    an imprint's series: a SET_NULL (or SET_DEFAULT, SET) relation is applied with an
+    update that writes no history, so a revert can't tell which to link again.
+    """
+    names = set()
+    for rel in model._meta.related_objects:
+        if rel.many_to_many or rel.on_delete in (CASCADE, DO_NOTHING, PROTECT, RESTRICT):
+            continue
+        names.add(str(rel.related_model._meta.verbose_name_plural).lower())
     return sorted(names)
 
 
@@ -216,6 +240,14 @@ def _recreate(changes, reviewer, reason, warnings):
             _(
                 "%(object)s was recreated, but any %(kinds)s deleted with it have no edit "
                 "history and couldn't be restored."
+            )
+            % {"object": _describe(changes), "kinds": ", ".join(kinds)}
+        )
+    if kinds := _unlinked_dependents(changes.model):
+        warnings.append(
+            _(
+                "%(object)s was recreated, but any %(kinds)s that were linked to it were "
+                "unlinked without edit history, so they couldn't be linked again."
             )
             % {"object": _describe(changes), "kinds": ", ".join(kinds)}
         )

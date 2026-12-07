@@ -8,7 +8,7 @@ from django.db import OperationalError, connection
 from django.test.utils import CaptureQueriesContext
 from simple_history.models import HistoricalRecords
 
-from comicsdb.models import Character, Credits, Issue, Series
+from comicsdb.models import Character, Credits, Imprint, Issue, Series
 from moderation import conf, diff, revert
 from moderation.models import ChangeSet, ScoreEvent, Tier
 from moderation.review import ReviewError, revert_changeset
@@ -400,3 +400,49 @@ def test_revert_of_a_series_delete_brings_back_its_issues(
     assert list(restored.credits_set.values_list("creator", flat=True)) == [creator.pk]
     # The reviewer is told what couldn't come back with it.
     assert any(f"#{issue_pk} was recreated" in warning for warning in warnings)
+
+
+@pytest.fixture
+def imprint(publisher, website_request):
+    """An imprint the T1 contributor created."""
+    return Imprint.objects.create(
+        name="Vertigo",
+        slug="vertigo",
+        publisher=publisher,
+        edited_by=website_request.user,
+        created_by=website_request.user,
+    )
+
+
+def test_revert_of_an_imprint_delete_warns_its_series_stay_unlinked(
+    imprint, series, user_at, website_request
+):
+    del HistoricalRecords.context.request
+    series.imprint = imprint
+    series.save()
+    HistoricalRecords.context.request = website_request
+    ChangeSet.objects.all().delete()
+    imprint_pk = imprint.pk
+    imprint.delete()
+
+    warnings = revert_changeset(ChangeSet.objects.get(), user_at(Tier.T3))
+
+    assert Imprint.objects.filter(pk=imprint_pk).exists()
+    assert any("series that were linked to it were unlinked" in w for w in warnings)
+
+
+def test_revert_of_a_created_imprint_others_linked_series_to_is_refused(
+    imprint, series, user_at, website_request
+):
+    changeset = changeset_for(imprint)
+    # Another editor puts a series in the new imprint.
+    del HistoricalRecords.context.request
+    series.imprint = imprint
+    series.save()
+    HistoricalRecords.context.request = website_request
+
+    with pytest.raises(ReviewError, match="links from series"):
+        revert_changeset(changeset, user_at(Tier.T3))
+
+    series.refresh_from_db()
+    assert series.imprint == imprint

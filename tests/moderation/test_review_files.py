@@ -5,7 +5,7 @@ from pathlib import Path
 from simple_history.models import HistoricalRecords
 
 from comicsdb.files import avoid_overwrite
-from comicsdb.models import Arc, Character
+from comicsdb.models import Arc, Character, Issue
 from moderation.models import ChangeSet, Tier
 from moderation.review import approve, revert_changeset
 from tests.moderation.helpers import changeset_for, gif, replace_image
@@ -168,3 +168,30 @@ def test_cleanup_keeps_a_file_another_object_uses(
         approve(changeset, reviewer)
 
     assert arc.image.storage.exists(shared)
+
+
+def test_a_cascaded_deletes_images_are_kept_for_the_origins_review(
+    settings,
+    tmp_path,
+    series,
+    issue,
+    user_at,
+    django_capture_on_commit_callbacks,
+    website_request,
+):
+    """Series edits are reviewed even when the editor's issue edits aren't (T2)."""
+    settings.MEDIA_ROOT = str(tmp_path)
+    issue.image = gif("cover.gif")
+    issue.save()
+    cover = issue.image.name
+    ChangeSet.objects.all().delete()
+    website_request.user = user_at(Tier.T2)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        series.delete()
+
+    assert issue.image.storage.exists(cover)
+    changeset = ChangeSet.objects.get()
+    warnings = revert_changeset(changeset, user_at(Tier.T3))
+    assert Issue.objects.get(pk=issue.pk).image.name == cover
+    assert not any("Cover" in warning for warning in warnings)

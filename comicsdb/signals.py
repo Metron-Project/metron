@@ -13,11 +13,11 @@ from comicsdb.m2m_changes import changed_pks
 LOGGER = logging.getLogger(__name__)
 
 
-def pre_delete_image(sender, instance, **kwargs):
+def pre_delete_image(sender, instance, origin=None, **kwargs):
     """Delete the image and its thumbnails once the delete commits, so a delete that is
     rolled back keeps them. Kept for now if ``keep_replaced_files`` says so, and kept if
     another object still uses the file."""
-    if instance.image and not keep_replaced_files(instance):
+    if instance.image and not keep_replaced_files(instance, origin=origin):
         transaction.on_commit(partial(delete_unless_in_use, sender, instance.image), robust=True)
 
 

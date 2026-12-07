@@ -11,7 +11,7 @@ from django.urls import reverse
 from rest_framework import status
 from simple_history.models import HistoricalRecords
 
-from comicsdb.models import Character, Creator, Credits, Genre, Issue
+from comicsdb.models import Character, Creator, Credits, Genre, Issue, Series
 from comicsdb.services import copy_credits
 from moderation.context import suppress_changesets
 from moderation.live import is_reviewed_edit
@@ -191,6 +191,37 @@ def test_a_deleted_series_issues_go_with_the_series(
         record = Issue.history.get(id=deleted.pk, history_type="-")
         assert ("comicsdb.historicalissue", record.history_id) in refs
     assert any(label == "comicsdb.historicalcredits" for label, _id in refs)
+
+
+def test_a_cascaded_issues_links_elsewhere_go_with_the_series(
+    moderation_on, series, publisher, single_issue_type, issue, create_user, website_request
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    elsewhere = Series.objects.create(
+        name="Elsewhere",
+        slug="elsewhere",
+        publisher=publisher,
+        volume="1",
+        year_began=2010,
+        series_type=single_issue_type,
+        status=Series.Status.COMPLETED,
+        edited_by=user,
+        created_by=user,
+    )
+    reprinted = Issue.objects.create(
+        series=elsewhere, number="1", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    issue.reprints.add(reprinted)
+    HistoricalRecords.context.request = website_request
+
+    series.delete()
+
+    # The unlink recorded on the issue elsewhere is part of the series' changeset too.
+    changeset = ChangeSet.objects.get()
+    assert changeset.content_type.model == "series"
+    unlinked = reprinted.history.latest()
+    assert ["comicsdb.historicalissue", unlinked.history_id] in changeset.history_refs
 
 
 def test_a_queryset_delete_gives_each_object_its_changeset(
