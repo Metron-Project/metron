@@ -7841,19 +7841,27 @@ msgid ""
 "kept."
 msgstr "Il campo %(field)s precedente di %(object)s non esiste più, quindi è stato mantenuto quello attuale."
 
-#: moderation/revert.py:179
+#: moderation/revert.py
 #, python-format
 msgid ""
-"%(object)s was recreated, but any %(kinds)s deleted with it have no edit "
+"%(objects)s was recreated, but any %(kinds)s deleted with it have no edit "
 "history and couldn't be restored."
-msgstr "%(object)s è stato ricreato, ma gli eventuali %(kinds)s eliminati insieme a esso non hanno una cronologia delle modifiche e non è stato possibile ripristinarli."
+msgid_plural ""
+"%(objects)s were recreated, but any %(kinds)s deleted with them have no edit "
+"history and couldn't be restored."
+msgstr[0] "%(objects)s è stato ricreato, ma gli eventuali %(kinds)s eliminati insieme a esso non hanno una cronologia delle modifiche e non è stato possibile ripristinarli."
+msgstr[1] "%(objects)s sono stati ricreati, ma gli eventuali %(kinds)s eliminati insieme a essi non hanno una cronologia delle modifiche e non è stato possibile ripristinarli."
 
 #: moderation/revert.py
 #, python-format
 msgid ""
-"%(object)s was recreated, but any %(kinds)s that were linked to it were "
+"%(objects)s was recreated, but any %(kinds)s that were linked to it were "
 "unlinked without edit history, so they couldn't be linked again."
-msgstr "%(object)s è stato ricreato, ma gli eventuali %(kinds)s collegati a esso sono stati scollegati senza cronologia delle modifiche, quindi non è stato possibile ricollegarli."
+msgid_plural ""
+"%(objects)s were recreated, but any %(kinds)s that were linked to them were "
+"unlinked without edit history, so they couldn't be linked again."
+msgstr[0] "%(objects)s è stato ricreato, ma gli eventuali %(kinds)s collegati a esso sono stati scollegati senza cronologia delle modifiche, quindi non è stato possibile ricollegarli."
+msgstr[1] "%(objects)s sono stati ricreati, ma gli eventuali %(kinds)s collegati a essi sono stati scollegati senza cronologia delle modifiche, quindi non è stato possibile ricollegarli."
 
 #: moderation/revert.py:259
 msgid ""

@@ -1,5 +1,7 @@
 """Review decisions on live changesets: approve, revert and comment."""
 
+from contextlib import contextmanager
+
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -15,6 +17,12 @@ class ReviewError(Exception):
 
 class StaleReviewError(ReviewError):
     """The contributor has changed more since the reviewer loaded the changeset."""
+
+
+def _stale():
+    return StaleReviewError(
+        _("The contributor has made more changes since you opened this page. Review them too.")
+    )
 
 
 def _check_reviewable(changeset, reviewer):
@@ -47,9 +55,7 @@ def _lock_for_review(changeset, reviewer, seen_refs):
     )
     _check_reviewable(locked, reviewer)
     if seen_refs is not None and seen_refs != len(locked.history_refs):
-        raise StaleReviewError(
-            _("The contributor has made more changes since you opened this page. Review them too.")
-        )
+        raise _stale()
     return locked
 
 
@@ -106,13 +112,36 @@ def _close(changeset, reviewer, status, points=0):
     )
 
 
+@contextmanager
+def _lock_conflicts_reported():
+    """Turn a lock conflict (a deadlock, a serialization failure) into a ``ReviewError``.
+
+    A decision locks the object, the changeset and the contributor's profile, and a
+    revert's signals update related rows too (a reprint's other issue, an issue's
+    characters, ...), which a concurrent edit or review may hold, so a deadlock can't be
+    ruled out. It isn't a clash with the data: the reviewer can just retry.
+    """
+    try:
+        yield
+    except DatabaseError as exc:
+        if not revert.is_lock_conflict(exc):
+            raise
+        raise ReviewError(
+            _("Someone else was saving related records at the same moment. Try again.")
+        ) from exc
+
+
 def approve(changeset, reviewer, seen_refs=None):
     """Approve a live changeset and award its contributor the points it earns.
 
     Returns:
         The points awarded.
+
+    Raises:
+        ReviewError: The changeset can't be reviewed, or another save locked the same
+            rows at the same moment (try again).
     """
-    with transaction.atomic():
+    with _lock_conflicts_reported(), transaction.atomic():
         _reviewable_now(changeset, reviewer)
         locked = _lock_for_review(changeset, reviewer, seen_refs)
         objects = diff.object_changes(locked)
@@ -135,38 +164,30 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
         ReviewError: The changeset can't be reviewed, or reverted, or another save
             locked the same rows at the same moment (try again).
     """
-    try:
-        with transaction.atomic():
-            current = _reviewable_now(changeset, reviewer)
-            # Every object the revert writes, before the changeset's row, so the order is
-            # the same as an edit's: objects, then changeset.
-            _lock_objects(current)
-            locked = _lock_for_review(changeset, reviewer, seen_refs)
-            # Any objects added to the changeset since the first lock; usually none.
-            _lock_objects(locked)
-            objects = diff.object_changes(locked)
-            try:
-                warnings = revert.revert(locked, reviewer, objects)
-            except revert.RevertRefusedError as exc:
-                raise ReviewError(str(exc)) from exc
-            # Files the change uploaded, now replaced by the restored ones.
-            files.cleanup(objects, approved=False)
-            scoring.penalize(
-                locked.contributor,
-                ScoreEvent.Reason.REVERTED,
-                conf.get("PENALTY_REJECTED"),
-                locked,
-            )
-            _close(locked, reviewer, ChangeSet.Status.REVERTED)
-    except DatabaseError as exc:
-        # A revert's signals also update related rows (a reprint's other issue, an
-        # issue's characters, ...), which a concurrent edit may hold, so a deadlock can't
-        # be ruled out. It isn't a clash with the data: the reviewer can just retry.
-        if not revert.is_lock_conflict(exc):
-            raise
-        raise ReviewError(
-            _("Someone else was saving related records at the same moment. Try again.")
-        ) from exc
+    with _lock_conflicts_reported(), transaction.atomic():
+        current = _reviewable_now(changeset, reviewer)
+        # Every object the revert writes, before the changeset's row, so the order is
+        # the same as an edit's: objects, then changeset.
+        _lock_objects(current)
+        locked = _lock_for_review(changeset, reviewer, seen_refs)
+        if locked.history_refs != current.history_refs:
+            # Edits added since the objects were locked may have touched others, which
+            # can't be locked now without reversing that order.
+            raise _stale()
+        objects = diff.object_changes(locked)
+        try:
+            warnings = revert.revert(locked, reviewer, objects)
+        except revert.RevertRefusedError as exc:
+            raise ReviewError(str(exc)) from exc
+        # Files the change uploaded, now replaced by the restored ones.
+        files.cleanup(objects, approved=False)
+        scoring.penalize(
+            locked.contributor,
+            ScoreEvent.Reason.REVERTED,
+            conf.get("PENALTY_REJECTED"),
+            locked,
+        )
+        _close(locked, reviewer, ChangeSet.Status.REVERTED)
     changeset.refresh_from_db()
     return warnings
 

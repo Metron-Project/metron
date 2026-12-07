@@ -1,17 +1,19 @@
 """Approving live changesets, and the checks every review decision makes."""
 
+from unittest.mock import patch
+
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from simple_history.models import HistoricalRecords
 
 from comicsdb.models import Credits, Issue
-from moderation import conf, diff
+from moderation import conf, diff, scoring
 from moderation.models import ChangeSet, ScoreEvent
 from moderation.review import ReviewError, approve, revert_changeset
 from moderation.scoring import score_changes
 from moderation.services import get_profile
-from tests.moderation.helpers import changeset_for
+from tests.moderation.helpers import changeset_for, deadlock
 
 
 def test_approve_awards_points(big_edit, credited_issue, character, writer, artist, reviewer):
@@ -159,3 +161,18 @@ def test_a_refused_approval_locks_no_objects(issue, website_request):
         approve(changeset, changeset.contributor)  # Their own change.
 
     assert not [q for q in queries if "FOR UPDATE" in q["sql"]]
+
+
+def test_approve_reports_a_lock_conflict(issue, reviewer, website_request):
+    issue.title = "Contributor's title"
+    issue.save()
+    changeset = changeset_for(issue)
+
+    with (
+        patch.object(scoring, "award_points", deadlock),
+        pytest.raises(ReviewError, match="same moment"),
+    ):
+        approve(changeset, reviewer)
+
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.PENDING

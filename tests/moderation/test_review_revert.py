@@ -9,12 +9,12 @@ from django.test.utils import CaptureQueriesContext
 from simple_history.models import HistoricalRecords
 
 from comicsdb.models import Character, Credits, Imprint, Issue, Series
-from moderation import conf, diff, revert
+from moderation import conf, diff, revert, review
 from moderation.models import ChangeSet, ScoreEvent, Tier
-from moderation.review import ReviewError, revert_changeset
+from moderation.review import ReviewError, StaleReviewError, revert_changeset
 from moderation.scoring import score_changes
 from moderation.services import get_profile
-from tests.moderation.helpers import changeset_for, role_ids
+from tests.moderation.helpers import changeset_for, deadlock, role_ids
 
 
 def test_revert_restores_fields_m2m_and_children(
@@ -298,23 +298,13 @@ def test_revert_locks_every_changed_object_before_the_changeset(
     assert {issue.pk, other.pk} <= locked_pks
 
 
-class _DeadlockError(Exception):
-    sqlstate = "40P01"
-
-
-def _deadlock(*args, **kwargs):
-    error = OperationalError("deadlock detected")
-    error.__cause__ = _DeadlockError()
-    raise error
-
-
-def test_revert_reports_a_deadlock_apart_from_a_clash(issue, reviewer, website_request):
+def test_revert_reports_adeadlock_apart_from_a_clash(issue, reviewer, website_request):
     issue.title = "Contributor's title"
     issue.save()
     changeset = changeset_for(issue)
 
     with (
-        patch.object(revert, "_undo", _deadlock),
+        patch.object(revert, "_undo", deadlock),
         pytest.raises(ReviewError, match="same moment"),
     ):
         revert_changeset(changeset, reviewer)
@@ -446,3 +436,53 @@ def test_revert_of_a_created_imprint_others_linked_series_to_is_refused(
 
     series.refresh_from_db()
     assert series.imprint == imprint
+
+
+def test_revert_of_many_recreated_objects_warns_once_per_model(
+    series, issue, create_user, user_at, website_request
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    for number in range(2, 4):
+        Issue.objects.create(
+            series=series,
+            number=str(number),
+            cover_date=issue.cover_date,
+            edited_by=user,
+            created_by=user,
+        )
+    HistoricalRecords.context.request = website_request
+    ChangeSet.objects.all().delete()
+    series.delete()
+
+    warnings = revert_changeset(ChangeSet.objects.get(), user_at(Tier.T3))
+
+    issue_warnings = [w for w in warnings if "issues were recreated" in w]
+    assert len(issue_warnings) == 1
+    assert issue_warnings[0].startswith("3 issues were recreated")
+    assert not any("Issue #" in w for w in warnings)
+
+
+def test_revert_is_stale_if_the_changeset_grew_while_locking(
+    issue, series, reviewer, create_user, website_request
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    HistoricalRecords.context.request = website_request
+    issue.title = "Contributor's title"
+    issue.save()
+    changeset = changeset_for(issue)
+    lock_objects = review._lock_objects
+
+    def lock_then_edit(current):
+        lock_objects(current)
+        issue.reprints.add(other)  # An edit saved meanwhile, touching another object.
+
+    with (
+        patch.object(review, "_lock_objects", lock_then_edit),
+        pytest.raises(StaleReviewError),
+    ):
+        revert_changeset(changeset, reviewer)  # No seen_refs, as a direct caller.

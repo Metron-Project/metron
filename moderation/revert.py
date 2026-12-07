@@ -11,7 +11,7 @@ The writes are made as the reviewer, with the change reason ``Reverted in review
 """
 
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
 
 from django.db import DatabaseError, router, transaction
 from django.db.models import (
@@ -25,7 +25,7 @@ from django.db.models import (
     RestrictedError,
 )
 from django.db.models.deletion import Collector
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, ngettext
 
 from comicsdb import history_diff
 from moderation import diff
@@ -233,24 +233,48 @@ def _unlinked_dependents(model):
     return sorted(names)
 
 
+def _dependent_warnings(recreated):
+    """Warnings about what the recreated objects' deletes took that a revert can't bring
+    back, once per model: a series delete's hundreds of recreated issues get one.
+
+    Args:
+        recreated: ``{model: [ObjectChanges]}`` of the recreated objects.
+    """
+    warnings = []
+    for model, changes_list in recreated.items():
+        count = len(changes_list)
+        values = {
+            "objects": _describe(changes_list[0])
+            if count == 1
+            else f"{count} {model._meta.verbose_name_plural}",
+        }
+        if kinds := _untracked_dependents(model):
+            warnings.append(
+                ngettext(
+                    "%(objects)s was recreated, but any %(kinds)s deleted with it have no "
+                    "edit history and couldn't be restored.",
+                    "%(objects)s were recreated, but any %(kinds)s deleted with them have "
+                    "no edit history and couldn't be restored.",
+                    count,
+                )
+                % {**values, "kinds": ", ".join(kinds)}
+            )
+        if kinds := _unlinked_dependents(model):
+            warnings.append(
+                ngettext(
+                    "%(objects)s was recreated, but any %(kinds)s that were linked to it "
+                    "were unlinked without edit history, so they couldn't be linked again.",
+                    "%(objects)s were recreated, but any %(kinds)s that were linked to them "
+                    "were unlinked without edit history, so they couldn't be linked again.",
+                    count,
+                )
+                % {**values, "kinds": ", ".join(kinds)}
+            )
+    return warnings
+
+
 def _recreate(changes, reviewer, reason, warnings):
     """Recreate a deleted object from ``changes.base``, with its fields and links."""
-    if kinds := _untracked_dependents(changes.model):
-        warnings.append(
-            _(
-                "%(object)s was recreated, but any %(kinds)s deleted with it have no edit "
-                "history and couldn't be restored."
-            )
-            % {"object": _describe(changes), "kinds": ", ".join(kinds)}
-        )
-    if kinds := _unlinked_dependents(changes.model):
-        warnings.append(
-            _(
-                "%(object)s was recreated, but any %(kinds)s that were linked to it were "
-                "unlinked without edit history, so they couldn't be linked again."
-            )
-            % {"object": _describe(changes), "kinds": ", ".join(kinds)}
-        )
     base = changes.base
     obj = base.instance
     for field in type(base).tracked_fields:
@@ -320,11 +344,14 @@ def revert(changeset, reviewer, objects=None):
                 _delete(changes, reviewer, reason)
             # In ``objects`` order: the root, then its children, then secondary objects,
             # so a recreated object's parent, and anything its links point at, is back.
+            recreated = defaultdict(list)
             for changes in to_restore:
                 if changes.deleted:
                     _recreate(changes, reviewer, reason, warnings)
+                    recreated[changes.model].append(changes)
                 else:
                     _undo(changes, reviewer, reason, warnings)
+            warnings.extend(_dependent_warnings(recreated))
             # Foreign keys are checked at commit (they're deferred), long after this. Check
             # them now, so restoring a reference to an object deleted since (an old
             # series, a credit's creator, a re-added character) is refused here.

@@ -3,7 +3,7 @@
 from simple_history.models import HistoricalRecords
 
 from comicsdb import history_diff
-from comicsdb.models import Issue
+from comicsdb.models import Credits, Issue
 from moderation import diff
 from moderation.models import ChangeSet
 from tests.moderation.helpers import changeset_for
@@ -103,3 +103,33 @@ def test_secondary_issues_are_named_with_one_series_query(
         names = history_diff.record_names(records)
 
     assert names == [str(other) for other in others]
+
+
+def test_a_deleted_creators_credits_are_named_from_history(
+    series, create_user, creator, writer, website_request, django_assert_max_num_queries
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    issues = [
+        Issue.objects.create(
+            series=series,
+            number=str(number),
+            cover_date="2020-01-01",
+            edited_by=user,
+            created_by=user,
+        )
+        for number in range(1, 6)
+    ]
+    for issue in issues:
+        Credits.objects.create(issue=issue, creator=creator).role.add(writer)
+    HistoricalRecords.context.request = website_request
+    creator.delete()
+    changeset = ChangeSet.objects.get(content_type__model="creator")
+
+    with django_assert_max_num_queries(25):
+        records, _hidden = diff.describe(changeset)
+
+    labels = [record.history_target for record in records[1:]]
+    assert len(labels) == len(issues)
+    for issue in issues:
+        assert f"Credit: {issue}: {creator.name}" in labels

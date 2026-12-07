@@ -2,6 +2,7 @@
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import OperationalError
 
 from moderation.models import ChangeSet
 
@@ -25,3 +26,14 @@ def replace_image(arc, callbacks_capture):
         arc.image = gif("wrong.gif")
         arc.save()
     return changeset_for(arc)
+
+
+class _DeadlockError(Exception):
+    sqlstate = "40P01"
+
+
+def deadlock(*args, **kwargs):
+    """Raise the error Django gives for a Postgres deadlock."""
+    error = OperationalError("deadlock detected")
+    error.__cause__ = _DeadlockError()
+    raise error

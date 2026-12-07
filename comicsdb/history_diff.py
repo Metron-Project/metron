@@ -152,7 +152,7 @@ def choice_display(field, value):
 
 #: Relations a model's ``__str__`` reads, loaded with it when names are fetched so each
 #: name doesn't cost a query. Keyed by model label, e.g. Issue's name includes its series.
-NAME_SELECT_RELATED = {"comicsdb.issue": ("series",)}
+NAME_SELECT_RELATED = {"comicsdb.issue": ("series",), "comicsdb.credits": ("issue", "creator")}
 
 
 def fetch_names(related_model, ids):
@@ -168,34 +168,66 @@ def fetch_names(related_model, ids):
     return {obj.pk: str(obj) for obj in queryset}
 
 
+def _from_history(record):
+    """The object ``record`` is a version of, built from its tracked fields alone.
+
+    Not ``record.instance``, which queries for the fields history doesn't track (as
+    Issue has): a name needs only the tracked ones.
+    """
+    return record.instance_type(
+        **{field.attname: getattr(record, field.attname) for field in record.tracked_fields}
+    )
+
+
+def _last_versions(model, ids):
+    """``{pk: object}`` for the ``model`` objects with ``ids``, each built from its last
+    history record (``{}`` if ``model`` has no history): for objects since deleted.
+    """
+    manager_name = getattr(model._meta, "simple_history_manager_attribute", None)
+    if not ids or manager_name is None:
+        return {}
+    history_model = getattr(model, manager_name).model
+    pk_attname = model._meta.pk.attname
+    records = (
+        history_model.objects.filter(**{f"{pk_attname}__in": ids})
+        .order_by(pk_attname, "-history_id")
+        .distinct(pk_attname)
+    )
+    return {getattr(record, pk_attname): _from_history(record) for record in records}
+
+
+def _load_name_relations(model, instances):
+    """Cache on ``instances`` the relations ``NAME_SELECT_RELATED`` lists for ``model``,
+    and theirs in turn: one query per relation, plus one for the related objects since
+    deleted, named as they last were.
+    """
+    for name in NAME_SELECT_RELATED.get(model._meta.label_lower, ()):
+        field = model._meta.get_field(name)
+        ids = {getattr(instance, field.attname) for instance in instances} - {None}
+        related = field.related_model._base_manager.in_bulk(ids)
+        related |= _last_versions(field.related_model, ids - related.keys())
+        for instance in instances:
+            # One that can't be found stays uncached: reading it raises, and isn't named.
+            if (obj := related.get(getattr(instance, field.attname))) is not None:
+                field.set_cached_value(instance, obj)
+        if related:
+            _load_name_relations(field.related_model, list(related.values()))
+
+
 def record_names(records):
     """Return ``str()`` of the object each history record is a version of, in order, or
-    ``None`` for one that can't be named, e.g. an issue whose series has since been
-    deleted.
+    ``None`` for one that can't be named.
 
     The relations ``NAME_SELECT_RELATED`` lists are loaded once per model and relation,
-    not once per record.
+    not once per record. A related object since deleted, as in a changeset for a deleted
+    series or creator, is named as it last was, from its history.
     """
-    # Not ``record.instance``, which queries for the fields history doesn't track (as
-    # Issue has): built from the tracked ones alone, which is all a name needs.
-    instances = [
-        record.instance_type(
-            **{field.attname: getattr(record, field.attname) for field in record.tracked_fields}
-        )
-        for record in records
-    ]
+    instances = [_from_history(record) for record in records]
     by_model = defaultdict(list)
     for instance in instances:
         by_model[type(instance)].append(instance)
     for model, group in by_model.items():
-        for name in NAME_SELECT_RELATED.get(model._meta.label_lower, ()):
-            field = model._meta.get_field(name)
-            ids = {getattr(instance, field.attname) for instance in group} - {None}
-            related = field.related_model._base_manager.in_bulk(ids)
-            for instance in group:
-                # One that is gone stays uncached: reading it raises, and isn't named.
-                if (obj := related.get(getattr(instance, field.attname))) is not None:
-                    field.set_cached_value(instance, obj)
+        _load_name_relations(model, group)
     names = []
     for instance in instances:
         try:
