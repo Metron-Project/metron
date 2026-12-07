@@ -7881,9 +7881,118 @@ msgstr "Qualcun altro stava salvando record correlati nello stesso momento. Ripr
 msgid "You can't review this change."
 msgstr "Non puoi revisionare questa modifica."
 
-#: moderation/review.py:40
-msgid "Only live changes can be approved or reverted here."
-msgstr "Qui si possono approvare o annullare solo le modifiche già pubblicate."
+#: moderation/review.py
+msgid "Only live changes can be reverted."
+msgstr "Si possono annullare solo le modifiche già pubblicate."
+
+#: moderation/review.py
+msgid "Only held changes can be rejected."
+msgstr "Si possono rifiutare solo le modifiche in attesa di approvazione."
+
+#: moderation/review.py
+msgid "It has been edited since this change was submitted, so it can't be approved. Reject it, and the contributor can submit it again."
+msgstr "È stato modificato da quando questa modifica è stata inviata, quindi non può essere approvata. Rifiutala, e il contributore potrà inviarla di nuovo."
+
+#: moderation/review.py moderation/views.py
+msgid "Say why it is rejected: write a comment or pick a guideline."
+msgstr "Spiega perché viene rifiutata: scrivi un commento o scegli una linea guida."
+
+#: moderation/review.py
+msgid "Only its contributor can withdraw a held change."
+msgstr "Solo il suo contributore può ritirare una modifica in attesa di approvazione."
+
+#: moderation/held.py
+msgid "This has a change waiting for review. Try again once it has been reviewed."
+msgstr "C'è una modifica in attesa di revisione. Riprova quando sarà stata revisionata."
+
+#: moderation/held.py
+msgid "Your edits are reviewed before they go live, so use the edit form instead."
+msgstr "Le tue modifiche vengono revisionate prima di essere pubblicate, quindi usa invece il modulo di modifica."
+
+#: moderation/held.py
+msgid "A file uploaded with this change is missing."
+msgstr "Manca un file caricato con questa modifica."
+
+#: moderation/held.py
+msgid "What this change edits has been deleted."
+msgstr "Ciò che questa modifica cambia è stato eliminato."
+
+#: moderation/held.py
+msgid "It has been edited since this change was submitted, so it can't be approved."
+msgstr "È stato modificato da quando questa modifica è stata inviata, quindi non può essere approvata."
+
+#: moderation/held.py
+#, python-format
+msgid "The submitted data is no longer valid: %(errors)s"
+msgstr "I dati inviati non sono più validi: %(errors)s"
+
+#: moderation/held.py
+msgid "It can't be applied, because it clashes with data saved since."
+msgstr "Non può essere applicata, perché è in conflitto con dati salvati nel frattempo."
+
+#: moderation/mixins.py
+msgid "Someone else has just submitted a change to this. Try again later."
+msgstr "Qualcun altro ha appena inviato una modifica a questo elemento. Riprova più tardi."
+
+#: moderation/mixins.py
+msgid "Submitted for review. It will be added once a reviewer approves it, and can't be linked to until then."
+msgstr "Inviato per la revisione. Verrà aggiunto quando un revisore lo approverà, e fino ad allora non potrà essere collegato."
+
+#: moderation/mixins.py
+msgid "Submitted for review. Your change will show here once a reviewer approves it."
+msgstr "Inviata per la revisione. La tua modifica apparirà qui quando un revisore la approverà."
+
+#: moderation/forms.py
+msgid "Held and live"
+msgstr "In attesa e pubblicate"
+
+#: moderation/templates/moderation/change_pending.html
+#, python-format
+msgid "Change pending: %(name)s - Metron"
+msgstr "Modifica in attesa: %(name)s - Metron"
+
+#: moderation/templates/moderation/change_pending.html
+#, python-format
+msgid "<strong>%(name)s</strong> has a change waiting for review, so it can't be edited until that change has been reviewed."
+msgstr "<strong>%(name)s</strong> ha una modifica in attesa di revisione, quindi non può essere modificato finché quella modifica non sarà stata revisionata."
+
+#: moderation/templates/moderation/change_pending.html
+msgid "View the change"
+msgstr "Vedi la modifica"
+
+#: moderation/templates/moderation/change_pending.html
+msgid "Back"
+msgstr "Indietro"
+
+#: moderation/templates/moderation/partials/review_panel.html
+msgid "It can't be approved as it stands:"
+msgstr "Così com'è non può essere approvata:"
+
+#: moderation/templates/moderation/partials/review_panel.html
+msgid "Approve and apply"
+msgstr "Approva e applica"
+
+#: moderation/templates/moderation/partials/review_panel.html
+msgid "Why it is rejected"
+msgstr "Perché viene rifiutata"
+
+#: moderation/templates/moderation/partials/review_panel.html
+msgid "Reject"
+msgstr "Rifiuta"
+
+#: moderation/templates/moderation/partials/review_panel.html
+msgid "Withdraw this change? It will not be applied."
+msgstr "Ritirare questa modifica? Non verrà applicata."
+
+#: moderation/templates/moderation/partials/review_panel.html
+msgid "Withdraw"
+msgstr "Ritira"
+
+#: comicsdb/templates/comicsdb/arc_detail.html
+#: comicsdb/templates/comicsdb/issue_detail.html
+#: comicsdb/templates/comicsdb/publisher_detail.html
+msgid "Change pending review"
+msgstr "Modifica in attesa di revisione"
 
 #: moderation/review.py:43
 msgid ""
@@ -7929,9 +8038,17 @@ msgid_plural "And %(counter)s more linked objects."
 msgstr[0] "E %(counter)s altro oggetto collegato."
 msgstr[1] "E altri %(counter)s oggetti collegati."
 
-#: moderation/templates/moderation/changeset_detail.html:86
-msgid "This change is held for approval and hasn't been applied."
-msgstr "Questa modifica è in attesa di approvazione e non è stata applicata."
+#: moderation/templates/moderation/changeset_detail.html
+msgid "Held for approval: nothing of this has been saved yet."
+msgstr "In attesa di approvazione: nulla di tutto ciò è stato ancora salvato."
+
+#: moderation/templates/moderation/changeset_detail.html
+msgid "Added"
+msgstr "Aggiunto"
+
+#: moderation/templates/moderation/changeset_detail.html
+msgid "This held change was not applied."
+msgstr "Questa modifica in attesa non è stata applicata."
 
 #: moderation/templates/moderation/partials/review_panel.html:13
 #, python-format
@@ -7973,6 +8090,14 @@ msgstr[1] "Approvata. %(contributor)s ha guadagnato %(points)d punti."
 #: moderation/views.py:229
 msgid "Reverted."
 msgstr "Annullata."
+
+#: moderation/views.py
+msgid "Rejected."
+msgstr "Rifiutata."
+
+#: moderation/views.py
+msgid "Withdrawn."
+msgstr "Ritirata."
 
 #: templates/partials/navbar.html:252
 #, python-format
