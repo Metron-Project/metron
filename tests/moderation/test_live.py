@@ -1,0 +1,213 @@
+"""Live (post-moderated) changes are collected into changesets for review."""
+
+import pytest
+from django.contrib.contenttypes.models import ContentType
+from django.urls import reverse
+from rest_framework import status
+from simple_history.models import HistoricalRecords
+
+from comicsdb.models import Credits, Genre, Issue
+from comicsdb.services import copy_credits
+from moderation.context import suppress_changesets
+from moderation.models import ChangeSet, Tier
+
+
+def _issue_changesets(issue):
+    return ChangeSet.objects.filter(
+        content_type=ContentType.objects.get_for_model(Issue), object_id=issue.pk
+    )
+
+
+@pytest.fixture
+def t1_client(auto_login_user, user_at):
+    """A logged-in T1 contributor, whose edits go live and are reviewed afterwards."""
+    return auto_login_user(user_at(Tier.T1))
+
+
+def test_live_changes_batched_into_one_changeset(
+    moderation_on, t1_client, edit_issue, issue, creator, writer, character
+):
+    _client, user = t1_client
+    edit_issue(issue, desc="First edit")
+    edit_issue(
+        issue,
+        characters=[character.pk],
+        **{
+            "credits-TOTAL_FORMS": "1",
+            "credits-0-creator": creator.pk,
+            "credits-0-role": [writer.pk],
+        },
+    )
+
+    changeset = _issue_changesets(issue).get()
+    assert changeset.contributor == user
+    assert changeset.mode == ChangeSet.Mode.LIVE
+    assert changeset.status == ChangeSet.Status.PENDING
+    assert not changeset.high_impact
+    labels = {label for label, _id in changeset.history_refs}
+    assert labels == {"comicsdb.historicalissue", "comicsdb.historicalcredits"}
+    first = issue.history.order_by("history_id").filter(history_user=user).first()
+    assert changeset.base_date == first.history_date
+
+
+def test_a_new_changeset_after_review(moderation_on, t1_client, edit_issue, issue):
+    edit_issue(issue, desc="First edit")
+    _issue_changesets(issue).update(status=ChangeSet.Status.APPROVED)
+    edit_issue(issue, desc="Second edit")
+
+    assert _issue_changesets(issue).count() == 2
+    assert _issue_changesets(issue).filter(status=ChangeSet.Status.PENDING).count() == 1
+
+
+def test_each_contributor_gets_their_own_changeset(
+    moderation_on, client, test_password, user_at, edit_issue, issue
+):
+    for title in ("One", "Two"):
+        client.login(username=user_at(Tier.T1).username, password=test_password)
+        edit_issue(issue, desc=title)
+
+    assert _issue_changesets(issue).count() == 2
+
+
+@pytest.mark.parametrize("tier", [Tier.T2, Tier.T3])
+def test_trusted_users_create_no_changeset(
+    moderation_on, auto_login_user, user_at, edit_issue, issue, tier
+):
+    auto_login_user(user_at(tier))
+    edit_issue(issue, desc="Trusted edit")
+    assert not ChangeSet.objects.exists()
+
+
+def test_superusers_create_no_changeset(
+    moderation_on, auto_login_user, create_user, edit_issue, issue
+):
+    auto_login_user(create_user(is_superuser=True))
+    edit_issue(issue, desc="Admin edit")
+    assert not ChangeSet.objects.exists()
+
+
+def test_no_changeset_when_moderation_disabled(t1_client, edit_issue, issue):
+    edit_issue(issue, desc="Edit")
+    assert not ChangeSet.objects.exists()
+
+
+def test_api_writes_create_no_changeset(moderation_on, api_client_with_staff_credentials, issue):
+    resp = api_client_with_staff_credentials.patch(
+        reverse("api:issue-detail", kwargs={"pk": issue.pk}), {"title": "From the API"}
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    assert issue.history.filter(history_type="~").exists()
+    assert not ChangeSet.objects.exists()
+
+
+def test_writes_outside_a_request_create_no_changeset(moderation_on, user_at, issue):
+    issue._history_user = user_at(Tier.T1)
+    issue.title = "From a management command"
+    issue.save()
+    assert not ChangeSet.objects.exists()
+
+
+def test_suppressed_writes_create_no_changeset(moderation_on, issue, website_request):
+    with suppress_changesets():
+        issue.title = "Replayed"
+        issue.save()
+    assert not ChangeSet.objects.exists()
+
+    issue.title = "Not replayed"
+    issue.save()
+    assert ChangeSet.objects.count() == 1
+
+
+def test_attribution_maps_to_its_object(moderation_on, character, website_request):
+    attribution = character.attribution.create(url="https://en.wikipedia.org/wiki/Superman")
+
+    changeset = ChangeSet.objects.get()
+    assert changeset.content_object == character
+    assert changeset.history_refs == [
+        ["comicsdb.historicalattribution", attribution.history.get().history_id]
+    ]
+
+
+def test_reprint_other_side_is_not_queued_separately(
+    moderation_on, issue, series, create_user, website_request
+):
+    user = create_user()
+    other = Issue.objects.create(
+        series=series, number="2", cover_date=issue.cover_date, edited_by=user, created_by=user
+    )
+    ChangeSet.objects.all().delete()  # Creating ``other`` was queued.
+    issue.reprints.add(other)
+
+    # Recorded on both issues, in the edited issue's changeset.
+    changeset = ChangeSet.objects.get()
+    assert changeset.object_id == issue.pk
+    other_record = other.history.filter(history_type="~").get()
+    assert ["comicsdb.historicalissue", other_record.history_id] in changeset.history_refs
+
+
+def test_cascaded_deletions_go_with_the_deleted_root(
+    moderation_on, issue, creator, writer, website_request
+):
+    credit = Credits.objects.create(issue=issue, creator=creator)
+    credit.role.add(writer)
+    ChangeSet.objects.all().delete()
+    creator_pk = creator.pk
+
+    creator.delete()
+
+    changeset = ChangeSet.objects.get()
+    assert changeset.content_object is None
+    assert changeset.object_id == creator_pk
+    assert changeset.content_type.model == "creator"
+    labels = sorted(label for label, _id in changeset.history_refs)
+    assert labels == ["comicsdb.historicalcreator", "comicsdb.historicalcredits"]
+
+
+@pytest.mark.parametrize(
+    ("tier", "model_fixture"),
+    [(Tier.T0, "issue"), (Tier.T3, "publisher"), (Tier.T1, "series")],
+)
+def test_held_edits_are_not_queued_as_live(
+    moderation_on, rf, user_at, request, tier, model_fixture
+):
+    """T0 edits, and Publisher, Series and Imprint edits, are held when submitted (#711),
+    so they never open a live changeset.
+    """
+    obj = request.getfixturevalue(model_fixture)
+    web_request = rf.post("/")
+    web_request.user = user_at(tier)
+    HistoricalRecords.context.request = web_request
+    try:
+        obj.desc = "Edited"
+        obj.save()
+    finally:
+        del HistoricalRecords.context.request
+    assert not ChangeSet.objects.exists()
+
+
+def test_copied_credits_are_queued(moderation_on, issue, creator, writer, website_request):
+    source = Credits.objects.create(issue=issue, creator=creator)
+    source.role.add(writer)
+    ChangeSet.objects.all().delete()
+    target = Issue.objects.create(
+        series=issue.series,
+        number="2",
+        cover_date=issue.cover_date,
+        edited_by=website_request.user,
+        created_by=website_request.user,
+    )
+    ChangeSet.objects.all().delete()
+
+    copy_credits(target, [source], website_request.user, change_reason="Copied")
+
+    changeset = _issue_changesets(target).get()
+    assert ["comicsdb.historicalcredits", target.credits_set.get().history.get().history_id] in (
+        changeset.history_refs
+    )
+
+
+def test_models_outside_review_are_not_queued(moderation_on, website_request):
+    genre = Genre.objects.create(name="Horror")
+
+    assert genre.history.exists()
+    assert not ChangeSet.objects.exists()

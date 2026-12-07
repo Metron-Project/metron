@@ -3,7 +3,6 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError
 
 from comicsdb.models import Character, Imprint, Issue, Publisher, Series
-from moderation import conf
 from moderation.models import ChangeSet, ContributorProfile, Tier
 from moderation.services import (
     EditMode,
@@ -16,29 +15,6 @@ from moderation.services import (
     is_high_impact,
     recalculate_tier,
 )
-
-
-@pytest.fixture
-def moderation_on(settings):
-    settings.MODERATION_ENABLED = True
-    return settings
-
-
-@pytest.fixture
-def user_at(create_user):
-    """Create a user whose points and accuracy are the given tier's minimums."""
-
-    def make(tier, **kwargs):
-        user = create_user(**kwargs)
-        profile = get_profile(user)
-        minimums = {t: (points, accuracy) for t, points, accuracy in conf.get("TIERS")}
-        profile.points, profile.accuracy = minimums.get(tier, (0, 100))
-        recalculate_tier(profile)
-        profile.save()
-        assert profile.tier == tier
-        return user
-
-    return make
 
 
 def _changeset(user, model, **kwargs):
