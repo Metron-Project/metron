@@ -1,0 +1,266 @@
+"""Undo a live changeset: put every object it touched back as it was before.
+
+For each object the changeset changed, the fields it changed are set back to their values
+in the object's last history record before the changeset (its base), and the M2M links it
+added or removed are removed or added back. Changes other edits made since are kept: a
+revert is refused only when one of them changed the same field or link (see
+``ObjectChanges.conflicts``). An object the changeset deleted is recreated from its base,
+and one it created is deleted.
+
+The writes are made as the reviewer, with the change reason ``Reverted in review #<id>``.
+"""
+
+import logging
+from collections import Counter
+
+from django.db import DatabaseError, router, transaction
+from django.db.models import (
+    DO_NOTHING,
+    PROTECT,
+    RESTRICT,
+    FileField,
+    ManyToManyField,
+    ProtectedError,
+    RestrictedError,
+)
+from django.db.models.deletion import Collector
+from django.utils.translation import gettext as _
+
+from comicsdb import history_diff
+from moderation import diff
+from moderation.context import suppress_changesets
+
+LOGGER = logging.getLogger(__name__)
+
+#: Fields a revert leaves as they are: who made the object and when are kept, and
+#: ``edited_by`` is set to the reviewer.
+KEPT_FIELDS = frozenset({"created_on", "created_by", "edited_by"})
+
+
+class RevertRefusedError(Exception):
+    """The changeset can't be reverted; the message says why, for the reviewer."""
+
+
+def change_reason(changeset):
+    return f"Reverted in review #{changeset.pk}"
+
+
+def _describe(changes):
+    return f"{changes.model._meta.verbose_name} #{changes.pk}"
+
+
+def _deleted_elsewhere(changes, keys):
+    """What deleting ``changes``'s object would also delete outside the changeset, as
+    ``{verbose_name_plural: count}``.
+
+    Raises:
+        RevertRefusedError: The delete is protected or restricted.
+    """
+    obj = changes.model._base_manager.filter(pk=changes.pk).first()
+    if obj is None:
+        return {}
+    collector = Collector(using=router.db_for_write(changes.model), origin=obj)
+    try:
+        collector.collect([obj])
+    except (ProtectedError, RestrictedError) as exc:
+        raise RevertRefusedError(
+            _("%(object)s can't be deleted, because other records depend on it.")
+            % {"object": _describe(changes)}
+        ) from exc
+    found = Counter()
+    batches = [(model, instances) for model, instances in collector.data.items()]
+    batches += [(queryset.model, queryset) for queryset in collector.fast_deletes]
+    for model, instances in batches:
+        if model._meta.auto_created:
+            # Link rows, e.g. an issue's characters: part of the object's own fields.
+            continue
+        for instance in instances:
+            if (model, instance.pk) not in keys:
+                found[str(model._meta.verbose_name_plural)] += 1
+    return found
+
+
+def check_revertible(objects):
+    """Raise ``RevertRefusedError`` if any object can't be put back as it was."""
+    conflicted = [changes for changes in objects if changes.conflicted]
+    if conflicted:
+        raise RevertRefusedError(
+            _(
+                "%(objects)s has been changed since by another edit to the same fields, so "
+                "it can't be reverted."
+            )
+            % {"objects": ", ".join(_describe(changes) for changes in conflicted)}
+        )
+    keys = {(changes.model, changes.pk) for changes in objects}
+    for changes in objects:
+        if changes.net_unchanged:
+            continue
+        if changes.created:
+            if elsewhere := _deleted_elsewhere(changes, keys):
+                raise RevertRefusedError(
+                    _(
+                        "Deleting %(object)s would also delete records the change didn't "
+                        "make: %(records)s."
+                    )
+                    % {
+                        "object": _describe(changes),
+                        "records": ", ".join(
+                            f"{count} {name}" for name, count in sorted(elsewhere.items())
+                        ),
+                    }
+                )
+        elif changes.base is None:
+            raise RevertRefusedError(
+                _("%(object)s has no earlier version to restore.") % {"object": _describe(changes)}
+            )
+
+
+def _mark(obj, reviewer, reason):
+    obj._history_user = reviewer
+    obj._change_reason = reason
+
+
+def _delete(changes, reviewer, reason):
+    obj = changes.model._base_manager.filter(pk=changes.pk).first()
+    if obj is None:
+        return
+    _mark(obj, reviewer, reason)
+    obj.delete()
+
+
+def _restore_file(field, old_name, current_name, warnings, changes):
+    """The file name to restore: the old one, unless its file has since been deleted."""
+    if not old_name or old_name == current_name or field.storage.exists(old_name):
+        return old_name
+    warnings.append(
+        _("The earlier %(field)s of %(object)s no longer exists, so the current one was kept.")
+        % {"field": field.verbose_name, "object": _describe(changes)}
+    )
+    return current_name
+
+
+def _restore_field(obj, field, changes, recreating, warnings):
+    old_value = getattr(changes.base, field.attname)
+    if isinstance(field, FileField):
+        current = "" if recreating else getattr(obj, field.attname).name or ""
+        old_value = _restore_file(field, old_value, current, warnings, changes)
+    setattr(obj, field.attname, old_value)
+
+
+def _restorable(field):
+    return not (field.primary_key or field.name in KEPT_FIELDS or getattr(field, "auto_now", False))
+
+
+def _untracked_dependents(model):
+    """The kinds of records a delete of a ``model`` object removes or unlinks that have no
+    edit history, so a revert can't bring them back, e.g. an issue's collection items.
+    """
+    names = set()
+    for rel in model._meta.related_objects:
+        related = rel.related_model
+        if hasattr(related._meta, "simple_history_manager_attribute") or hasattr(
+            related, "instance_type"
+        ):
+            continue  # Tracked (or a history model itself).
+        if rel.many_to_many:
+            if not rel.through._meta.auto_created:
+                continue  # Listed through its link model's foreign key instead.
+        elif rel.on_delete in (DO_NOTHING, PROTECT, RESTRICT):
+            continue  # Left alone, or would have blocked the delete.
+        names.add(str(related._meta.verbose_name_plural).lower())
+    return sorted(names)
+
+
+def _recreate(changes, reviewer, reason, warnings):
+    """Recreate a deleted object from ``changes.base``, with its fields and links."""
+    if kinds := _untracked_dependents(changes.model):
+        warnings.append(
+            _(
+                "%(object)s was recreated, but any %(kinds)s deleted with it have no edit "
+                "history and couldn't be restored."
+            )
+            % {"object": _describe(changes), "kinds": ", ".join(kinds)}
+        )
+    base = changes.base
+    obj = base.instance
+    for field in type(base).tracked_fields:
+        if _restorable(field):
+            _restore_field(obj, field, changes, True, warnings)
+    if hasattr(obj, "edited_by_id"):
+        obj.edited_by = reviewer
+    _mark(obj, reviewer, reason)
+    obj.save(force_insert=True)
+    for m2m_field in base._history_m2m_fields:
+        getattr(obj, m2m_field.name).set(diff.m2m_ids(base, m2m_field.name))
+
+
+def _undo(changes, reviewer, reason, warnings):
+    """Undo the changeset's net changes to an object that still exists."""
+    obj = changes.model._base_manager.get(pk=changes.pk)
+    _mark(obj, reviewer, reason)
+    scalar_changed = False
+    for change in changes.changes:
+        field = changes.model._meta.get_field(change.field)
+        if field.many_to_many:
+            m2m = history_diff.get_field(changes.model, change.field, ManyToManyField)
+            old = set(history_diff.extract_m2m_ids(m2m, change.old) or ())
+            new = set(history_diff.extract_m2m_ids(m2m, change.new) or ())
+            manager = getattr(obj, change.field)
+            if added := new - old:
+                manager.remove(*added)
+            if removed := old - new:
+                manager.add(*removed)
+        elif _restorable(field):
+            _restore_field(obj, field, changes, False, warnings)
+            scalar_changed = True
+    if scalar_changed:
+        if hasattr(obj, "edited_by_id"):
+            obj.edited_by = reviewer
+        obj.save()
+
+
+def revert(changeset, reviewer, objects=None):
+    """Restore everything ``changeset`` changed. Writes nothing if any part fails.
+
+    Doesn't change the changeset itself: the caller records the outcome.
+
+    Returns:
+        Warnings for the reviewer about anything that couldn't be put back exactly,
+        e.g. an image whose earlier file has been deleted.
+
+    Raises:
+        RevertRefusedError: Another edit has since changed what the changeset changed,
+            deleting an object it created would delete records it didn't make, an object
+            has no earlier version to restore, or restoring one failed (e.g. its old slug
+            has been taken).
+    """
+    if objects is None:
+        objects = diff.object_changes(changeset)
+    check_revertible(objects)
+    reason = change_reason(changeset)
+    root = diff.find_root(changeset, objects)
+    to_delete = [c for c in objects if c.created and not c.net_unchanged]
+    to_restore = [c for c in objects if not c.created and not c.net_unchanged]
+    warnings = []
+    try:
+        with suppress_changesets(), transaction.atomic():
+            # Children first, so the root's cascade doesn't delete them without a reason.
+            for changes in sorted(to_delete, key=lambda c: c is root):
+                _delete(changes, reviewer, reason)
+            # In ``objects`` order: the root, then its children, then secondary objects,
+            # so a recreated object's parent, and anything its links point at, is back.
+            for changes in to_restore:
+                if changes.deleted:
+                    _recreate(changes, reviewer, reason, warnings)
+                else:
+                    _undo(changes, reviewer, reason, warnings)
+    except ProtectedError as exc:
+        raise RevertRefusedError(
+            _("It can't be reverted, because other records now depend on what it created.")
+        ) from exc
+    except DatabaseError as exc:  # An IntegrityError, e.g. a slug taken since.
+        LOGGER.warning("Reverting changeset #%s failed: %s", changeset.pk, exc)
+        raise RevertRefusedError(
+            _("It can't be reverted, because the earlier values clash with current data.")
+        ) from exc
+    return warnings
