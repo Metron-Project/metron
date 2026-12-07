@@ -2,6 +2,8 @@ from django.apps import AppConfig
 from django.db.models.signals import post_delete, pre_delete
 from simple_history.signals import post_create_historical_record
 
+from comicsdb.files import KEEP_REPLACED_FILES
+
 
 class ModerationConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
@@ -13,6 +15,8 @@ class ModerationConfig(AppConfig):
         # ready. Importing checks registers the system checks.
         from moderation import checks, live  # noqa: F401, PLC0415
 
+        if live.is_reviewed_edit not in KEEP_REPLACED_FILES:
+            KEEP_REPLACED_FILES.append(live.is_reviewed_edit)
         post_create_historical_record.connect(
             live.record_live_change, dispatch_uid="moderation_record_live_change"
         )

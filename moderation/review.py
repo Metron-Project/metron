@@ -4,7 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from moderation import conf, revert, scoring
+from moderation import conf, diff, files, revert, scoring
 from moderation.models import ChangeSet, ReviewComment, ScoreEvent
 from moderation.services import can_review, can_review_model
 
@@ -63,9 +63,12 @@ def approve(changeset, reviewer, seen_refs=None):
     """
     with transaction.atomic():
         locked = _lock_for_review(changeset, reviewer, seen_refs)
-        points = scoring.score_changes(locked)
+        objects = diff.object_changes(locked)
+        points = scoring.score_changes(locked, objects)
         scoring.award_points(locked.contributor, points, locked)
         _close(locked, reviewer, ChangeSet.Status.APPROVED, points)
+        # The files the change replaced or deleted were kept in case of a revert.
+        files.cleanup(objects)
     changeset.refresh_from_db()
     return points
 
@@ -81,10 +84,13 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
     """
     with transaction.atomic():
         locked = _lock_for_review(changeset, reviewer, seen_refs)
+        objects = diff.object_changes(locked)
         try:
-            warnings = revert.revert(locked, reviewer)
+            warnings = revert.revert(locked, reviewer, objects)
         except revert.RevertRefusedError as exc:
             raise ReviewError(str(exc)) from exc
+        # Files the change uploaded, now replaced by the restored ones.
+        files.cleanup(objects)
         scoring.penalize(
             locked.contributor,
             ScoreEvent.Reason.REVERTED,

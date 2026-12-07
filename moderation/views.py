@@ -170,7 +170,8 @@ class ReviewActionView(ChangeSetMixin, View):
         try:
             seen_refs = int(request.POST["seen_refs"])
         except KeyError, ValueError:
-            seen_refs = None
+            # Without it, a decision could cover edits the reviewer hasn't seen.
+            seen_refs = -1
         try:
             feedback = self.act(changeset, request.user, seen_refs)
         except review.StaleReviewError as exc:
@@ -186,7 +187,7 @@ class ReviewActionView(ChangeSetMixin, View):
         changeset.refresh_from_db()
         if request.htmx:
             context = review_panel_context(changeset, request.user)
-            if seen_refs is not None:
+            if seen_refs >= 0:
                 # Keep what the reviewer has seen: the changes on the page aren't
                 # reloaded, so a newer count would let a second click decide edits made
                 # since, which they haven't seen.

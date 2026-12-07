@@ -144,22 +144,29 @@ def _delete(changes, reviewer, reason):
     obj.delete()
 
 
-def _restore_file(field, old_name, current_name, warnings, changes):
-    """The file name to restore: the old one, unless its file has since been deleted."""
-    if not old_name or old_name == current_name or field.storage.exists(old_name):
-        return old_name
-    warnings.append(
-        _("The earlier %(field)s of %(object)s no longer exists, so the current one was kept.")
-        % {"field": field.verbose_name, "object": _describe(changes)}
-    )
-    return current_name
-
-
 def _restore_field(obj, field, changes, recreating, warnings):
+    """Set ``obj``'s ``field`` back to its value in ``changes.base``.
+
+    A file field keeps its current value (none, for a recreated object) if the earlier
+    file has since been deleted, e.g. replaced before the review system kept files for
+    reverts.
+    """
     old_value = getattr(changes.base, field.attname)
     if isinstance(field, FileField):
         current = "" if recreating else getattr(obj, field.attname).name or ""
-        old_value = _restore_file(field, old_value, current, warnings, changes)
+        if old_value and old_value != current and not field.storage.exists(old_value):
+            values = {"field": field.verbose_name, "object": _describe(changes)}
+            if recreating:
+                message = _(
+                    "%(object)s was recreated without its %(field)s: the file no longer exists."
+                )
+            else:
+                message = _(
+                    "The earlier %(field)s of %(object)s no longer exists, so the current one "
+                    "was kept."
+                )
+            warnings.append(message % values)
+            old_value = current
     setattr(obj, field.attname, old_value)
 
 

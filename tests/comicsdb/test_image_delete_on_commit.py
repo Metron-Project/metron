@@ -3,6 +3,7 @@
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from comicsdb.files import delete_file_on_commit
 from comicsdb.models.arc import Arc
 
 
@@ -52,3 +53,16 @@ def test_deleted_objects_image_deleted_on_commit(arc, django_capture_on_commit_c
         assert storage.exists(path)
 
     assert not storage.exists(path)
+
+
+def test_upload_stored_over_the_old_file_is_kept(arc, django_capture_on_commit_callbacks):
+    """Media storage overwrites: a new upload saved under the old file's name must not be
+    deleted as the replaced file."""
+    old = Arc.objects.get(pk=arc.pk).image
+    # As after saving an upload that the storage wrote to the same name.
+    arc.image.name = old.name
+
+    with django_capture_on_commit_callbacks(execute=True):
+        delete_file_on_commit(old, arc)
+
+    assert old.storage.exists(old.name)

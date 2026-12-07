@@ -3,14 +3,15 @@
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.sessions.models import Session
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models.deletion import Collector
+from django.db.models.signals import pre_delete
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework import status
 from simple_history.models import HistoricalRecords
 
-from comicsdb.models import Credits, Genre, Issue
+from comicsdb.models import Character, Creator, Credits, Genre, Issue
 from comicsdb.services import copy_credits
 from moderation.context import suppress_changesets
 from moderation.models import ChangeSet, Tier
@@ -277,3 +278,49 @@ def test_unreviewed_models_keep_bulk_deletes(db):
     """Delete receivers only on the reviewed models, so other models' rows are still
     deleted in one query (Collector.can_fast_delete)."""
     assert Collector(using="default").can_fast_delete(Session.objects.all())
+
+
+def test_a_failed_delete_does_not_hold_back_later_edits(
+    moderation_on, issue, character, website_request
+):
+    def fail(**kwargs):
+        raise RuntimeError("Delete failed")
+
+    pre_delete.connect(fail, sender=Character, dispatch_uid="test_fail_delete")
+    try:
+        with pytest.raises(RuntimeError), transaction.atomic():
+            character.delete()
+    finally:
+        pre_delete.disconnect(sender=Character, dispatch_uid="test_fail_delete")
+
+    issue.desc = "Edited after the failed delete"
+    issue.save()
+
+    assert _issue_changesets(issue).exists()
+
+
+def test_copied_credits_write_the_changeset_once(
+    moderation_on, issue, creator, writer, create_user, website_request
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    sources = [
+        Credits.objects.create(
+            issue=issue,
+            creator=Creator.objects.create(
+                name=f"Creator {n}", slug=f"creator-{n}", edited_by=user, created_by=user
+            ),
+        )
+        for n in range(5)
+    ]
+    target = _issues(issue.series, user, 1)[0]
+    HistoricalRecords.context.request = website_request
+
+    with CaptureQueriesContext(connection) as queries:
+        copy_credits(target, sources, website_request.user, change_reason="Copied")
+
+    updates = [q for q in queries if q["sql"].startswith('UPDATE "moderation_changeset"')]
+    # One for the issue's own save, one for all the credits: not one per credit.
+    assert len(updates) == 2
+    labels = [label for label, _id in _issue_changesets(target).get().history_refs]
+    assert labels.count("comicsdb.historicalcredits") == len(sources)

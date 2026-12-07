@@ -2,9 +2,10 @@
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
+from django.core.files.uploadedfile import SimpleUploadedFile
 from simple_history.models import HistoricalRecords
 
-from comicsdb.models import Character, Creator, Credits, Issue, Series
+from comicsdb.models import Arc, Character, Creator, Credits, Issue, Series
 from moderation import conf, diff
 from moderation.models import ChangeSet, ScoreEvent, Tier
 from moderation.review import ReviewError, approve, revert_changeset
@@ -459,3 +460,77 @@ def test_revert_refused_when_a_restored_reference_is_gone(
     assert issue.series == new_series
     changeset.refresh_from_db()
     assert changeset.status == ChangeSet.Status.PENDING
+
+
+def _gif(name):
+    return SimpleUploadedFile(name, b"not really a gif", content_type="image/gif")
+
+
+@pytest.fixture
+def arc_with_image(settings, tmp_path, create_user):
+    settings.MEDIA_ROOT = str(tmp_path)
+    user = create_user()
+    return Arc.objects.create(
+        name="Final Crisis",
+        slug="final-crisis",
+        image=_gif("good.gif"),
+        edited_by=user,
+        created_by=user,
+    )
+
+
+def _replace_image(arc, callbacks_capture):
+    with callbacks_capture(execute=True):
+        arc.image = _gif("wrong.gif")
+        arc.save()
+    return _changeset_for(arc)
+
+
+def test_revert_restores_a_replaced_image(
+    arc_with_image, reviewer, django_capture_on_commit_callbacks, website_request
+):
+    arc = arc_with_image
+    good = arc.image.name
+    changeset = _replace_image(arc, django_capture_on_commit_callbacks)
+    wrong = Arc.objects.get(pk=arc.pk).image.name
+    # Kept while the change waits for review.
+    assert arc.image.storage.exists(good)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        warnings = revert_changeset(changeset, reviewer)
+
+    assert warnings == []
+    arc.refresh_from_db()
+    assert arc.image.name == good
+    assert arc.image.storage.exists(good)
+    assert not arc.image.storage.exists(wrong)
+
+
+def test_approve_deletes_the_replaced_image(
+    arc_with_image, reviewer, django_capture_on_commit_callbacks, website_request
+):
+    arc = arc_with_image
+    good = arc.image.name
+    changeset = _replace_image(arc, django_capture_on_commit_callbacks)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        approve(changeset, reviewer)
+
+    arc.refresh_from_db()
+    assert arc.image.storage.exists(arc.image.name)
+    assert not arc.image.storage.exists(good)
+
+
+def test_recreated_without_a_missing_image_says_so(
+    arc_with_image, reviewer, django_capture_on_commit_callbacks, website_request
+):
+    arc = arc_with_image
+    arc_pk, storage, name = arc.pk, arc.image.storage, arc.image.name
+    arc.delete()
+    changeset = ChangeSet.objects.get(object_id=arc_pk, content_type__model="arc")
+    storage.delete(name)  # Gone, as if deleted before files were kept for reverts.
+
+    warnings = revert_changeset(changeset, reviewer)
+
+    assert Arc.objects.get(pk=arc_pk).image.name == ""
+    assert any("recreated without its" in warning for warning in warnings)

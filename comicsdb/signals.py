@@ -8,6 +8,7 @@ from django.utils import timezone
 from sorl.thumbnail import delete
 
 from api.cache import ModelLabel, bump_model_version
+from comicsdb.files import keep_replaced_files
 from comicsdb.m2m_changes import changed_pks
 
 LOGGER = logging.getLogger(__name__)
@@ -15,8 +16,8 @@ LOGGER = logging.getLogger(__name__)
 
 def pre_delete_image(sender, instance, **kwargs):
     """Delete the image and its thumbnails once the delete commits, so a delete that is
-    rolled back keeps them."""
-    if instance.image:
+    rolled back keeps them. Kept for now if ``keep_replaced_files`` says so."""
+    if instance.image and not keep_replaced_files(instance):
         transaction.on_commit(partial(delete, instance.image))
 
 

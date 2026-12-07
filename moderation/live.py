@@ -98,6 +98,8 @@ class _RequestState:
 
     #: Root objects whose delete is running, as ``(model, pk)``.
     deleting: set = field(default_factory=set)
+    #: The connection's savepoints when the delete began (see ``_deleting``).
+    savepoints: list = field(default_factory=list)
     #: Refs held back while a delete runs, written when it ends (see ``_flush``):
     #: ``(user pk, root model, root pk) -> [user, base date, refs]``.
     pending: dict = field(default_factory=dict)
@@ -112,11 +114,54 @@ def _state(request):
     return state
 
 
+def _deleting(state):
+    """The roots whose delete is running, after forgetting a delete that failed part-way.
+
+    Django runs a delete inside ``transaction.atomic(savepoint=False)``. If it fails, its
+    roots never get their ``post_delete``, but its transaction (or the savepoint it ran
+    in) has been rolled back, taking the records held back for it: so a delete is over
+    once the connection has left the atomic block, or a savepoint it ran in, or must roll
+    back.
+    """
+    if state.deleting:
+        connection = transaction.get_connection()
+        running = (
+            connection.in_atomic_block
+            and not connection.needs_rollback
+            and connection.savepoint_ids[: len(state.savepoints)] == state.savepoints
+        )
+        if not running:
+            state.deleting.clear()
+            state.pending.clear()
+    return state.deleting
+
+
 def _edit_mode(state, user, model):
     key = (user.pk, model)
     if key not in state.modes:
         state.modes[key] = edit_mode(user, model)
     return state.modes[key]
+
+
+def _target(record, root=None):
+    """``(state, user, (root model, root pk))`` for a record that needs review, or
+    ``None`` (see ``track_record``).
+    """
+    if not conf.enabled() or changesets_suppressed():
+        return None
+    request = _current_request()
+    if request is None or is_api_request(request):
+        return None
+    user = record.history_user
+    if user is None or not user.is_authenticated:
+        return None
+    root = root or root_of(record)
+    if root is None or root[1] is None:
+        return None
+    state = _state(request)
+    if _edit_mode(state, user, root[0]) != EditMode.LIVE_REVIEWED:
+        return None
+    return state, user, root
 
 
 def track_record(record, root=None):
@@ -137,28 +182,52 @@ def track_record(record, root=None):
     issue a deleted character is unlinked from), the refs are held back and written once
     per changeset when the delete ends.
     """
-    if not conf.enabled() or changesets_suppressed():
+    target = _target(record, root)
+    if target is None:
         return
-    request = _current_request()
-    if request is None or is_api_request(request):
-        return
-    user = record.history_user
-    if user is None or not user.is_authenticated:
-        return
-    root = root or root_of(record)
-    if root is None:
-        return
-    root_model, root_pk = root
-    state = _state(request)
-    if root_pk is None or _edit_mode(state, user, root_model) != EditMode.LIVE_REVIEWED:
-        return
-    if state.deleting:
+    state, user, (root_model, root_pk) = target
+    if _deleting(state):
         entry = state.pending.setdefault(
             (user.pk, root_model, root_pk), [user, record.history_date, []]
         )
         entry[2].append(history_ref(record))
         return
     _append(user, root_model, root_pk, record.history_date, [history_ref(record)])
+
+
+def track_records(records):
+    """``track_record`` for many records at once (e.g. bulk-created ones), writing each
+    changeset once.
+    """
+    grouped = {}
+    for record in records:
+        target = _target(record)
+        if target is None:
+            continue
+        _unused, user, (root_model, root_pk) = target
+        entry = grouped.setdefault((user.pk, root_model, root_pk), [user, record.history_date, []])
+        entry[2].append(history_ref(record))
+    for (_user_pk, root_model, root_pk), (user, base_date, refs) in grouped.items():
+        _append(user, root_model, root_pk, base_date, refs)
+
+
+def is_reviewed_edit(instance):
+    """Whether an edit of ``instance`` now is reviewed after going live, so the files it
+    replaces or deletes must be kept until it is reviewed (a revert puts them back).
+    Registered in ``comicsdb.files.KEEP_REPLACED_FILES``.
+    """
+    if not conf.enabled() or changesets_suppressed():
+        return False
+    request = _current_request()
+    if request is None or is_api_request(request):
+        return False
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return False
+    root = root_of(instance)
+    if root is None:
+        return False
+    return _edit_mode(_state(request), user, root[0]) == EditMode.LIVE_REVIEWED
 
 
 def _append(user, root_model, root_pk, base_date, refs):
@@ -224,7 +293,7 @@ def record_live_change(sender, instance, history_instance, **kwargs):
     elif (
         history_instance.history_type == "-"
         and (request := _current_request()) is not None
-        and (deleting := _state(request).deleting)
+        and (deleting := _deleting(_state(request)))
     ):
         root = _deleted_root(history_instance, deleting)
     track_record(history_instance, root)
@@ -241,9 +310,9 @@ def root_pre_delete(sender, instance, **kwargs):
     if request is None or not is_root_model(type(instance)):
         return
     state = _state(request)
-    if not state.deleting:
-        # Anything left from a delete that failed part-way was rolled back with it.
+    if not _deleting(state):
         state.pending.clear()
+        state.savepoints = list(transaction.get_connection().savepoint_ids)
     state.deleting.add((type(instance), instance.pk))
 
 

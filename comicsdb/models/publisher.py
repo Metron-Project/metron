@@ -16,8 +16,9 @@ from simple_history.models import HistoricalRecords
 from sorl.thumbnail import ImageField
 
 from comicsdb.db_functions import ArrayToString
+from comicsdb.files import delete_file_on_commit
 from comicsdb.models.attribution import Attribution
-from comicsdb.models.common import CommonInfo, delete_file_on_commit, pre_save_slug
+from comicsdb.models.common import CommonInfo, pre_save_slug
 from users.models import CustomUser
 
 LOGGER = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ class Publisher(CommonInfo):
                     LOGGER.info("Replacing '%s' with '%s'", this.image, self.image)
                 else:
                     LOGGER.info("Replacing '%s' with 'None'.", this.image)
-                delete_file_on_commit(this.image)
+                delete_file_on_commit(this.image, self)
         return super().save(*args, **kwargs)
 
     def get_absolute_url(self):

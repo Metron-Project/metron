@@ -8086,3 +8086,8 @@ msgstr "Salvataggi"
 #, python-format
 msgid "links from %(models)s"
 msgstr "collegamenti da %(models)s"
+
+#: moderation/revert.py:161
+#, python-format
+msgid "%(object)s was recreated without its %(field)s: the file no longer exists."
+msgstr "%(object)s è stato ricreato senza il campo %(field)s: il file non esiste più."

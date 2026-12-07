@@ -1,7 +1,6 @@
 import itertools
-from functools import partial
 
-from django.db import models, transaction
+from django.db import models
 from django.db.models.functions import Now
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
@@ -9,15 +8,6 @@ from django.utils.translation import gettext_lazy as _
 MIN_RATING = 1
 MAX_RATING = 5
 RATING_CHOICES = [(i, str(i)) for i in range(MIN_RATING, MAX_RATING + 1)]
-
-
-def delete_file_on_commit(fieldfile):
-    """Delete ``fieldfile``'s file once the current transaction commits.
-
-    Deleted at once, a file outlives nothing: if the transaction then rolls back, the
-    restored row points at a file that is gone. Outside a transaction it is deleted now.
-    """
-    transaction.on_commit(partial(fieldfile.delete, save=False))
 
 
 def generate_slug_from_name(instance):

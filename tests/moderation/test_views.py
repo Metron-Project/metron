@@ -313,3 +313,16 @@ def test_refused_htmx_action_keeps_what_the_reviewer_saw(
     )
 
     assert response.context["seen_refs"] == seen
+
+
+@pytest.mark.parametrize("posted", [{}, {"seen_refs": "not a number"}])
+def test_decision_without_what_the_reviewer_saw_reloads(
+    changeset, auto_login_user, user_at, posted
+):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+
+    response = client.post(reverse("moderation:approve", args=[changeset.pk]), posted, **HTMX)
+
+    assert response.headers["HX-Refresh"] == "true"
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.PENDING

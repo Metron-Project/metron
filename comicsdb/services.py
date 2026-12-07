@@ -16,7 +16,7 @@ from django.utils.translation import gettext as _
 
 from comicsdb.models import Credits, Issue, Role
 from comicsdb.models.series import SeriesType
-from moderation.live import track_record
+from moderation.live import track_records
 
 LOGGER = logging.getLogger(__name__)
 
@@ -156,8 +156,7 @@ def copy_credits(
         # bulk_history_create sends no post_create_historical_record, so queue the new
         # credits for review here. After saving the issue, so its row is locked before
         # the changeset's, in the same order as other edits and reviews.
-        for record in history:
-            track_record(record)
+        track_records(history)
 
 
 # Collected editions: reprint sync applies to them, credit duplication doesn't.
