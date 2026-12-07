@@ -4,7 +4,7 @@ import pytest
 from django.contrib.contenttypes.models import ContentType
 from simple_history.models import HistoricalRecords
 
-from comicsdb.models import Character, Creator, Credits, Issue
+from comicsdb.models import Character, Creator, Credits, Issue, Series
 from moderation import conf, diff
 from moderation.models import ChangeSet, ScoreEvent, Tier
 from moderation.review import ReviewError, approve, revert_changeset
@@ -425,3 +425,37 @@ def test_object_changes_batches_its_queries(
         objects = diff.object_changes(changeset)
 
     assert len(objects) == 31
+
+
+def test_revert_refused_when_a_restored_reference_is_gone(
+    issue, series, publisher, single_issue_type, reviewer, create_user, website_request
+):
+    user = create_user()
+    del HistoricalRecords.context.request
+    new_series = Series.objects.create(
+        name="New Series",
+        slug="new-series",
+        publisher=publisher,
+        volume="1",
+        year_began=2010,
+        series_type=single_issue_type,
+        status=Series.Status.COMPLETED,
+        edited_by=user,
+        created_by=user,
+    )
+    HistoricalRecords.context.request = website_request
+    issue.series = new_series
+    issue.save()
+    changeset = _changeset_for(issue)
+    # An admin then deletes the issue's old series, now empty.
+    del HistoricalRecords.context.request
+    series.delete()
+    HistoricalRecords.context.request = website_request
+
+    with pytest.raises(ReviewError, match="clash"):
+        revert_changeset(changeset, reviewer)
+
+    issue.refresh_from_db()
+    assert issue.series == new_series
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.PENDING

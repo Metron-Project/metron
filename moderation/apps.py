@@ -16,5 +16,15 @@ class ModerationConfig(AppConfig):
         post_create_historical_record.connect(
             live.record_live_change, dispatch_uid="moderation_record_live_change"
         )
-        pre_delete.connect(live.root_pre_delete, dispatch_uid="moderation_root_pre_delete")
-        post_delete.connect(live.root_post_delete, dispatch_uid="moderation_root_post_delete")
+        # Only for the reviewed models: a receiver for every model would stop Django
+        # deleting any model's rows in bulk (Collector.can_fast_delete).
+        for label in live.ROOT_MODELS:
+            model = self.apps.get_model(label)
+            pre_delete.connect(
+                live.root_pre_delete, sender=model, dispatch_uid=f"moderation_pre_delete_{label}"
+            )
+            post_delete.connect(
+                live.root_post_delete,
+                sender=model,
+                dispatch_uid=f"moderation_post_delete_{label}",
+            )

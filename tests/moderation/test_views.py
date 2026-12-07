@@ -9,7 +9,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from comicsdb.models import Publisher
+from moderation import review
 from moderation.models import ChangeSet, GuidelineIssue, ReviewComment, Tier
+from moderation.review import ReviewError
 
 HTMX = {"HTTP_HX_REQUEST": "true"}
 
@@ -102,7 +104,6 @@ def test_queue_filters(auto_login_user, user_at, make_changeset, issue, publishe
     assert listed(model="issue") == {issue_change}
     assert listed(contributor="Contributor") == {issue_change}
     assert listed(age="7") == {publisher_change}
-    assert listed(mode="live") == {issue_change, publisher_change}
 
 
 def test_review_pages_missing_when_moderation_disabled(settings, auto_login_user, user_at):
@@ -290,3 +291,25 @@ def test_queue_skips_changesets_of_unknown_models(auto_login_user, user_at, make
     )
 
     assert list(_queue(client).context["changesets"]) == [shown]
+
+
+def test_refused_htmx_action_keeps_what_the_reviewer_saw(
+    changeset, auto_login_user, user_at, monkeypatch
+):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+    seen = len(changeset.history_refs)
+
+    def refuse_after_a_new_edit(changeset, *args, **kwargs):
+        # The contributor edits again just as the revert is refused.
+        ChangeSet.objects.filter(pk=changeset.pk).update(
+            history_refs=[*changeset.history_refs, ["comicsdb.historicalissue", 0]]
+        )
+        raise ReviewError("Refused.")
+
+    monkeypatch.setattr(review, "revert_changeset", refuse_after_a_new_edit)
+
+    response = client.post(
+        reverse("moderation:revert", args=[changeset.pk]), {"seen_refs": seen}, **HTMX
+    )
+
+    assert response.context["seen_refs"] == seen

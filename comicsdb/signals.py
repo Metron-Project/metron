@@ -1,6 +1,8 @@
 import logging
+from functools import partial
 
 from django.core.exceptions import FieldDoesNotExist
+from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 from sorl.thumbnail import delete
@@ -12,8 +14,10 @@ LOGGER = logging.getLogger(__name__)
 
 
 def pre_delete_image(sender, instance, **kwargs):
+    """Delete the image and its thumbnails once the delete commits, so a delete that is
+    rolled back keeps them."""
     if instance.image:
-        delete(instance.image)
+        transaction.on_commit(partial(delete, instance.image))
 
 
 def pre_delete_credit(sender, instance, **kwargs):

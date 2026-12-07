@@ -236,7 +236,8 @@ def _undo(changes, reviewer, reason, warnings):
 
 
 def revert(changeset, reviewer, objects=None):
-    """Restore everything ``changeset`` changed. Writes nothing if any part fails.
+    """Restore everything ``changeset`` changed. Writes nothing if any part fails: image
+    files replaced or deleted along the way are only removed once the review commits.
 
     Doesn't change the changeset itself: the caller records the outcome.
 
@@ -270,11 +271,15 @@ def revert(changeset, reviewer, objects=None):
                     _recreate(changes, reviewer, reason, warnings)
                 else:
                     _undo(changes, reviewer, reason, warnings)
+            # Foreign keys are checked at commit (they're deferred), long after this. Check
+            # them now, so restoring a reference to an object deleted since (an old
+            # series, a credit's creator, a re-added character) is refused here.
+            transaction.get_connection().check_constraints()
     except ProtectedError as exc:
         raise RevertRefusedError(
             _("It can't be reverted, because other records now depend on what it created.")
         ) from exc
-    except DatabaseError as exc:  # An IntegrityError, e.g. a slug taken since.
+    except DatabaseError as exc:  # An IntegrityError: a slug taken, an object gone, ...
         LOGGER.warning("Reverting changeset #%s failed: %s", changeset.pk, exc)
         raise RevertRefusedError(
             _("It can't be reverted, because the earlier values clash with current data.")

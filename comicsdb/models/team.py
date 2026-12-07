@@ -12,7 +12,7 @@ from django.urls import reverse
 from sorl.thumbnail import ImageField
 
 from comicsdb.models.attribution import Attribution
-from comicsdb.models.common import CommonInfo, pre_save_slug
+from comicsdb.models.common import CommonInfo, delete_file_on_commit, pre_save_slug
 from comicsdb.models.creator import Creator
 from comicsdb.models.history import M2MHistoricalRecords
 from comicsdb.models.universe import Universe
@@ -43,7 +43,7 @@ class Team(CommonInfo):
                     LOGGER.info("Replacing '%s' with '%s'", this.image, self.image)
                 else:
                     LOGGER.info("Replacing '%s' with 'None'.", this.image)
-                this.image.delete(save=False)
+                delete_file_on_commit(this.image)
         return super().save(*args, **kwargs)
 
     def get_absolute_url(self):

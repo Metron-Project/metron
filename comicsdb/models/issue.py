@@ -20,7 +20,7 @@ from sorl.thumbnail import ImageField
 from comicsdb.models.arc import Arc
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.character import Character
-from comicsdb.models.common import CommonInfo
+from comicsdb.models.common import CommonInfo, delete_file_on_commit
 from comicsdb.models.creator import Creator
 from comicsdb.models.history import SymmetricalHistoricalRecords
 from comicsdb.models.rating import Rating
@@ -185,7 +185,7 @@ class Issue(CommonInfo):
                     LOGGER.info("Replacing '%s' with '%s'", this.image, self.image)
                 else:
                     LOGGER.info("Replacing '%s' with 'None'.", this.image)
-                this.image.delete(save=False)
+                delete_file_on_commit(this.image)
         return super().save(*args, **kwargs)
 
     def __str__(self) -> str:

@@ -8,7 +8,6 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.contenttypes.prefetch import GenericPrefetch
 from django.contrib.messages.constants import DEFAULT_TAGS
 from django.core.exceptions import PermissionDenied
-from django.db.models import Case, IntegerField, Value, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -46,8 +45,8 @@ class ModerationEnabledMixin:
 
 
 class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTestMixin, ListView):
-    """Pending changes the user may review: held ones first, then Publisher, Series and
-    Imprint changes, then the oldest.
+    """Pending changes the user may review: Publisher, Series and Imprint changes first,
+    then the oldest.
     """
 
     template_name = "moderation/queue.html"
@@ -84,18 +83,8 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
             if data["age"]:
                 cutoff = timezone.now() - timedelta(days=int(data["age"]))
                 queryset = queryset.filter(created_on__lte=cutoff)
-            if data["mode"]:
-                queryset = queryset.filter(mode=data["mode"])
-        return queryset.order_by(
-            Case(
-                When(mode=ChangeSet.Mode.HELD, then=Value(0)),
-                default=Value(1),
-                output_field=IntegerField(),
-            ),
-            "-high_impact",
-            "created_on",
-            "pk",
-        )
+        # Held changes will come first, and get a mode filter, once they are listed (#711).
+        return queryset.order_by("-high_impact", "created_on", "pk")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -197,6 +186,11 @@ class ReviewActionView(ChangeSetMixin, View):
         changeset.refresh_from_db()
         if request.htmx:
             context = review_panel_context(changeset, request.user)
+            if seen_refs is not None:
+                # Keep what the reviewer has seen: the changes on the page aren't
+                # reloaded, so a newer count would let a second click decide edits made
+                # since, which they haven't seen.
+                context["seen_refs"] = seen_refs
             context["feedback"] = [Feedback(DEFAULT_TAGS[level], text) for level, text in feedback]
             return render(request, "moderation/partials/review_panel.html", context)
         for level, text in feedback:

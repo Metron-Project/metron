@@ -2,7 +2,9 @@
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.sessions.models import Session
 from django.db import connection
+from django.db.models.deletion import Collector
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework import status
@@ -269,3 +271,9 @@ def test_large_delete_writes_its_changeset_once(
     changeset = ChangeSet.objects.get(content_type__model="character")
     issue_refs = [ref for ref in changeset.history_refs if ref[0] == "comicsdb.historicalissue"]
     assert len(issue_refs) == len(issues)
+
+
+def test_unreviewed_models_keep_bulk_deletes(db):
+    """Delete receivers only on the reviewed models, so other models' rows are still
+    deleted in one query (Collector.can_fast_delete)."""
+    assert Collector(using="default").can_fast_delete(Session.objects.all())
