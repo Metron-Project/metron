@@ -47,6 +47,7 @@ from comicsdb.views.mixins import (
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings
 from issue_ratings.models import IssueRating
+from moderation.mixins import ModerationMixin
 from wish_list.models import WishListItem
 
 LOGGER = logging.getLogger(__name__)
@@ -263,7 +264,7 @@ class IssueFormsetsMixin(FormsetEditMixin):
         return context
 
 
-class IssueCreate(IssueFormsetsMixin, LoginRequiredMixin, CreateView):
+class IssueCreate(ModerationMixin, IssueFormsetsMixin, LoginRequiredMixin, CreateView):
     model = Issue
     form_class = IssueForm
     creates_object = True
@@ -299,7 +300,7 @@ class IssueCreate(IssueFormsetsMixin, LoginRequiredMixin, CreateView):
         return HttpResponseRedirect(self.get_success_url())
 
 
-class IssueUpdate(IssueFormsetsMixin, LoginRequiredMixin, UpdateView):
+class IssueUpdate(ModerationMixin, IssueFormsetsMixin, LoginRequiredMixin, UpdateView):
     model = Issue
     form_class = IssueForm
 
