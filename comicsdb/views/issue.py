@@ -47,6 +47,7 @@ from comicsdb.views.mixins import (
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings
 from issue_ratings.models import IssueRating
+from moderation import held
 from moderation.mixins import ModerationMixin
 from wish_list.models import WishListItem
 
@@ -201,8 +202,13 @@ class IssueDetail(DetailView):
                 user=self.request.user,
             ).first()
 
-        context["show_duplicate_credits"] = supports_credit_duplication(issue)
-        context["show_reprint_sync"] = supports_reprint_sync(issue)
+        # The shortcuts save at once, so they aren't offered when the change would be held.
+        direct_edits = (
+            self.request.user.is_authenticated
+            and held.direct_edit_refusal(self.request.user, issue) is None
+        )
+        context["show_duplicate_credits"] = direct_edits and supports_credit_duplication(issue)
+        context["show_reprint_sync"] = direct_edits and supports_reprint_sync(issue)
         context["can_rate"] = self.request.user.is_authenticated and issue.is_released
         context["average_rating"] = issue.average_rating
         context["rating_count"] = issue.rating_count
@@ -419,6 +425,9 @@ class IssueDuplicateCreditsView(LoginRequiredMixin, View):
         issue = get_object_or_404(
             Issue.objects.select_related("series", "series__publisher"), slug=slug
         )
+        if refusal := held.direct_edit_refusal(request.user, issue):
+            messages.warning(request, refusal)
+            return redirect
 
         try:
             previous_issue, previous_credits = credit_duplication_source(issue)
@@ -496,6 +505,9 @@ class IssueReprintSyncView(LoginRequiredMixin, View):
             ),
             slug=slug,
         )
+        if refusal := held.direct_edit_refusal(request.user, issue):
+            messages.warning(request, refusal)
+            return redirect
 
         if blocker := reprint_sync_blocker(issue):
             level, message = blocker

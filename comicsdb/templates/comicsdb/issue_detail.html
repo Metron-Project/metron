@@ -1,5 +1,5 @@
 {% extends parent_template|default:"base.html" %}
-{% load thumbnail %}
+{% load thumbnail moderation_tags %}
 {% load humanize %}
 {% load i18n static %}
 {% block sitedesc %}
@@ -168,10 +168,25 @@
                         </div>
                         <div class="dropdown-menu" id="issue-actions-menu" role="menu">
                             <div class="dropdown-content">
-                                <a class="dropdown-item" href="{% url 'issue:update' issue.slug %}">
-                                    <span class="icon is-small"><i class="fas fa-edit" aria-hidden="true"></i></span>
-                                    <span>{% trans "Edit" %}</span>
-                                </a>
+                                {% pending_change issue as held_change %}
+                                {% if held_change %}
+                                    {% if held_change.viewable %}
+                                        <a class="dropdown-item" href="{% url 'moderation:detail' held_change.pk %}">
+                                            <span class="icon is-small"><i class="fas fa-clipboard-check" aria-hidden="true"></i></span>
+                                            <span>{% trans "Change pending review" %}</span>
+                                        </a>
+                                    {% else %}
+                                        <span class="dropdown-item has-text-grey">
+                                            <span class="icon is-small"><i class="fas fa-clipboard-check" aria-hidden="true"></i></span>
+                                            <span>{% trans "Change pending review" %}</span>
+                                        </span>
+                                    {% endif %}
+                                {% else %}
+                                    <a class="dropdown-item" href="{% url 'issue:update' issue.slug %}">
+                                        <span class="icon is-small"><i class="fas fa-edit" aria-hidden="true"></i></span>
+                                        <span>{% trans "Edit" %}</span>
+                                    </a>
+                                {% endif %}
                                 <a class="dropdown-item" href="{% url 'issue:history' issue.slug %}">
                                     <span class="icon is-small"><i class="fas fa-history" aria-hidden="true"></i></span>
                                     <span>{% trans "History" %}</span>
