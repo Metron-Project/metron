@@ -467,6 +467,9 @@ if not DEBUG:
         "heggra": {"BACKEND": "metron.storage_backends.TemporaryUploadStorage"},
     }
     HEGGRA_STORAGE = "heggra"
+    # Uploads of changes held for review wait here too, under moderation/pending/, so they
+    # aren't public until approved. heggra's cleanup only touches its own heggra/ folder.
+    MODERATION_PENDING_STORAGE = "heggra"
 
     STATICFILES_DIRS = (BASE_DIR / "static",)
     STATIC_URL = f"{AWS_S3_CUSTOM_DOMAIN}/{AWS_LOCATION}/"

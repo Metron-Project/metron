@@ -1,0 +1,508 @@
+"""Held changes: creates and edits saved only once a reviewer approves them.
+
+When a contributor's edit is held (``services.edit_mode`` returns ``EditMode.HELD``),
+the create or update view validates the form and formsets as usual, then ``submit``
+stores the submitted POST data as a held ``ChangeSet``'s payload, and its uploaded files
+in the pending storage, instead of saving anything.
+
+Approving it (``review.approve``) rebuilds the same view's forms from that data
+(``moderation.handlers``) and saves them on the contributor's behalf (``apply``). The
+history records the replay writes are kept in the changeset's ``history_refs``, as a
+live changeset's are, so it is scored, shown and reported on the same way afterwards.
+"""
+
+import mimetypes
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import PurePosixPath
+
+from django import forms
+from django.conf import settings
+from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import NON_FIELD_ERRORS
+from django.core.files.storage import storages
+from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
+from django.db import IntegrityError, transaction
+from django.db.models import Model
+from django.db.models.fields.files import FieldFile
+from django.http import QueryDict
+from django.utils.datastructures import MultiValueDict
+from django.utils.text import capfirst
+from django.utils.translation import gettext as _
+
+from moderation import handlers, live
+from moderation.context import suppress_changesets
+from moderation.models import ChangeSet
+from moderation.services import EditMode, edit_mode, is_high_impact
+
+#: Where a held change's uploaded files wait, in the pending storage: ``<dir>/<id>/``.
+PENDING_DIR = "moderation/pending"
+
+#: POST data that isn't part of the change.
+IGNORED_DATA = frozenset({"csrfmiddlewaretoken"})
+
+
+class PendingChangeError(Exception):
+    """The object already has a change waiting for review."""
+
+
+class HeldChangeError(Exception):
+    """A held change can't be applied; the message says why, for the reviewer."""
+
+
+def pending_storage():
+    """The storage a held change's uploads wait in (``settings.MODERATION_PENDING_STORAGE``,
+    a ``STORAGES`` alias). Private in production: they aren't public until approved.
+    """
+    return storages[getattr(settings, "MODERATION_PENDING_STORAGE", "default")]
+
+
+def change_reason(changeset):
+    return f"Approved in review #{changeset.pk}"
+
+
+def is_held(user, model):
+    """Whether ``user``'s creates and edits of ``model`` objects are held for approval."""
+    return edit_mode(user, model) == EditMode.HELD
+
+
+def pending_change(obj):
+    """The held change waiting for review on ``obj``, or ``None``."""
+    if obj is None or obj.pk is None:
+        return None
+    return ChangeSet.objects.filter(
+        content_type=ContentType.objects.get_for_model(obj),
+        object_id=obj.pk,
+        mode=ChangeSet.Mode.HELD,
+        status=ChangeSet.Status.PENDING,
+    ).first()
+
+
+def direct_edit_refusal(user, obj):
+    """Why ``user`` can't change ``obj`` outside its edit form (duplicating an issue's
+    credits, syncing it from its reprints), or ``None`` if they can.
+
+    Those shortcuts save at once, so they are refused for contributors whose edits are
+    held, and for an object with a held change waiting, which approving it would
+    overwrite.
+    """
+    if pending_change(obj) is not None:
+        return _("This has a change waiting for review. Try again once it has been reviewed.")
+    if is_held(user, type(obj)):
+        return _("Your edits are reviewed before they go live, so use the edit form instead.")
+    return None
+
+
+# Submitting.
+
+
+def _uploads(form):
+    """``{data name: uploaded file}`` for the files submitted with ``form``."""
+    uploads = {}
+    for name, form_field in form.fields.items():
+        if not isinstance(form_field, forms.FileField):
+            continue
+        value = getattr(form, "cleaned_data", {}).get(name)
+        if isinstance(value, UploadedFile):
+            uploads[form.add_prefix(name)] = value
+    return uploads
+
+
+def _all_forms(form, formsets):
+    yield form
+    for formset in formsets.values():
+        yield from formset.forms
+
+
+def _payload(data, uploads):
+    """The POST data to store: without the CSRF token, nor the tokens of uploads (heggra's
+    ``<name>-token``), which expire: their files are stored instead.
+    """
+    skipped = IGNORED_DATA | {f"{name}-token" for name in uploads}
+    return {name: data.getlist(name) for name in data if name not in skipped}
+
+
+def _store_files(changeset, uploads, stored):
+    """Save ``uploads`` to the pending storage, adding each one's path to ``stored`` as it
+    is saved, so the caller can delete them if a later one fails.
+    """
+    storage = pending_storage()
+    for name, upload in uploads.items():
+        filename = PurePosixPath(upload.name).name
+        upload.seek(0)
+        stored[name] = storage.save(f"{PENDING_DIR}/{changeset.pk}/{name}/{filename}", upload)
+
+
+def submit(view, form, formsets):
+    """Hold a validated create or edit for review, instead of saving it.
+
+    Args:
+        view: The create or update view (a ``FormsetEditMixin``); its ``object`` is the
+            object edited, and its request's user the contributor.
+        form: The view's validated form.
+        formsets: Its validated formsets, ``{name: formset}``.
+
+    Returns:
+        The new held ``ChangeSet``.
+
+    Raises:
+        PendingChangeError: The object already has a held change waiting.
+    """
+    model = view.model
+    instance = None if view.creates_object else view.object
+    uploads = {}
+    for each in _all_forms(form, formsets):
+        uploads.update(_uploads(each))
+    stored = {}
+    try:
+        with transaction.atomic():
+            changeset = ChangeSet.objects.create(
+                contributor=view.request.user,
+                content_type=ContentType.objects.get_for_model(model),
+                object_id=instance.pk if instance is not None else None,
+                mode=ChangeSet.Mode.HELD,
+                high_impact=is_high_impact(model),
+                handler_key=handlers.handler_key(
+                    model, "create" if view.creates_object else "update"
+                ),
+                payload=_payload(view.request.POST, uploads),
+                base_modified=getattr(instance, "modified", None),
+            )
+            _store_files(changeset, uploads, stored)
+            changeset.files = stored
+            changeset.save(update_fields=["files", "modified"])
+    except IntegrityError as exc:
+        # one_pending_held_change_per_object: another submission got there first.
+        raise PendingChangeError from exc
+    except BaseException:
+        _delete_paths(stored.values())
+        raise
+    return changeset
+
+
+# Rebuilding the forms.
+
+
+def payload_data(changeset):
+    """The stored POST data, as a ``QueryDict``."""
+    data = QueryDict(mutable=True)
+    for name, values in changeset.payload.items():
+        data.setlist(name, values)
+    return data
+
+
+def load_files(changeset):
+    """The stored uploads, as the ``MultiValueDict`` a form takes for ``files``.
+
+    Raises:
+        HeldChangeError: A stored file is missing.
+    """
+    storage = pending_storage()
+    files = MultiValueDict()
+    for name, path in changeset.files.items():
+        try:
+            with storage.open(path, "rb") as stored:
+                content = stored.read()
+        except FileNotFoundError as exc:
+            raise HeldChangeError(_("A file uploaded with this change is missing.")) from exc
+        filename = PurePosixPath(path).name
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        files[name] = SimpleUploadedFile(filename, content, content_type)
+    return files
+
+
+def bind(changeset):
+    """Rebuild the change's view, form and formsets (see ``handlers.bind_forms``).
+
+    Raises:
+        HeldChangeError: The object it edits has been deleted, or an uploaded file is
+            missing.
+    """
+    instance = None
+    if changeset.object_id is not None:
+        model = changeset.content_type.model_class()
+        instance = model._default_manager.filter(pk=changeset.object_id).first()
+        if instance is None:
+            raise HeldChangeError(_("What this change edits has been deleted."))
+    return handlers.bind_forms(
+        changeset.handler_key, payload_data(changeset), load_files(changeset), instance
+    )
+
+
+def validate(view, form, formsets):
+    """Validate the rebuilt forms; return their errors as messages (empty if valid)."""
+    # Every formset is validated, even when the form isn't, so all errors are listed.
+    valid = form.is_valid()
+    valid = view.formsets_valid(form, formsets) and valid
+    if valid:
+        return []
+    errors = _form_errors(form)
+    for formset in formsets.values():
+        title = capfirst(formset.model._meta.verbose_name_plural)
+        errors += [f"{title}: {error}" for error in formset.non_form_errors()]
+        for index, row in enumerate(formset.forms, start=1):
+            errors += [f"{title} #{index}: {error}" for error in _form_errors(row)]
+    return errors
+
+
+def _form_errors(form):
+    messages = []
+    for name, errors in form.errors.items():
+        for error in errors:
+            if name == NON_FIELD_ERRORS or name not in form.fields:
+                messages.append(error)
+            else:
+                messages.append(f"{form.fields[name].label or capfirst(name)}: {error}")
+    return messages
+
+
+def is_stale(changeset):
+    """Whether the object has changed (or gone) since the change was submitted."""
+    if changeset.object_id is None or changeset.base_modified is None:
+        return False
+    model = changeset.content_type.model_class()
+    current = (
+        model._base_manager.filter(pk=changeset.object_id).values_list("modified", flat=True)
+    ).first()
+    return current != changeset.base_modified
+
+
+# Applying.
+
+_collected = ContextVar("moderation_held_records", default=None)
+
+
+def collect_record(sender, history_instance, **kwargs):
+    """``post_create_historical_record`` receiver: note the records ``apply`` writes."""
+    records = _collected.get()
+    if records is not None:
+        records.append(history_instance)
+
+
+def _attribute(records, changeset):
+    """Record the replay's writes as the contributor's, with the approval as the reason.
+
+    Done afterwards, in one update per history model, because the forms save child
+    objects (credits, variants, ...) and links that ``_history_user`` can't be set on.
+    """
+    ids_by_model = {}
+    for record in records:
+        ids_by_model.setdefault(type(record), []).append(record.history_id)
+    for history_model, ids in ids_by_model.items():
+        history_model.objects.filter(history_id__in=ids).update(
+            history_user=changeset.contributor, history_change_reason=change_reason(changeset)
+        )
+
+
+def apply(changeset):
+    """Save a held change: replay its forms as its contributor.
+
+    Runs in the caller's transaction, after the caller has checked the change isn't
+    stale. Sets the changeset's ``object_id`` (for a create), ``history_refs`` and
+    ``base_date`` from what the replay saved.
+
+    Returns:
+        The saved object.
+
+    Raises:
+        HeldChangeError: The object is gone, the data no longer validates, or saving it
+            clashes with data saved since (e.g. a duplicate issue number).
+    """
+    view, form, formsets = bind(changeset)
+    if errors := validate(view, form, formsets):
+        raise HeldChangeError(
+            _("The submitted data is no longer valid: %(errors)s") % {"errors": "; ".join(errors)}
+        )
+    token = _collected.set([])
+    try:
+        # A savepoint, so a failed save leaves the review's transaction usable.
+        with suppress_changesets(), transaction.atomic():
+            obj = view.save_forms(form, formsets, changeset.contributor)
+        records = _collected.get()
+    except IntegrityError as exc:
+        raise HeldChangeError(
+            _("It can't be applied, because it clashes with data saved since.")
+        ) from exc
+    finally:
+        _collected.reset(token)
+    _attribute(records, changeset)
+    changeset.object_id = obj.pk
+    changeset.history_refs = [live.history_ref(record) for record in records]
+    changeset.base_date = min((r.history_date for r in records), default=None)
+    changeset.save(update_fields=["object_id", "history_refs", "base_date", "modified"])
+    return obj
+
+
+# Cleaning up.
+
+
+def _delete_paths(paths):
+    storage = pending_storage()
+    for path in paths:
+        if storage.exists(path):
+            storage.delete(path)
+
+
+def delete_files(changeset):
+    """Delete the change's stored uploads once the transaction commits.
+
+    Approved ones have been saved to the object by then, as copies.
+    """
+    if changeset.files:
+        # robust: the decision is already saved, so a storage error is logged, not raised.
+        transaction.on_commit(partial(_delete_paths, list(changeset.files.values())), robust=True)
+
+
+# Showing a held change.
+
+
+@dataclass
+class FieldChange:
+    label: str
+    old: str
+    new: str
+
+
+@dataclass
+class RowChange:
+    """A formset row the change adds, changes or deletes."""
+
+    #: "+", "~" or "-", as on the history pages.
+    kind: str
+    label: str
+    changes: list = field(default_factory=list)
+
+
+@dataclass
+class FormsetChanges:
+    title: str
+    rows: list = field(default_factory=list)
+
+
+@dataclass
+class HeldDiff:
+    """What a held change would do, for the reviewer."""
+
+    fields: list = field(default_factory=list)
+    formsets: list = field(default_factory=list)
+    #: Why it can't be applied as it stands; empty if it can.
+    problems: list = field(default_factory=list)
+
+    @property
+    def empty(self):
+        return not self.fields and not any(f.rows for f in self.formsets)
+
+
+def _display_objects(form_field, value):
+    """A ``ModelChoiceField``'s or ``ModelMultipleChoiceField``'s ``value`` (objects or
+    their pks) as text.
+    """
+    items = list(value) if isinstance(form_field, forms.ModelMultipleChoiceField) else [value]
+    objects = [item for item in items if isinstance(item, Model)]
+    if pks := [item for item in items if not isinstance(item, Model)]:
+        found = list(form_field.queryset.filter(pk__in=pks))
+        # A pk no longer found (e.g. a deleted creator) is shown as it is.
+        found_pks = {str(obj.pk) for obj in found}
+        objects += found + [pk for pk in pks if str(pk) not in found_pks]
+    return ", ".join(sorted(str(obj) for obj in objects))
+
+
+def _display(form_field, value):
+    """``value`` of ``form_field`` as text for a diff."""
+    if value is None or (isinstance(value, str | list | tuple) and not value):
+        return ""
+    if value is False and not isinstance(form_field, forms.BooleanField):
+        return ""  # A file field's "clear".
+    if isinstance(form_field, forms.ModelChoiceField):
+        return _display_objects(form_field, value)
+    if isinstance(form_field, forms.ChoiceField):
+        choices = dict(form_field.choices)
+        return str(choices.get(value, choices.get(str(value), value)))
+    if isinstance(value, FieldFile | UploadedFile):
+        return PurePosixPath(value.name).name
+    return str(value)
+
+
+def _old(form, name):
+    return _display(form.fields[name], form.get_initial_for_field(form.fields[name], name))
+
+
+def _new(form, name):
+    cleaned = getattr(form, "cleaned_data", {})
+    value = cleaned[name] if name in cleaned else form[name].data
+    return _display(form.fields[name], value)
+
+
+def _label(form, name):
+    return str(form.fields[name].label or capfirst(name.replace("_", " ")))
+
+
+#: Formset fields that tie a row to its object or to the formset, not data.
+_ROW_BOOKKEEPING = frozenset({"id", "DELETE", "ORDER"})
+
+
+def _form_changes(form, creating, skipped=frozenset()):
+    """The fields ``form`` sets (``creating``) or changes, as ``FieldChange``s."""
+    changes = []
+    for name in form.fields:
+        if name in skipped:
+            continue
+        if not creating and name not in form.changed_data:
+            continue
+        new = _new(form, name)
+        if creating and not new:
+            continue
+        old = "" if creating else _old(form, name)
+        if old != new:
+            changes.append(FieldChange(_label(form, name), old, new))
+    return changes
+
+
+def _row_label(formset, row):
+    label_field = live.CHILD_MODELS.get(formset.model._meta.label_lower, (None, None))[1]
+    if label_field in row.fields:
+        new = _new(row, label_field)
+        if new:
+            return new
+        if row.instance.pk is not None:
+            return _old(row, label_field)
+    return str(row.instance) if row.instance.pk is not None else ""
+
+
+def _formset_changes(formset):
+    result = FormsetChanges(capfirst(formset.model._meta.verbose_name_plural))
+    # An inline formset's foreign key to the object isn't data.
+    fk = getattr(formset, "fk", None)
+    skipped = _ROW_BOOKKEEPING | ({fk.name} if fk is not None else set())
+    for row in formset.forms:
+        existing = row.instance.pk is not None
+        if existing and getattr(row, "cleaned_data", {}).get("DELETE"):
+            result.rows.append(RowChange("-", _row_label(formset, row)))
+        elif not existing and row.has_changed():
+            result.rows.append(
+                RowChange("+", _row_label(formset, row), _form_changes(row, True, skipped))
+            )
+        elif existing and row.has_changed() and (changes := _form_changes(row, False, skipped)):
+            result.rows.append(RowChange("~", _row_label(formset, row), changes))
+    return result
+
+
+def describe(changeset):
+    """Return a ``HeldDiff`` of what ``changeset`` would change if approved now."""
+    try:
+        view, form, formsets = bind(changeset)
+    except HeldChangeError as exc:
+        return HeldDiff(problems=[str(exc)])
+    problems = []
+    if is_stale(changeset):
+        problems.append(
+            _("It has been edited since this change was submitted, so it can't be approved.")
+        )
+    problems += validate(view, form, formsets)
+    creating = changeset.object_id is None
+    return HeldDiff(
+        fields=_form_changes(form, creating),
+        formsets=[_formset_changes(formset) for formset in formsets.values()],
+        problems=problems,
+    )
