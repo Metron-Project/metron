@@ -1,0 +1,377 @@
+"""Flagging approved changes and review decisions, and resolving the flags (#712)."""
+
+from http import HTTPStatus
+
+import pytest
+from django.urls import reverse
+
+from comicsdb.models import Issue
+from moderation import conf, held
+from moderation.flags import (
+    FlagError,
+    can_resolve,
+    file_flag,
+    flaggable_targets,
+    resolvable_flags,
+    resolve,
+)
+from moderation.models import ChangeSet, Flag, ReviewComment, ScoreEvent, Tier
+from moderation.review import approve, reject, revert_changeset
+from moderation.services import EditMode, edit_mode, get_profile
+from tests.moderation.conftest import issue_form_data, loaded_base
+from tests.moderation.helpers import changeset_for, client_for, held_changeset
+
+CHANGE = Flag.Target.CHANGE
+DECISION = Flag.Target.DECISION
+
+
+@pytest.fixture
+def approved_change(issue, reviewer, website_request):
+    """A T1 contributor's live description change to ``issue``, approved by ``reviewer``."""
+    issue.desc = "Wrong description"
+    issue.save()
+    changeset = changeset_for(issue)
+    approve(changeset, reviewer)
+    changeset.refresh_from_db()
+    return changeset
+
+
+@pytest.fixture
+def reporter(user_at):
+    return user_at(Tier.T1)
+
+
+@pytest.fixture
+def resolver(user_at):
+    return user_at(Tier.T3)
+
+
+def _accuracy(user):
+    return get_profile(user).accuracy
+
+
+# Filing.
+
+
+def test_t1_can_flag_an_approved_change_and_its_decision(approved_change, reporter):
+    assert flaggable_targets(reporter, approved_change) == [CHANGE, DECISION]
+
+
+def test_t0_cannot_flag(approved_change, user_at):
+    assert flaggable_targets(user_at(Tier.T0), approved_change) == []
+    with pytest.raises(FlagError):
+        file_flag(approved_change, user_at(Tier.T0), CHANGE, "Wrong")
+
+
+def test_nothing_to_flag_while_pending(issue, website_request, reporter):
+    issue.title = "Pending"
+    issue.save()
+
+    assert flaggable_targets(reporter, changeset_for(issue)) == []
+
+
+def test_contributor_cannot_flag_their_own_approved_change(approved_change):
+    assert flaggable_targets(approved_change.contributor, approved_change) == []
+
+
+def test_reviewer_cannot_flag_their_own_decision(approved_change, reviewer):
+    assert flaggable_targets(reviewer, approved_change) == [CHANGE]
+
+
+def test_contributor_can_flag_a_rejection(submit_issue_edit, issue, t0_user, user_at):
+    submit_issue_edit(issue, desc="New")
+    changeset = held_changeset()
+    reject(changeset, user_at(Tier.T2), "No.")
+    # Promoted to T1 since, so allowed to flag.
+    profile = get_profile(t0_user)
+    profile.points, profile.accuracy = 1_000, 100
+    profile.save()
+
+    assert flaggable_targets(t0_user, changeset) == [DECISION]
+
+
+def test_flag_needs_a_reason(approved_change, reporter):
+    with pytest.raises(FlagError, match="Say what"):
+        file_flag(approved_change, reporter, CHANGE, "  ")
+
+
+def test_one_open_flag_per_target(approved_change, reporter, user_at):
+    file_flag(approved_change, reporter, CHANGE, "Wrong description")
+
+    assert flaggable_targets(user_at(Tier.T1), approved_change) == [DECISION]
+    with pytest.raises(FlagError):
+        file_flag(approved_change, user_at(Tier.T1), CHANGE, "Also wrong")
+
+
+def test_a_dismissed_flag_does_not_stop_another(approved_change, reporter, resolver, user_at):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    resolve(flag, resolver, upheld=False)
+
+    assert CHANGE in flaggable_targets(user_at(Tier.T1), approved_change)
+
+
+# Resolving.
+
+
+def test_who_can_resolve(approved_change, reporter, resolver, reviewer, user_at, create_user):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+
+    assert can_resolve(resolver, flag)
+    assert can_resolve(create_user(is_superuser=True), flag)
+    assert not can_resolve(user_at(Tier.T2), flag)
+    # T3s who are party to it.
+    for party in (reporter, reviewer, approved_change.contributor):
+        profile = get_profile(party)
+        profile.points, profile.accuracy = 50_000, 100
+        profile.save()
+        assert not can_resolve(party, flag)
+    assert list(resolvable_flags(resolver)) == [flag]
+    assert not resolvable_flags(reporter).exists()
+
+
+def test_upheld_change_flag_costs_the_contributor(approved_change, reporter, resolver):
+    contributor = approved_change.contributor
+    before = _accuracy(contributor)
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+
+    resolve(flag, resolver, upheld=True, note="Checked the cover.")
+
+    assert flag.upheld is True
+    assert flag.resolved_by == resolver
+    assert _accuracy(contributor) == before - conf.get("PENALTY_FLAGGED_CHANGE")
+    event = ScoreEvent.objects.get(reason=ScoreEvent.Reason.FLAGGED_CHANGE)
+    assert (event.user, event.changeset) == (contributor, approved_change)
+    comment = ReviewComment.objects.get(changeset=approved_change)
+    assert comment.author == resolver
+    assert "Checked the cover." in comment.body
+    # Not reverted unless asked.
+    approved_change.refresh_from_db()
+    assert approved_change.status == ChangeSet.Status.APPROVED
+
+
+def test_upheld_decision_flag_costs_the_reviewer(approved_change, reporter, resolver, reviewer):
+    contributor = approved_change.contributor
+    contributor_before, reviewer_before = _accuracy(contributor), _accuracy(reviewer)
+    flag = file_flag(approved_change, reporter, DECISION, "Should not have been approved")
+
+    resolve(flag, resolver, upheld=True)
+
+    assert _accuracy(reviewer) == reviewer_before - conf.get("PENALTY_FLAGGED_DECISION")
+    assert _accuracy(contributor) == contributor_before
+    assert ScoreEvent.objects.filter(
+        user=reviewer, reason=ScoreEvent.Reason.FLAGGED_DECISION
+    ).exists()
+
+
+def test_dismissed_flag_costs_nothing(approved_change, reporter, resolver, reviewer):
+    flag = file_flag(approved_change, reporter, DECISION, "Hmm")
+
+    resolve(flag, resolver, upheld=False)
+
+    assert flag.upheld is False
+    assert not ScoreEvent.objects.filter(accuracy_delta__lt=0).exists()
+    assert "dismissed" in ReviewComment.objects.get(changeset=approved_change).body
+
+
+def test_upheld_flag_on_a_rejection_gives_back_its_penalty(
+    submit_issue_edit, issue, t0_user, user_at, reporter, resolver
+):
+    submit_issue_edit(issue, desc="A good description")
+    changeset = held_changeset()
+    rejecter = user_at(Tier.T2)
+    reject(changeset, rejecter, "No.")
+    assert _accuracy(t0_user) == conf.get("ACCURACY_START") - conf.get("PENALTY_REJECTED")
+    flag = file_flag(changeset, reporter, DECISION, "The description was right.")
+
+    resolve(flag, resolver, upheld=True)
+
+    assert _accuracy(t0_user) == conf.get("ACCURACY_START")
+    assert ScoreEvent.objects.filter(
+        user=t0_user, reason=ScoreEvent.Reason.PENALTY_REVERSED, accuracy_delta=1
+    ).exists()
+    assert _accuracy(rejecter) == conf.get("TIERS")[1][2] - conf.get("PENALTY_FLAGGED_DECISION")
+
+
+def test_upheld_flag_on_a_rejection_that_cost_nothing(
+    submit_issue_edit, issue, t0_user, user_at, reporter, resolver
+):
+    submit_issue_edit(issue, desc="A new description")
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.title = "Edited meanwhile"
+    edited.save()
+    changeset = held_changeset()
+    # Stale, so the rejection cost nothing.
+    reject(changeset, user_at(Tier.T2), "It has been edited since.")
+    flag = file_flag(changeset, reporter, DECISION, "Rejected for the wrong reason.")
+
+    resolve(flag, resolver, upheld=True)
+
+    assert _accuracy(t0_user) == conf.get("ACCURACY_START")
+    assert not ScoreEvent.objects.filter(user=t0_user).exists()
+
+
+def test_a_flag_is_resolved_once(approved_change, reporter, resolver, create_user):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    resolve(flag, resolver, upheld=True)
+
+    with pytest.raises(FlagError):
+        resolve(flag, create_user(is_superuser=True), upheld=True)
+
+    assert ScoreEvent.objects.filter(reason=ScoreEvent.Reason.FLAGGED_CHANGE).count() == 1
+
+
+# Reverting approved changes.
+
+
+def test_upheld_flag_can_revert_an_approved_live_change(
+    approved_change, issue, reporter, resolver, reviewer
+):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+
+    resolve(flag, resolver, upheld=True, revert=True)
+
+    issue.refresh_from_db()
+    assert issue.desc == ""
+    approved_change.refresh_from_db()
+    assert approved_change.status == ChangeSet.Status.REVERTED
+    # Who approved it, and the points it earned, are kept.
+    assert approved_change.reviewer == reviewer
+    assert get_profile(approved_change.contributor).points >= approved_change.points_awarded
+    assert (
+        issue.history.first().history_change_reason == f"Reverted in review #{approved_change.pk}"
+    )
+    # The flag's penalty only: reverting costs nothing more.
+    assert not ScoreEvent.objects.filter(reason=ScoreEvent.Reason.REVERTED).exists()
+    assert "reverted" in ReviewComment.objects.get(changeset=approved_change).body
+
+
+def test_upheld_flag_can_revert_an_approved_held_change(
+    submit_issue_edit, issue, user_at, reporter, resolver
+):
+    old_desc = issue.desc
+    submit_issue_edit(issue, desc="Wrong description")
+    changeset = held_changeset()
+    approve(changeset, user_at(Tier.T2))
+    issue.refresh_from_db()
+    assert issue.desc == "Wrong description"
+    flag = file_flag(changeset, reporter, CHANGE, "Wrong description")
+
+    resolve(flag, resolver, upheld=True, revert=True)
+
+    issue.refresh_from_db()
+    assert issue.desc == old_desc
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.REVERTED
+
+
+def test_a_refused_revert_resolves_nothing(approved_change, issue, reporter, resolver, create_user):
+    # Another edit has since changed the same field.
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.desc = "Fixed by someone else"
+    edited._history_user = create_user()
+    edited.save()
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    before = _accuracy(approved_change.contributor)
+
+    with pytest.raises(FlagError, match="changed since"):
+        resolve(flag, resolver, upheld=True, revert=True)
+
+    flag.refresh_from_db()
+    assert flag.is_open
+    assert _accuracy(approved_change.contributor) == before
+    approved_change.refresh_from_db()
+    assert approved_change.status == ChangeSet.Status.APPROVED
+
+
+def test_dismissing_cannot_revert(approved_change, reporter, resolver):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+
+    with pytest.raises(FlagError):
+        resolve(flag, resolver, upheld=False, revert=True)
+
+
+# Demotion.
+
+
+def test_demoted_contributors_edits_are_held_again(approved_change, issue, reporter, resolver):
+    contributor = approved_change.contributor
+    # A T1 at the tier's minimum accuracy.
+    assert get_profile(contributor).accuracy == 90
+    assert edit_mode(contributor, Issue) == EditMode.LIVE_REVIEWED
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+
+    resolve(flag, resolver, upheld=True)
+
+    profile = get_profile(contributor)
+    assert profile.tier == Tier.T0
+    assert edit_mode(contributor, Issue) == EditMode.HELD
+    client = client_for(contributor)
+    issue.refresh_from_db()
+    response = client.post(
+        reverse("issue:update", kwargs={"slug": issue.slug}),
+        data={
+            held.BASE_FIELD: loaded_base(client, issue),
+            **issue_form_data(issue, desc="Held now"),
+        },
+    )
+    assert response.status_code == HTTPStatus.FOUND, response.context["form"].errors
+    issue.refresh_from_db()
+    assert issue.desc != "Held now"
+    held_change = ChangeSet.objects.get(mode=ChangeSet.Mode.HELD)
+    assert held_change.contributor == contributor
+    assert held_change.status == ChangeSet.Status.PENDING
+
+
+def test_contributor_cannot_appeal_an_approval_reverted_by_a_flag(
+    approved_change, reporter, resolver, user_at
+):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    resolve(flag, resolver, upheld=True, revert=True)
+    approved_change.refresh_from_db()
+    assert approved_change.status == ChangeSet.Status.REVERTED
+
+    # The approval it was can still be flagged by others, but not by its contributor.
+    assert flaggable_targets(approved_change.contributor, approved_change) == []
+    assert flaggable_targets(user_at(Tier.T1), approved_change) == [DECISION]
+
+
+def test_contributor_can_appeal_a_reviewers_revert(issue, reviewer, website_request):
+    issue.desc = "Reverted in review"
+    issue.save()
+    changeset = changeset_for(issue)
+    # Enough accuracy to stay T1, and allowed to flag, after the revert's penalty.
+    profile = get_profile(changeset.contributor)
+    profile.accuracy = 100
+    profile.save()
+    revert_changeset(changeset, reviewer)
+
+    assert flaggable_targets(changeset.contributor, changeset) == [DECISION]
+
+
+def test_admins_cannot_resolve_flags_they_are_party_to(
+    issue, website_request, reporter, create_user
+):
+    admin = create_user(is_superuser=True)
+    issue.desc = "Approved by an admin"
+    issue.save()
+    changeset = changeset_for(issue)
+    approve(changeset, admin)
+    flag = file_flag(changeset, reporter, DECISION, "Should not have been approved")
+
+    assert not can_resolve(admin, flag)
+    assert not resolvable_flags(admin).exists()
+    assert can_resolve(create_user(is_superuser=True), flag)
+    with pytest.raises(FlagError):
+        resolve(flag, admin, upheld=False)
+
+
+def test_a_decision_flag_cannot_revert(approved_change, issue, reporter, resolver):
+    flag = file_flag(approved_change, reporter, DECISION, "Should not have been approved")
+
+    with pytest.raises(FlagError, match="flag on the change"):
+        resolve(flag, resolver, upheld=True, revert=True)
+
+    flag.refresh_from_db()
+    assert flag.is_open
+    issue.refresh_from_db()
+    assert issue.desc == "Wrong description"
