@@ -1,0 +1,150 @@
+"""The notifications review actions send (#713)."""
+
+from unittest.mock import patch
+
+import pytest
+
+from moderation import files
+from moderation.flags import file_flag, resolve
+from moderation.models import Flag, Notification, ScoreEvent, Tier
+from moderation.review import add_comment, approve, reject, revert_changeset
+from moderation.scoring import award_points, penalize
+from moderation.services import get_profile
+from tests.moderation.helpers import changeset_for, held_changeset
+
+Kind = Notification.Kind
+
+
+@pytest.fixture
+def live_change(issue, website_request):
+    """A T1 contributor's live edit of ``issue``, waiting for review."""
+    issue.desc = "New description"
+    issue.save()
+    return changeset_for(issue)
+
+
+def sent(**filters):
+    return list(Notification.objects.filter(**filters).values_list("recipient", "kind", "actor"))
+
+
+def test_approving_tells_the_contributor(live_change, reviewer):
+    approve(live_change, reviewer)
+
+    assert sent() == [(live_change.contributor_id, Kind.APPROVED, reviewer.pk)]
+
+
+def test_approving_a_held_change_tells_the_contributor(submit_issue_edit, issue, t0_user, reviewer):
+    submit_issue_edit(issue, desc="Held description")
+
+    approve(held_changeset(), reviewer)
+
+    assert sent() == [(t0_user.pk, Kind.APPROVED, reviewer.pk)]
+
+
+def test_rejecting_tells_the_contributor_once(submit_issue_edit, issue, t0_user, reviewer):
+    submit_issue_edit(issue, desc="Held description")
+
+    reject(held_changeset(), reviewer, "Not what the publisher solicited.")
+
+    # The rejection, not a comment notification as well.
+    assert sent() == [(t0_user.pk, Kind.REJECTED, reviewer.pk)]
+
+
+def test_reverting_tells_the_contributor(live_change, reviewer):
+    revert_changeset(live_change, reviewer)
+
+    assert sent(kind=Kind.REVERTED) == [(live_change.contributor_id, Kind.REVERTED, reviewer.pk)]
+
+
+def test_a_comment_tells_the_contributor(live_change, reviewer):
+    add_comment(live_change, reviewer, "Where is this from?")
+    add_comment(live_change, live_change.contributor, "The solicitation.")
+
+    # Not their own reply.
+    assert sent() == [(live_change.contributor_id, Kind.COMMENTED, reviewer.pk)]
+
+
+def test_a_failed_decision_sends_nothing(live_change, reviewer):
+    # Fails after the changeset is closed, so its notification is rolled back with it.
+    with (
+        patch.object(files, "cleanup", side_effect=RuntimeError("storage down")),
+        pytest.raises(RuntimeError),
+    ):
+        approve(live_change, reviewer)
+
+    assert not Notification.objects.exists()
+
+
+@pytest.fixture
+def approved_change(live_change, reviewer):
+    approve(live_change, reviewer)
+    Notification.objects.all().delete()
+    live_change.refresh_from_db()
+    return live_change
+
+
+def test_flagging_a_change_tells_the_contributor(approved_change, user_at):
+    reporter = user_at(Tier.T1)
+
+    file_flag(approved_change, reporter, Flag.Target.CHANGE, "Wrong description")
+
+    assert sent() == [(approved_change.contributor_id, Kind.CHANGE_FLAGGED, reporter.pk)]
+
+
+def test_flagging_a_decision_tells_the_reviewer(approved_change, reviewer, user_at):
+    reporter = user_at(Tier.T1)
+
+    file_flag(approved_change, reporter, Flag.Target.DECISION, "Shouldn't be approved")
+
+    assert sent() == [(reviewer.pk, Kind.DECISION_FLAGGED, reporter.pk)]
+
+
+def test_upholding_with_revert_tells_the_contributor_and_demotes(approved_change, user_at):
+    flag = file_flag(approved_change, user_at(Tier.T1), Flag.Target.CHANGE, "Wrong")
+    Notification.objects.all().delete()
+    resolver = user_at(Tier.T3)
+
+    resolve(flag, resolver, upheld=True, revert=True)
+
+    contributor = approved_change.contributor_id
+    # A T1 at the minimum accuracy, so the penalty demotes them.
+    assert set(sent()) == {
+        (contributor, Kind.REVERTED, resolver.pk),
+        (contributor, Kind.DEMOTED, None),
+    }
+    assert Notification.objects.get(kind=Kind.DEMOTED).tier == Tier.T0
+
+
+def test_earning_a_tier_is_a_promotion(moderation_on, create_user):
+    user = create_user()
+
+    award_points(user, 1_000)
+
+    [notification] = Notification.objects.filter(recipient=user)
+    assert (notification.kind, notification.tier) == (Kind.PROMOTED, Tier.T1)
+
+
+def test_no_tier_change_no_notification(moderation_on, create_user):
+    user = create_user()
+
+    award_points(user, 10)
+    penalize(user, ScoreEvent.Reason.REJECTED, 1)
+
+    assert get_profile(user).tier == Tier.T0
+    assert not Notification.objects.exists()
+
+
+def test_site_admins_are_not_told_of_tier_changes(moderation_on, create_user):
+    admin = create_user(is_superuser=True)
+
+    award_points(admin, 1_000)
+
+    assert not Notification.objects.exists()
+
+
+def test_nothing_is_sent_while_moderation_is_off(settings, live_change, reviewer):
+    settings.MODERATION_ENABLED = False
+
+    add_comment(live_change, reviewer, "Hello")
+
+    assert not Notification.objects.exists()

@@ -5,7 +5,7 @@ Every change to a profile's points or accuracy is written to the ``ScoreEvent`` 
 
 from django.db import transaction
 
-from moderation import conf, diff
+from moderation import conf, diff, notifications
 from moderation.models import ContributorProfile, ScoreEvent, Tier
 from moderation.services import get_profile, recalculate_tier
 
@@ -45,6 +45,19 @@ def _scored(changes):
     a money field's currency, which counts with its amount.
     """
     return [c for c in changes if c.field != "slug" and not c.field.endswith("_currency")]
+
+
+def _recalculate_tier(profile):
+    """``recalculate_tier``, telling the contributor if their tier changed.
+
+    Returns:
+        The profile's ``(old_tier, new_tier)``.
+    """
+    old_tier, new_tier = recalculate_tier(profile)
+    if new_tier != old_tier and not profile.user.is_superuser:
+        kind = notifications.Kind.PROMOTED if new_tier > old_tier else notifications.Kind.DEMOTED
+        notifications.notify(profile.user, kind, tier=new_tier)
+    return old_tier, new_tier
 
 
 def _locked_profile(user):
@@ -96,7 +109,7 @@ def award_points(user, points, changeset=None):
                 reason=ScoreEvent.Reason.ACCURACY_BONUS,
                 accuracy_delta=bonus,
             )
-        return recalculate_tier(profile)
+        return _recalculate_tier(profile)
 
 
 def penalize(user, reason, amount, changeset=None):
@@ -112,7 +125,7 @@ def penalize(user, reason, amount, changeset=None):
         ScoreEvent.objects.create(
             user=user, changeset=changeset, reason=reason, accuracy_delta=-amount
         )
-        return recalculate_tier(profile)
+        return _recalculate_tier(profile)
 
 
 def reverse_penalties(user, changeset, reasons):
@@ -148,4 +161,4 @@ def reverse_penalties(user, changeset, reasons):
             reason=ScoreEvent.Reason.PENALTY_REVERSED,
             accuracy_delta=amount,
         )
-        return recalculate_tier(profile)
+        return _recalculate_tier(profile)

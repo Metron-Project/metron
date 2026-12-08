@@ -8,7 +8,7 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from moderation import conf, diff, files, held, live, revert, scoring
+from moderation import conf, diff, files, held, live, notifications, revert, scoring
 from moderation.models import REVIEWED_STATUSES, ChangeSet, ReviewComment, ScoreEvent, Tier
 from moderation.services import can_review, can_review_model, effective_tier
 
@@ -122,6 +122,14 @@ def _reviewable_now(changeset, reviewer, mode=None):
     return current
 
 
+#: The notification a decision sends its contributor.
+DECISION_KINDS = {
+    ChangeSet.Status.APPROVED: notifications.Kind.APPROVED,
+    ChangeSet.Status.REJECTED: notifications.Kind.REJECTED,
+    ChangeSet.Status.REVERTED: notifications.Kind.REVERTED,
+}
+
+
 def _close(changeset, reviewer, status, points=0):
     changeset.status = status
     changeset.reviewer = reviewer
@@ -129,6 +137,10 @@ def _close(changeset, reviewer, status, points=0):
     changeset.points_awarded = points
     changeset.save(
         update_fields=["status", "reviewer", "reviewed_at", "points_awarded", "modified"]
+    )
+    # In the decision's transaction, so it is rolled back with it.
+    notifications.notify(
+        changeset.contributor, DECISION_KINDS[status], changeset=changeset, actor=reviewer
     )
 
 
@@ -305,6 +317,9 @@ def revert_approved(changeset, user):
     locked.reverted_by = user
     locked.reverted_at = timezone.now()
     locked.save(update_fields=["status", "reverted_by", "reverted_at", "modified"])
+    notifications.notify(
+        locked.contributor, notifications.Kind.REVERTED, changeset=locked, actor=user
+    )
     changeset.refresh_from_db()
     return warnings
 
@@ -329,7 +344,8 @@ def reject(changeset, reviewer, body, guideline=None):
         # As approving does, so what describe finds can't change while it looks.
         _lock_held_objects(changeset)
         locked = _lock_for_review(changeset, reviewer, None, ChangeSet.Mode.HELD)
-        add_comment(locked, reviewer, body, guideline)
+        # The rejection's own notification says it; not a comment notification too.
+        add_comment(locked, reviewer, body, guideline, notify=False)
         # Checked with the object's and its children's rows locked.
         if not held.describe(locked).problems:
             scoring.penalize(
@@ -401,10 +417,20 @@ def can_view(user, changeset):
     return changeset.status in REVIEWED_STATUSES and effective_tier(user) >= Tier.T1
 
 
-def add_comment(changeset, author, body, guideline=None):
-    """Add a review comment to ``changeset``."""
+def add_comment(changeset, author, body, guideline=None, *, notify=True):
+    """Add a review comment to ``changeset``, telling its contributor (unless they wrote
+    it, or ``notify`` is false).
+    """
     if not body.strip() and guideline is None:
         raise ReviewError(_("Write a comment or pick a guideline."))
-    return ReviewComment.objects.create(
+    comment = ReviewComment.objects.create(
         changeset=changeset, author=author, body=body.strip(), guideline=guideline
     )
+    if notify:
+        notifications.notify(
+            changeset.contributor,
+            notifications.Kind.COMMENTED,
+            changeset=changeset,
+            actor=author,
+        )
+    return comment

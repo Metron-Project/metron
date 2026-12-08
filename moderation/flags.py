@@ -14,7 +14,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone, translation
 from django.utils.translation import gettext as _
 
-from moderation import conf, review, scoring
+from moderation import conf, notifications, review, scoring
 from moderation.models import REVIEWED_STATUSES, ChangeSet, Flag, ReviewComment, ScoreEvent, Tier
 from moderation.services import effective_tier, root_content_types
 
@@ -106,9 +106,16 @@ def file_flag(changeset, reporter, target, reason):
             )
             if target not in flaggable_targets(reporter, locked):
                 raise FlagError(_("You can't flag this."))
-            return Flag.objects.create(
+            flag = Flag.objects.create(
                 changeset=locked, target=target, reporter=reporter, reason=reason
             )
+            # Tell whoever it reports on: the contributor, or the reviewer.
+            if target == Flag.Target.CHANGE:
+                recipient, kind = locked.contributor, notifications.Kind.CHANGE_FLAGGED
+            else:
+                recipient, kind = locked.reviewer, notifications.Kind.DECISION_FLAGGED
+            notifications.notify(recipient, kind, changeset=locked, actor=reporter)
+            return flag
     except IntegrityError as exc:
         if UNIQUE_FLAG not in str(exc):
             raise
