@@ -23,6 +23,11 @@ class ModerationConfig(AppConfig):
         post_create_historical_record.connect(
             held.collect_record, dispatch_uid="moderation_collect_held_record"
         )
+        post_delete.connect(
+            held.changeset_post_delete,
+            sender=self.get_model("ChangeSet"),
+            dispatch_uid="moderation_changeset_post_delete",
+        )
         # Only for the reviewed models: a receiver for every model would stop Django
         # deleting any model's rows in bulk (Collector.can_fast_delete).
         for label in live.ROOT_MODELS:

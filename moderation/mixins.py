@@ -73,28 +73,13 @@ class ModerationMixin:
         formsets = self.get_formsets(self.request.POST, self.request.FILES)
         if not self.formsets_valid(form, formsets):
             return self.render_to_response(self.get_context_data(form=form, **formsets))
-        changed = [name for name in form.changed_data if name != held.BASE_FIELD]
-        if not self.creates_object and not (
-            changed or any(formset.has_changed() for formset in formsets.values())
-        ):
-            # Held, it would block the object's edit form until a reviewer decided it.
-            form.add_error(None, _("You haven't changed anything."))
-            return self.render_to_response(self.get_context_data(form=form, **formsets))
         try:
-            changeset = held.submit(self, form, formsets)
-        except held.PendingChangeError:
-            form.add_error(
-                None, _("Someone else has just submitted a change to this. Try again later.")
-            )
-            return self.render_to_response(self.get_context_data(form=form, **formsets))
-        except held.EditedSinceLoadedError:
-            form.add_error(
-                None,
-                _(
-                    "Someone else has edited this since you opened the form. Open it again "
-                    "to see their changes, then make yours."
-                ),
-            )
+            changeset = self._submit(form, formsets)
+        except _RefusedError as refused:
+            if refused.redirect:
+                messages.info(self.request, refused.message)
+                return HttpResponseRedirect(self.object.get_absolute_url())
+            form.add_error(None, refused.message)
             return self.render_to_response(self.get_context_data(form=form, **formsets))
         if self.creates_object:
             messages.success(
@@ -110,3 +95,46 @@ class ModerationMixin:
             _("Submitted for review. Your change will show here once a reviewer approves it."),
         )
         return HttpResponseRedirect(self.object.get_absolute_url())
+
+    def _submit(self, form, formsets):
+        """``held.submit`` the validated change; raise ``_RefusedError`` if it isn't held."""
+        changed = [name for name in form.changed_data if name != held.BASE_FIELD]
+        if not self.creates_object and not (
+            changed or any(formset.has_changed() for formset in formsets.values())
+        ):
+            # Held, it would block the object's edit form until a reviewer decided it.
+            raise _RefusedError(_("You haven't changed anything."))
+        try:
+            return held.submit(self, form, formsets)
+        except held.PendingChangeError as exc:
+            pending = held.pending_change(self.object)
+            if pending is not None and pending.contributor_id == self.request.user.pk:
+                # Their own, e.g. a double-clicked Save.
+                raise _RefusedError(
+                    _("You've already submitted a change to this for review."), redirect=True
+                ) from exc
+            raise _RefusedError(
+                _("Someone else has just submitted a change to this. Try again later.")
+            ) from exc
+        except held.FormOutOfDateError as exc:
+            raise _RefusedError(
+                _("This form is out of date. Open it again, then make your change.")
+            ) from exc
+        except held.EditedSinceLoadedError as exc:
+            raise _RefusedError(
+                _(
+                    "Someone else has edited this since you opened the form. Open it again "
+                    "to see their changes, then make yours."
+                )
+            ) from exc
+
+
+class _RefusedError(Exception):
+    """A change ``ModerationMixin`` won't hold: ``message`` says why. With ``redirect``,
+    it is shown on the object's page; otherwise on the form.
+    """
+
+    def __init__(self, message, *, redirect=False):
+        super().__init__(message)
+        self.message = message
+        self.redirect = redirect

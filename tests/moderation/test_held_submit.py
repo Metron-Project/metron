@@ -1,0 +1,235 @@
+"""Held changes (#711): submitting them through the edit forms, and what is refused
+while one is waiting.
+"""
+
+from http import HTTPStatus
+
+import pytest
+from django.contrib.messages import get_messages
+from django.db import IntegrityError
+from django.urls import reverse
+
+from comicsdb.models import Credits, Issue
+from moderation import held
+from moderation.mixins import ModerationMixin
+from moderation.models import ChangeSet, Tier
+from tests.moderation.conftest import issue_form_data, loaded_base
+from tests.moderation.helpers import client_for, credit_fields, held_changeset
+
+PUBLISHER_CREATE_PREFIX = "comicsdb-attribution-content_type-object_id"
+
+
+def test_a_held_change_leaves_the_database_unchanged(
+    submit_issue_edit, t0_user, issue, creator, writer
+):
+    original_desc = issue.desc
+    modified = Issue.objects.get(pk=issue.pk).modified
+
+    response = submit_issue_edit(issue, desc="A new description", **credit_fields(creator, writer))
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert response.url == issue.get_absolute_url()
+    assert "Submitted for review" in str(next(iter(get_messages(response.wsgi_request))))
+    issue.refresh_from_db()
+    assert issue.desc == original_desc
+    assert issue.modified == modified
+    assert not Credits.objects.filter(issue=issue).exists()
+    changeset = held_changeset()
+    assert changeset.status == ChangeSet.Status.PENDING
+    assert changeset.contributor == t0_user
+    assert changeset.object_id == issue.pk
+    assert changeset.handler_key == "issue.update"
+    assert changeset.payload["desc"] == ["A new description"]
+    assert "csrfmiddlewaretoken" not in changeset.payload
+    assert changeset.base_history_date == issue.history.first().history_date
+    assert not changeset.high_impact
+
+
+def test_an_invalid_held_change_shows_the_form_again(submit_issue_edit, issue):
+    response = submit_issue_edit(issue, number="")
+
+    assert response.status_code == HTTPStatus.OK
+    assert "number" in response.context["form"].errors
+    assert not ChangeSet.objects.exists()
+
+
+def test_publisher_edits_are_held_even_for_t1(moderation_on, user_at, publisher):
+    client = client_for(user_at(Tier.T1))
+
+    client.post(
+        reverse("publisher:update", kwargs={"slug": publisher.slug}),
+        data={
+            held.BASE_FIELD: loaded_base(client, publisher),
+            "name": "DC",
+            "country": "US",
+            "attribution-TOTAL_FORMS": 0,
+            "attribution-INITIAL_FORMS": 0,
+        },
+    )
+
+    publisher.refresh_from_db()
+    assert publisher.name == "DC Comics"
+    changeset = held_changeset()
+    assert changeset.high_impact
+    assert changeset.handler_key == "publisher.update"
+
+
+def test_trusted_edits_are_saved(moderation_on, user_at, issue, edit_issue, auto_login_user):
+    auto_login_user(user_at(Tier.T2))
+
+    edit_issue(issue, desc="Saved at once")
+
+    issue.refresh_from_db()
+    assert issue.desc == "Saved at once"
+    assert not ChangeSet.objects.exists()
+
+
+def test_nothing_is_held_when_moderation_is_off(settings, user_at, issue, edit_issue, client):
+    settings.MODERATION_ENABLED = False
+    client.force_login(user_at(Tier.T0))
+
+    edit_issue(issue, desc="Saved at once")
+
+    issue.refresh_from_db()
+    assert issue.desc == "Saved at once"
+    assert not ChangeSet.objects.exists()
+
+
+def test_the_update_form_is_refused_while_a_change_is_pending(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="First")
+    changeset = held_changeset()
+    reviewer_client = client_for(user_at(Tier.T2))
+    url = reverse("issue:update", kwargs={"slug": issue.slug})
+
+    page = reviewer_client.get(url)
+    reviewer_client.post(url, data=issue_form_data(issue, desc="Second"))
+
+    assert "moderation/change_pending.html" in [t.name for t in page.templates]
+    assert reverse("moderation:detail", args=[changeset.pk]) in page.content.decode()
+    issue.refresh_from_db()
+    assert issue.desc != "Second"
+    assert ChangeSet.objects.count() == 1
+
+
+def test_a_second_held_edit_is_blocked(submit_issue_edit, issue):
+    submit_issue_edit(issue, desc="First")
+
+    response = submit_issue_edit(issue, desc="Second")
+
+    assert "moderation/change_pending.html" in [t.name for t in response.templates]
+    assert held_changeset().payload["desc"] == ["First"]
+
+
+def test_the_detail_page_hides_the_edit_button(submit_issue_edit, t0_client, issue):
+    update_url = reverse("issue:update", kwargs={"slug": issue.slug})
+    assert update_url in t0_client.get(issue.get_absolute_url()).content.decode()
+
+    submit_issue_edit(issue, desc="First")
+
+    content = t0_client.get(issue.get_absolute_url()).content.decode()
+    assert update_url not in content
+    assert "Change pending review" in content
+
+
+def test_duplicate_credits_are_refused_for_held_users(t0_client, issue):
+    response = t0_client.post(reverse("issue:duplicate-credits", kwargs={"slug": issue.slug}))
+
+    assert "edit form" in str(next(iter(get_messages(response.wsgi_request))))
+
+
+def test_duplicate_credits_are_refused_while_a_change_is_pending(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="First")
+    client = client_for(user_at(Tier.T2))
+
+    response = client.post(reverse("issue:duplicate-credits", kwargs={"slug": issue.slug}))
+
+    assert "waiting for review" in str(next(iter(get_messages(response.wsgi_request))))
+
+
+def test_shortcuts_arent_refused_when_moderation_is_off(
+    submit_issue_edit, settings, issue, user_at
+):
+    submit_issue_edit(issue, desc="First")
+    settings.MODERATION_ENABLED = False
+    user = user_at(Tier.T2)
+
+    response = client_for(user).post(
+        reverse("issue:duplicate-credits", kwargs={"slug": issue.slug})
+    )
+
+    assert held.direct_edit_refusal(user, issue) is None
+    sent = [str(message) for message in get_messages(response.wsgi_request)]
+    assert not any("waiting for review" in message for message in sent)
+
+
+def test_the_base_is_when_the_form_was_opened(submit_issue_edit, t0_client, issue):
+    base = loaded_base(t0_client, issue)
+
+    submit_issue_edit(issue, desc="A new description", **{held.BASE_FIELD: base})
+
+    assert held_changeset().base_history_date == issue.history.first().history_date
+
+
+def test_an_edit_saved_while_the_form_was_open_refuses_the_change(
+    submit_issue_edit, t0_client, issue
+):
+    base = loaded_base(t0_client, issue)
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.desc = "Edited meanwhile"
+    edited.save()
+
+    response = submit_issue_edit(issue, desc="A new description", **{held.BASE_FIELD: base})
+
+    assert response.status_code == HTTPStatus.OK
+    [error] = response.context["form"].non_field_errors()
+    assert "edited this since you opened the form" in error
+    assert not ChangeSet.objects.exists()
+
+
+@pytest.mark.parametrize("base", ["", "forged"])
+def test_a_form_without_a_valid_base_is_refused(submit_issue_edit, issue, base):
+    """Without it, an edit saved while the form was open couldn't be told."""
+    response = submit_issue_edit(issue, desc="A new description", **{held.BASE_FIELD: base})
+
+    assert response.context["form"].non_field_errors() == [
+        "This form is out of date. Open it again, then make your change."
+    ]
+    assert not ChangeSet.objects.exists()
+
+
+def test_a_double_submitted_change_is_reported_as_the_contributors_own(
+    submit_issue_edit, t0_client, issue, monkeypatch
+):
+    base = loaded_base(t0_client, issue)
+    submit_issue_edit(issue, desc="A new description", **{held.BASE_FIELD: base})
+    # The second request got past the pending check before the first was stored.
+    monkeypatch.setattr(ModerationMixin, "_refuse_if_pending", lambda view: None)
+    response = t0_client.post(
+        reverse("issue:update", kwargs={"slug": issue.slug}),
+        data={held.BASE_FIELD: base, **issue_form_data(issue, desc="A new description")},
+    )
+
+    assert response.url == issue.get_absolute_url()
+    sent = [str(message) for message in get_messages(response.wsgi_request)]
+    assert "You've already submitted a change to this for review." in sent
+    assert ChangeSet.objects.count() == 1
+
+
+def test_an_unchanged_form_isnt_held(submit_issue_edit, issue):
+    response = submit_issue_edit(issue)
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["form"].non_field_errors() == ["You haven't changed anything."]
+    assert not ChangeSet.objects.exists()
+
+
+def test_an_unrelated_integrity_error_isnt_reported_as_a_pending_change(
+    submit_issue_edit, monkeypatch, issue
+):
+    def fail(*args, **kwargs):
+        raise IntegrityError("something else")
+
+    monkeypatch.setattr(ChangeSet.objects, "create", fail)
+
+    with pytest.raises(IntegrityError):
+        submit_issue_edit(issue, desc="A new description")

@@ -75,6 +75,10 @@ class EditedSinceLoadedError(Exception):
     """The object was edited after the contributor opened its edit form."""
 
 
+class FormOutOfDateError(Exception):
+    """The edit form didn't say when it was opened (``BASE_FIELD``), or not validly."""
+
+
 class HeldChangeError(Exception):
     """A held change can't be applied; the message says why, for the reviewer."""
 
@@ -201,8 +205,8 @@ def sign_base(obj):
 
 def loaded_base(data, obj):
     """When ``obj`` had last been edited when its edit form, submitted with ``data``, was
-    opened: ``(True, date or None)``, or ``(False, None)`` if the form didn't say (it
-    was opened before the field existed) or its value isn't valid for ``obj``.
+    opened: ``(True, date or None)``, or ``(False, None)`` if the form didn't say or its
+    value isn't valid for ``obj``.
     """
     try:
         label, pk, date = signing.loads(data.get(BASE_FIELD, ""), salt=_BASE_SALT)
@@ -219,6 +223,8 @@ def submit(view, form, formsets):
     An edit's base (``base_history_date``) is when the object had last been edited when
     the contributor opened the form (``BASE_FIELD``), so an edit saved while they filled
     it in isn't undone when the change is approved: the submission is refused instead.
+    So is one whose form doesn't say when it was opened: without that, such an edit
+    couldn't be told.
 
     Args:
         view: The create or update view (a ``FormsetEditMixin``); its ``object`` is the
@@ -232,6 +238,7 @@ def submit(view, form, formsets):
     Raises:
         PendingChangeError: The object already has a held change waiting.
         EditedSinceLoadedError: The object has been edited since the form was opened.
+        FormOutOfDateError: The form doesn't say when it was opened, or not validly.
     """
     model = view.model
     instance = None if view.creates_object else view.object
@@ -239,8 +246,8 @@ def submit(view, form, formsets):
     if instance is not None:
         known, base = loaded_base(view.request.POST, instance)
         if not known:
-            base = last_edited(model, instance.pk)
-        elif _edited_since(model, instance.pk, base):
+            raise FormOutOfDateError
+        if _edited_since(model, instance.pk, base):
             raise EditedSinceLoadedError
     uploads = {}
     for each in _all_forms(form, formsets):
@@ -531,6 +538,13 @@ def delete_files(changeset):
     if changeset.files:
         # robust: the decision is already saved, so a storage error is logged, not raised.
         transaction.on_commit(partial(_delete_paths, list(changeset.files.values())), robust=True)
+
+
+def changeset_post_delete(sender, instance, **kwargs):
+    """``post_delete`` receiver for ``ChangeSet``: delete its stored uploads when it is
+    deleted rather than decided (in the admin, or with its contributor's account).
+    """
+    delete_files(instance)
 
 
 # Showing a held change.
