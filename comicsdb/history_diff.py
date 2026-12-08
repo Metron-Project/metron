@@ -79,7 +79,9 @@ def merge_records(records, merge_window=DEFAULT_MERGE_WINDOW):
     - ``diff_base``: the record to diff against -- the object's record before the
       group, or the group's creation record for a new object, so a new credit's roles
       still show; ``None`` when there is nothing to compare with (e.g. the first edit
-      of an object created before it was tracked).
+      of an object created before it was tracked);
+    - ``merged_records``: the group's records, oldest first (e.g. to find the review
+      that covers any of them).
 
     Args:
         records: History records, newest first.
@@ -122,6 +124,7 @@ def merge_records(records, merge_window=DEFAULT_MERGE_WINDOW):
             # A new object: diff against its creation, so e.g. a new credit's roles show.
             base = group[0]
         newest.diff_base = base
+        newest.merged_records = group
         merged.append(newest)
     merged.sort(key=lambda record: record.history_date, reverse=True)
     return merged

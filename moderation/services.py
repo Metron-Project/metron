@@ -98,13 +98,17 @@ def edit_mode(user, model):
     return EditMode.LIVE_TRUSTED
 
 
-def can_review_model(user, model):
-    """Whether ``user`` may review changes to ``model`` objects at all."""
+def can_review_model(user, model, tier=None):
+    """Whether ``user`` may review changes to ``model`` objects at all.
+
+    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+    """
     if not user.is_authenticated:
         return False
     if user.is_superuser:
         return True
-    tier = effective_tier(user)
+    if tier is None:
+        tier = effective_tier(user)
     if is_high_impact(model):
         return tier >= Tier.T3
     return tier >= Tier.T2

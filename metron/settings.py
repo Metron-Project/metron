@@ -360,6 +360,8 @@ MAILERS = {
     },
 }
 DEFAULT_FROM_EMAIL = config("EMAIL_FROM", default=_email_user)
+# The site's address, for links in emails sent outside a request (e.g. review digests).
+SITE_URL = config("SITE_URL", default="https://metron.cloud")
 
 # drf-spectacular settings
 SPECTACULAR_SETTINGS = {

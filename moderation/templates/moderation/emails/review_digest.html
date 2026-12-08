@@ -1,0 +1,25 @@
+{% load i18n %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
+    <head>
+        <meta charset="utf-8">
+        <title>{% trans "Your Metron review notifications" %}</title>
+    </head>
+    <body>
+        <p>{% blocktrans with username=user.username %}Hi {{ username }},{% endblocktrans %}</p>
+        <p>{% trans "Here is what happened to your contributions on Metron:" %}</p>
+        <ul>
+            {% for item in items %}
+                <li>
+                    <a href="{{ item.url }}">{{ item.message }}</a>
+                </li>
+            {% endfor %}
+        </ul>
+        <p>
+            <a href="{{ notifications_url }}">{% trans "See all your notifications" %}</a>
+        </p>
+        <p>
+            {% blocktrans %}You get this email because you turned on review notification emails. To change how often you get them, or turn them off, <a href="{{ settings_url }}">update your profile</a>.{% endblocktrans %}
+        </p>
+        <p>{% trans "The Metron Team" %}</p>
+    </body>
+</html>

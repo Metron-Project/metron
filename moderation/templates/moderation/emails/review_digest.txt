@@ -1,0 +1,13 @@
+{% load i18n %}{% autoescape off %}{% blocktrans with username=user.username %}Hi {{ username }},{% endblocktrans %}
+
+{% trans "Here is what happened to your contributions on Metron:" %}
+{% for item in items %}
+* {{ item.message }}
+  {{ item.url }}
+{% endfor %}
+{% blocktrans %}See all your notifications: {{ notifications_url }}{% endblocktrans %}
+
+{% blocktrans %}You get this email because you turned on review notification emails. To change how often you get them, or turn them off, update your profile: {{ settings_url }}{% endblocktrans %}
+
+{% trans "The Metron Team" %}
+{% endautoescape %}

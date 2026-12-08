@@ -11,6 +11,26 @@
             <a href="{{ object.get_absolute_url }}">{{ object }}</a>
         </h2>
     </header>
+    {# Held changes never applied: they have no history records of their own #}
+    {% if unapplied_changes %}
+        <section class="box">
+            <h3 class="title is-5">{% trans "Changes not applied" %}</h3>
+            {% for changeset in unapplied_changes %}
+                <article class="block">
+                    <p class="mb-1">
+                        {% include "moderation/partials/review_status.html" %}
+                        {% blocktrans with contributor=changeset.contributor.username created=changeset.created_on|date:"DATETIME_FORMAT" %}Submitted by {{ contributor }}, {{ created }}{% endblocktrans %}
+                    </p>
+                    {% include "moderation/partials/review_notes.html" %}
+                </article>
+            {% endfor %}
+            {% if unapplied_hidden %}
+                <p class="is-size-7">
+                    {% blocktrans count counter=unapplied_hidden %}And {{ counter }} older change not applied.{% plural %}And {{ counter }} older changes not applied.{% endblocktrans %}
+                </p>
+            {% endif %}
+        </section>
+    {% endif %}
     {# History List #}
     {% if history_list %}
         <div class="box">
@@ -22,6 +42,7 @@
                             <th>{% trans "User" %}</th>
                             <th>{% trans "Item" %}</th>
                             <th>{% trans "Change Type" %}</th>
+                            {% if review_enabled %}<th>{% translate "Review" context "noun" %}</th>{% endif %}
                             <th>{% trans "Actions" %}</th>
                         </tr>
                     </thead>
@@ -48,6 +69,13 @@
                                         <span class="tag is-danger">{% trans "Deleted" %}</span>
                                     {% endif %}
                                 </td>
+                                {% if review_enabled %}
+                                    <td>
+                                        {% for changeset in history.reviews %}
+                                            {% include "moderation/partials/review_status.html" %}
+                                        {% endfor %}
+                                    </td>
+                                {% endif %}
                                 <td>
                                     {% if history.delta.changes %}
                                         <a href="javascript:void(0);"
@@ -58,7 +86,7 @@
                             </tr>
                             {% if history.delta.changes %}
                                 <tr id="changes-{{ forloop.counter }}" style="display: none;">
-                                    <td colspan="5">
+                                    <td colspan="{% if review_enabled %}6{% else %}5{% endif %}">
                                         <div class="content">
                                             <h4 class="title is-6">{% trans "Changed Fields:" %}</h4>
                                             <ul>
@@ -75,6 +103,18 @@
                                     </td>
                                 </tr>
                             {% endif %}
+                            {% for changeset in history.review_notes %}
+                                {% if changeset.comments.all %}
+                                    <tr>
+                                        <td colspan="{% if review_enabled %}6{% else %}5{% endif %}">
+                                            <div class="content">
+                                                <h4 class="title is-6">{% trans "Review notes:" %}</h4>
+                                                {% include "moderation/partials/review_notes.html" %}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                {% endif %}
+                            {% endfor %}
                         {% endfor %}
                     </tbody>
                 </table>

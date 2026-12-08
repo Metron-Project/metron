@@ -15,6 +15,7 @@ from django.forms import (
 from django.utils.translation import gettext_lazy as _
 
 from comicsdb.forms.widgets import ImageUploadWidget
+from moderation import conf as moderation_conf
 from users import login_throttle
 from users.models import CustomUser
 from users.utils import check_email_domain
@@ -162,7 +163,15 @@ class CustomUserChangeForm(UserChangeForm):
 
     class Meta:
         model = CustomUser
-        fields = ("username", "first_name", "last_name", "email", "bio", "image")
+        fields = (
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "bio",
+            "image",
+            "review_digest",
+        )
         widgets = {
             "image": ImageUploadWidget(),
         }
@@ -173,12 +182,21 @@ class CustomUserChangeForm(UserChangeForm):
         self.request = request
         # Captured before validation, which writes the submitted email onto the instance.
         self.original_email = self.instance.email
+        if not moderation_conf.enabled():
+            # Nothing would send them: review notifications exist only with moderation.
+            del self.fields["review_digest"]
+        else:
+            # Left out of a submission, the current choice is kept.
+            self.fields["review_digest"].required = False
 
     @property
     def pending_email(self) -> str | None:
         """The new email address awaiting confirmation, or None if it wasn't changed."""
         email = self.cleaned_data.get("email")
         return email if email and email != self.original_email else None
+
+    def clean_review_digest(self):
+        return self.cleaned_data.get("review_digest") or self.instance.review_digest
 
     def clean_email(self):
         email = self.cleaned_data["email"]
