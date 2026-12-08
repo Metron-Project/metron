@@ -23,6 +23,7 @@ from comicsdb.views.mixins import (
     SortableIssueListMixin,
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings
+from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -86,14 +87,14 @@ class SearchTeamList(SearchMixin, TeamList):
     pass
 
 
-class TeamCreate(AttributionCreateMixin, LoginRequiredMixin, CreateView):
+class TeamCreate(ModerationMixin, AttributionCreateMixin, LoginRequiredMixin, CreateView):
     model = Team
     form_class = TeamForm
     template_name = "comicsdb/model_with_attribution_form.html"
     title = "Add Team"
 
 
-class TeamUpdate(AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
+class TeamUpdate(ModerationMixin, AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
     model = Team
     form_class = TeamForm
     template_name = "comicsdb/model_with_attribution_form.html"

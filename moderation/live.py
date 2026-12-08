@@ -143,9 +143,12 @@ def _deleting(state):
     return state.deleting
 
 
-#: Edit modes whose edits are queued in a live changeset. Held edits are too, for now:
-#: nothing in the website holds an edit for approval yet, so they are saved at once like
-#: live ones, and must still be reviewed. Remove ``HELD`` once held edits are held.
+#: Edit modes whose edits are queued in a live changeset. The edit forms hold a held
+#: contributor's creates and edits (``moderation.held``) and the website refuses the
+#: shortcuts that would save them at once (``held.direct_edit_refusal``), but anything
+#: else that saves in held mode on the website (the Django admin, a delete, which can't
+#: be held) goes live, so it is queued for review like a live edit. Approving a held
+#: change saves under ``suppress_changesets``, so its replay isn't queued.
 QUEUED_MODES = frozenset({EditMode.LIVE_REVIEWED, EditMode.HELD})
 
 

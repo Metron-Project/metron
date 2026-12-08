@@ -5,7 +5,7 @@
         {% include "partials/messages.html" with messages=feedback %}
     {% endif %}
     <p class="block">
-        <span class="tag is-medium {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% else %}is-warning{% endif %}">{{ changeset.get_status_display }}</span>
+        <span class="tag is-medium {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% elif changeset.status == 'withdrawn' %}is-dark{% else %}is-warning{% endif %}">{{ changeset.get_status_display }}</span>
     </p>
     {% if changeset.reviewer %}
         <p class="block">
@@ -16,7 +16,57 @@
             {% endif %}
         </p>
     {% endif %}
-    {% if can_review %}
+    {% if can_review and changeset.mode == "held" %}
+        {% if problems %}
+            <div class="notification is-danger">
+                <p>{% trans "It can't be approved as it stands:" %}</p>
+                <ul>
+                    {% for problem in problems %}<li>{{ problem }}</li>{% endfor %}
+                </ul>
+                <p>{% trans "None of this is the contributor's doing, so rejecting it won't cost them accuracy." %}</p>
+            </div>
+        {% endif %}
+        <form method="post"
+              action="{% url 'moderation:approve' changeset.pk %}"
+              hx-post="{% url 'moderation:approve' changeset.pk %}"
+              hx-target="#review-panel"
+              hx-swap="outerHTML"
+              class="block">
+            {% csrf_token %}
+            <button class="button is-success"
+                    type="submit"
+                    {% if problems %}disabled{% endif %}>
+                <span class="icon" aria-hidden="true"><i class="fas fa-check"></i></span>
+                <span>{% trans "Approve and apply" %}</span>
+            </button>
+        </form>
+        <form method="post"
+              action="{% url 'moderation:reject' changeset.pk %}"
+              hx-post="{% url 'moderation:reject' changeset.pk %}"
+              hx-target="#review-panel"
+              hx-swap="outerHTML">
+            {% csrf_token %}
+            <div class="field">
+                <label class="label" for="{{ reject_form.guideline.id_for_label }}">{{ reject_form.guideline.label }}</label>
+                <div class="control">
+                    <div class="select is-fullwidth">{{ reject_form.guideline }}</div>
+                </div>
+            </div>
+            <div class="field">
+                <label class="label" for="{{ reject_form.body.id_for_label }}">{% trans "Why it is rejected" %}</label>
+                <div class="control">
+                    <textarea class="textarea"
+                              name="{{ reject_form.body.html_name }}"
+                              id="{{ reject_form.body.id_for_label }}"
+                              rows="3">{{ reject_form.body.value|default_if_none:"" }}</textarea>
+                </div>
+            </div>
+            <button class="button is-danger" type="submit">
+                <span class="icon" aria-hidden="true"><i class="fas fa-times"></i></span>
+                <span>{% trans "Reject" %}</span>
+            </button>
+        </form>
+    {% elif can_review %}
         <p class="block">
             {% blocktrans count counter=points %}Approving earns the contributor {{ counter }} point.{% plural %}Approving earns the contributor {{ counter }} points.{% endblocktrans %}
         </p>
@@ -45,6 +95,21 @@
                     {% if conflicts %}disabled{% endif %}>
                 <span class="icon" aria-hidden="true"><i class="fas fa-undo"></i></span>
                 <span>{% trans "Revert" %}</span>
+            </button>
+        </form>
+    {% endif %}
+    {% if can_withdraw %}
+        <form method="post"
+              action="{% url 'moderation:withdraw' changeset.pk %}"
+              hx-post="{% url 'moderation:withdraw' changeset.pk %}"
+              hx-target="#review-panel"
+              hx-swap="outerHTML"
+              hx-confirm="{% trans 'Withdraw this change? It will not be applied.' %}"
+              class="block mt-4">
+            {% csrf_token %}
+            <button class="button" type="submit">
+                <span class="icon" aria-hidden="true"><i class="fas fa-undo"></i></span>
+                <span>{% trans "Withdraw" %}</span>
             </button>
         </form>
     {% endif %}

@@ -22,6 +22,7 @@ from comicsdb.views.mixins import (
     SortableIssueListMixin,
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings
+from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -111,13 +112,13 @@ class SearchCreatorList(SearchMixin, CreatorList):
         return ["name__unaccent__icontains", "alias__icontains"]
 
 
-class CreatorCreate(AttributionCreateMixin, LoginRequiredMixin, CreateView):
+class CreatorCreate(ModerationMixin, AttributionCreateMixin, LoginRequiredMixin, CreateView):
     model = Creator
     form_class = CreatorForm
     template_name = "comicsdb/model_with_attribution_form.html"
 
 
-class CreatorUpdate(AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
+class CreatorUpdate(ModerationMixin, AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
     model = Creator
     form_class = CreatorForm
     template_name = "comicsdb/model_with_attribution_form.html"

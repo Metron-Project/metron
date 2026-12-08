@@ -1,4 +1,6 @@
-"""Review decisions on live changesets: approve, revert and comment."""
+"""Review decisions: approve, revert (live changes), reject and withdraw (held changes),
+and comment.
+"""
 
 from contextlib import contextmanager
 
@@ -6,7 +8,7 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from moderation import conf, diff, files, live, revert, scoring
+from moderation import conf, diff, files, held, live, revert, scoring
 from moderation.models import ChangeSet, ReviewComment, ScoreEvent
 from moderation.services import can_review, can_review_model
 
@@ -25,16 +27,21 @@ def _stale():
     )
 
 
-def _check_reviewable(changeset, reviewer):
+def _check_reviewable(changeset, reviewer, mode=None):
+    """Check ``reviewer`` may decide ``changeset`` now; ``mode`` is the only mode the
+    decision applies to, if it doesn't apply to both.
+    """
     if changeset.status != ChangeSet.Status.PENDING:
         raise ReviewError(_("This change has already been reviewed."))
     if not can_review(reviewer, changeset):
         raise ReviewError(_("You can't review this change."))
-    if changeset.mode != ChangeSet.Mode.LIVE:
-        raise ReviewError(_("Only live changes can be approved or reverted here."))
+    if mode is not None and changeset.mode != mode:
+        if mode == ChangeSet.Mode.LIVE:
+            raise ReviewError(_("Only live changes can be reverted."))
+        raise ReviewError(_("Only held changes can be rejected."))
 
 
-def _lock_for_review(changeset, reviewer, seen_refs):
+def _lock_for_review(changeset, reviewer, seen_refs, mode=None):
     """Lock ``changeset`` and check ``reviewer`` may still decide it.
 
     ``seen_refs`` is how many history records the reviewer saw, so a decision is never
@@ -53,8 +60,12 @@ def _lock_for_review(changeset, reviewer, seen_refs):
         .select_related("content_type")
         .get(pk=changeset.pk)
     )
-    _check_reviewable(locked, reviewer)
-    if seen_refs is not None and seen_refs != len(locked.history_refs):
+    _check_reviewable(locked, reviewer, mode)
+    if (
+        locked.mode == ChangeSet.Mode.LIVE
+        and seen_refs is not None
+        and seen_refs != len(locked.history_refs)
+    ):
         raise _stale()
     return locked
 
@@ -92,13 +103,22 @@ def _lock_objects(changeset):
             list(rows.order_by("pk").values_list("pk", flat=True))
 
 
-def _reviewable_now(changeset, reviewer):
+def _lock_held_objects(changeset):
+    """Lock the rows of the object a held change edits and of its children
+    (``held.lock_object``), in the order ``_lock_objects`` takes them.
+    """
+    model = changeset.content_type.model_class()
+    if model is not None and changeset.object_id is not None:
+        held.lock_object(model, changeset.object_id)
+
+
+def _reviewable_now(changeset, reviewer, mode=None):
     """A fresh, unlocked copy of ``changeset``, once checked that ``reviewer`` may decide
     it: checked before any lock is taken, so someone who can't review it can't lock the
     rows it touched. Checked again once locked (``_lock_for_review``).
     """
     current = ChangeSet.objects.select_related("content_type").get(pk=changeset.pk)
-    _check_reviewable(current, reviewer)
+    _check_reviewable(current, reviewer, mode)
     return current
 
 
@@ -132,25 +152,68 @@ def _lock_conflicts_reported():
 
 
 def approve(changeset, reviewer, seen_refs=None):
-    """Approve a live changeset and award its contributor the points it earns.
+    """Approve a changeset and award its contributor the points it earns.
+
+    A held change is applied first (see ``_approve_held``).
 
     Returns:
         The points awarded.
 
     Raises:
-        ReviewError: The changeset can't be reviewed, or another save locked the same
-            rows at the same moment (try again).
+        ReviewError: The changeset can't be reviewed, a held change can't be applied, or
+            another save locked the same rows at the same moment (try again).
     """
-    with _lock_conflicts_reported(), transaction.atomic():
-        _reviewable_now(changeset, reviewer)
-        locked = _lock_for_review(changeset, reviewer, seen_refs)
-        objects = diff.object_changes(locked)
-        points = scoring.score_changes(locked, objects)
-        scoring.award_points(locked.contributor, points, locked)
-        _close(locked, reviewer, ChangeSet.Status.APPROVED, points)
-        # The files the change replaced or deleted were kept in case of a revert.
-        files.cleanup(objects, approved=True)
+    # The uploads a held change's replay stores: storing them isn't rolled back with the
+    # transaction, so they are deleted if it is.
+    saved_files = []
+    try:
+        with _lock_conflicts_reported(), transaction.atomic():
+            current = _reviewable_now(changeset, reviewer)
+            if current.mode == ChangeSet.Mode.HELD:
+                points = _approve_held(changeset, reviewer, saved_files)
+            else:
+                points = _approve_live(changeset, reviewer, seen_refs)
+    except BaseException:
+        held.delete_saved_files(saved_files)
+        raise
     changeset.refresh_from_db()
+    return points
+
+
+def _approve_live(changeset, reviewer, seen_refs):
+    locked = _lock_for_review(changeset, reviewer, seen_refs, ChangeSet.Mode.LIVE)
+    objects = diff.object_changes(locked)
+    points = scoring.score_changes(locked, objects)
+    scoring.award_points(locked.contributor, points, locked)
+    _close(locked, reviewer, ChangeSet.Status.APPROVED, points)
+    # The files the change replaced or deleted were kept in case of a revert.
+    files.cleanup(objects, approved=True)
+    return points
+
+
+def _approve_held(changeset, reviewer, saved_files):
+    """Apply a held change as its contributor (``held.apply``), then score it like a live
+    one, from the history records the replay wrote.
+
+    Refused if the object has been edited since the change was submitted: the form was
+    filled in against values that have changed, and saving it would undo that edit.
+    """
+    # The object's row, then its children's (credits, variants, attributions, which the
+    # API writes on their own), then the changeset's: so no edit of any of them can commit
+    # between the staleness check and the replay.
+    _lock_held_objects(changeset)
+    locked = _lock_for_review(changeset, reviewer, None, ChangeSet.Mode.HELD)
+    if (problem := held.stale_problem(locked)) is not None:
+        raise ReviewError(problem)
+    try:
+        held.apply(locked, saved_files)
+    except held.HeldChangeError as exc:
+        raise ReviewError(str(exc)) from exc
+    objects = diff.object_changes(locked)
+    points = scoring.score_changes(locked, objects)
+    scoring.award_points(locked.contributor, points, locked)
+    _close(locked, reviewer, ChangeSet.Status.APPROVED, points)
+    held.delete_files(locked)
     return points
 
 
@@ -165,11 +228,11 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
             locked the same rows at the same moment (try again).
     """
     with _lock_conflicts_reported(), transaction.atomic():
-        current = _reviewable_now(changeset, reviewer)
+        current = _reviewable_now(changeset, reviewer, ChangeSet.Mode.LIVE)
         # Every object the revert writes, before the changeset's row, so the order is
         # the same as an edit's: objects, then changeset.
         _lock_objects(current)
-        locked = _lock_for_review(changeset, reviewer, seen_refs)
+        locked = _lock_for_review(changeset, reviewer, seen_refs, ChangeSet.Mode.LIVE)
         if locked.history_refs != current.history_refs:
             # Edits added since the objects were locked may have touched others, which
             # can't be locked now without reversing that order.
@@ -190,6 +253,71 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
         _close(locked, reviewer, ChangeSet.Status.REVERTED)
     changeset.refresh_from_db()
     return warnings
+
+
+def reject(changeset, reviewer, body, guideline=None):
+    """Reject a held change, with a comment saying why, costing its contributor accuracy.
+
+    Nothing was saved, so there is nothing to undo; its stored files are deleted.
+
+    A change that can't be approved as it stands (``held.describe`` finds problems) costs
+    nothing: what it edits has been edited or deleted since, its data no longer
+    validates against data saved since, or an upload is missing, none of which the
+    contributor could help.
+
+    Raises:
+        ReviewError: There is no comment, or the changeset can't be reviewed.
+    """
+    if not body.strip() and guideline is None:
+        raise ReviewError(_("Say why it is rejected: write a comment or pick a guideline."))
+    with _lock_conflicts_reported(), transaction.atomic():
+        _reviewable_now(changeset, reviewer, ChangeSet.Mode.HELD)
+        # As approving does, so what describe finds can't change while it looks.
+        _lock_held_objects(changeset)
+        locked = _lock_for_review(changeset, reviewer, None, ChangeSet.Mode.HELD)
+        add_comment(locked, reviewer, body, guideline)
+        # Checked with the object's and its children's rows locked.
+        if not held.describe(locked).problems:
+            scoring.penalize(
+                locked.contributor,
+                ScoreEvent.Reason.REJECTED,
+                conf.get("PENALTY_REJECTED"),
+                locked,
+            )
+        _close(locked, reviewer, ChangeSet.Status.REJECTED)
+        held.delete_files(locked)
+    changeset.refresh_from_db()
+
+
+def can_withdraw(user, changeset):
+    """A held change waiting for review can be withdrawn by its contributor."""
+    return (
+        user.is_authenticated
+        and user.pk == changeset.contributor_id
+        and changeset.mode == ChangeSet.Mode.HELD
+        and changeset.status == ChangeSet.Status.PENDING
+    )
+
+
+def withdraw(changeset, user):
+    """Withdraw a held change: its contributor no longer wants it applied. No penalty.
+
+    Raises:
+        ReviewError: ``user`` isn't its contributor, or it isn't a held change waiting
+            for review.
+    """
+    with _lock_conflicts_reported(), transaction.atomic():
+        locked = ChangeSet.objects.select_for_update(of=("self",)).get(pk=changeset.pk)
+        if locked.status != ChangeSet.Status.PENDING:
+            raise ReviewError(_("This change has already been reviewed."))
+        if locked.mode != ChangeSet.Mode.HELD:
+            raise ReviewError(_("Only held changes can be withdrawn."))
+        if not can_withdraw(user, locked):
+            raise ReviewError(_("Only its contributor can withdraw a held change."))
+        locked.status = ChangeSet.Status.WITHDRAWN
+        locked.save(update_fields=["status", "modified"])
+        held.delete_files(locked)
+    changeset.refresh_from_db()
 
 
 def can_view(user, changeset):

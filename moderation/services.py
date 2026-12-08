@@ -167,15 +167,13 @@ def _content_types(labels):
 
 
 def reviewable_changesets(user, tier=None):
-    """The pending changesets ``user`` may review (see ``can_review``).
+    """The pending changesets ``user`` may review (see ``can_review``), held and live.
 
-    Live changesets of the reviewed models only: held changes are listed once they can
-    be reviewed (#711), and a changeset whose model no longer exists can't be reviewed.
-    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+    Changesets of the reviewed models only: one whose model no longer exists can't be
+    reviewed. ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
     """
     pending = ChangeSet.objects.filter(
         status=ChangeSet.Status.PENDING,
-        mode=ChangeSet.Mode.LIVE,
         content_type__in=_content_types(ROOT_MODELS),
     )
     if not user.is_authenticated:

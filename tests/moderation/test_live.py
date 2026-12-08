@@ -245,12 +245,12 @@ def test_a_queryset_delete_gives_each_object_its_changeset(
     ("tier", "model_fixture"),
     [(Tier.T0, "issue"), (Tier.T3, "publisher"), (Tier.T1, "series")],
 )
-def test_held_edits_are_queued_as_live_until_holding_exists(
+def test_held_edits_saved_outside_the_edit_forms_are_queued_as_live(
     moderation_on, rf, user_at, request, tier, model_fixture
 ):
-    """T0 edits, and Publisher, Series and Imprint edits, are to be held for approval
-    (#711), but nothing holds them yet: they are saved at once, so they must be reviewed
-    like live ones.
+    """The edit forms hold T0 edits, and Publisher, Series and Imprint edits, but a save
+    in held mode made elsewhere on the website (the Django admin) goes live, so it is
+    reviewed like a live one.
     """
     obj = request.getfixturevalue(model_fixture)
     web_request = rf.post("/")
@@ -262,6 +262,27 @@ def test_held_edits_are_queued_as_live_until_holding_exists(
     finally:
         del HistoricalRecords.context.request
     changeset = ChangeSet.objects.get()
+    assert changeset.mode == ChangeSet.Mode.LIVE
+    assert changeset.contributor == web_request.user
+    assert changeset.high_impact == (model_fixture != "issue")
+
+
+@pytest.mark.parametrize(
+    ("tier", "model_fixture"),
+    [(Tier.T0, "issue"), (Tier.T3, "publisher"), (Tier.T1, "series")],
+)
+def test_held_deletes_are_queued_as_live(moderation_on, rf, user_at, request, tier, model_fixture):
+    """A delete can't be held, so a delete in held mode is reviewed after it goes live."""
+    obj = request.getfixturevalue(model_fixture)
+    pk = obj.pk
+    web_request = rf.post("/")
+    web_request.user = user_at(tier)
+    HistoricalRecords.context.request = web_request
+    try:
+        obj.delete()
+    finally:
+        del HistoricalRecords.context.request
+    changeset = ChangeSet.objects.get(object_id=pk, content_type__model=model_fixture)
     assert changeset.mode == ChangeSet.Mode.LIVE
     assert changeset.contributor == web_request.user
     assert changeset.high_impact == (model_fixture != "issue")

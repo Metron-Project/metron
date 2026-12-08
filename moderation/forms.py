@@ -3,7 +3,7 @@ from django.apps import apps
 from django.utils.text import capfirst
 from django.utils.translation import gettext_lazy as _
 
-from moderation.models import GuidelineIssue, ReviewComment
+from moderation.models import ChangeSet, GuidelineIssue, ReviewComment
 from moderation.services import ROOT_MODELS
 
 #: The queue's age filter: changes at least this many days old.
@@ -27,6 +27,11 @@ def _model_choices():
 
 
 class QueueFilterForm(forms.Form):
+    mode = forms.ChoiceField(
+        label=_("Mode"),
+        required=False,
+        choices=[("", _("Held and live")), *ChangeSet.Mode.choices],
+    )
     model = forms.ChoiceField(label=_("Model"), required=False, choices=_model_choices)
     contributor = forms.CharField(label=_("Contributor"), required=False, max_length=150)
     age = forms.ChoiceField(label=_("Age"), required=False, choices=AGE_CHOICES)

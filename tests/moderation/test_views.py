@@ -82,11 +82,11 @@ def test_queue_order(auto_login_user, user_at, make_changeset, issue, publisher)
     ChangeSet.objects.filter(pk=old.pk).update(created_on=timezone.now() - timedelta(days=3))
     new = make_changeset(issue)
     high_impact = make_changeset(publisher, high_impact=True)
-    make_changeset(issue, mode=ChangeSet.Mode.HELD)  # Not reviewable here yet.
+    held = make_changeset(issue, mode=ChangeSet.Mode.HELD)
 
     response = _queue(client)
 
-    assert list(response.context["changesets"]) == [high_impact, old, new]
+    assert list(response.context["changesets"]) == [held, high_impact, old, new]
 
 
 def test_queue_filters(auto_login_user, user_at, make_changeset, issue, publisher):
@@ -104,6 +104,9 @@ def test_queue_filters(auto_login_user, user_at, make_changeset, issue, publishe
     assert listed(model="issue") == {issue_change}
     assert listed(contributor="Contributor") == {issue_change}
     assert listed(age="7") == {publisher_change}
+    held_change = make_changeset(issue, mode=ChangeSet.Mode.HELD)
+    assert listed(mode="held") == {held_change}
+    assert listed(mode="live") == {issue_change, publisher_change}
 
 
 def test_review_pages_missing_when_moderation_disabled(settings, auto_login_user, user_at):
@@ -141,6 +144,22 @@ def test_detail_of_a_changeset_whose_model_is_gone(changeset, client, test_passw
 
     assert response.status_code == HTTPStatus.OK
     assert response.context["records"] == []
+
+
+def test_detail_of_an_approved_held_change_with_no_records(
+    make_changeset, auto_login_user, user_at, publisher
+):
+    """E.g. its model's history was turned off: it was applied all the same."""
+    changeset = make_changeset(
+        publisher, mode=ChangeSet.Mode.HELD, status=ChangeSet.Status.APPROVED
+    )
+    client, _reviewer = auto_login_user(user_at(Tier.T3))
+
+    response = client.get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert response.status_code == HTTPStatus.OK
+    assert "This held change was not applied." not in response.text
+    assert "No changes to show." in response.text
 
 
 def test_detail_refused_to_other_contributors(changeset, auto_login_user, user_at):

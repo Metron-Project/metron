@@ -104,8 +104,9 @@ class ChangeSet(models.Model):
     payload = models.JSONField(default=dict, blank=True)
     #: Uploaded files, as ``{name: storage path}``.
     files = models.JSONField(default=dict, blank=True)
-    #: The object's ``modified`` when the change was submitted, to detect stale changes.
-    base_modified = models.DateTimeField(null=True, blank=True)
+    #: When the object (or a child reviewed with it) was last edited, as its newest
+    #: history record's date, when the change was submitted: to detect stale changes.
+    base_history_date = models.DateTimeField(null=True, blank=True)
 
     # Live changes.
     #: The history records this changeset covers, as ``[[history model label, id], ...]``.

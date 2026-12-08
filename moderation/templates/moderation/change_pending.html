@@ -1,0 +1,24 @@
+{% extends parent_template|default:"base.html" %}
+{% load i18n %}
+{% block title %}
+    {% blocktrans with name=object %}Change pending: {{ name }} - Metron{% endblocktrans %}
+{% endblock title %}
+{% block content %}
+    <div class="notification is-warning">
+        <p class="mb-2">
+            {% blocktrans with name=object %}<strong>{{ name }}</strong> has a change waiting for review, so it can't be edited until that change has been reviewed.{% endblocktrans %}
+        </p>
+        <div class="buttons">
+            {% if can_view_change %}
+                <a class="button" href="{% url 'moderation:detail' changeset.pk %}">
+                    <span class="icon is-small" aria-hidden="true"><i class="fas fa-clipboard-check"></i></span>
+                    <span>{% trans "View the change" %}</span>
+                </a>
+            {% endif %}
+            <a class="button" href="{{ object.get_absolute_url }}">
+                <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
+                <span>{% trans "Back" %}</span>
+            </a>
+        </div>
+    </div>
+{% endblock content %}

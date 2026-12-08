@@ -25,6 +25,7 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
 )
 from comicsdb.views.rating_annotations import annotate_series_ratings
+from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -139,14 +140,14 @@ class SearchPublisherList(SearchMixin, PublisherList):
         return ["name__icontains", "alt_names__joined__icontains"]
 
 
-class PublisherCreate(AttributionCreateMixin, LoginRequiredMixin, CreateView):
+class PublisherCreate(ModerationMixin, AttributionCreateMixin, LoginRequiredMixin, CreateView):
     model = Publisher
     form_class = PublisherForm
     template_name = "comicsdb/model_with_attribution_form.html"
     title = "Add Publisher"
 
 
-class PublisherUpdate(AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
+class PublisherUpdate(ModerationMixin, AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
     model = Publisher
     form_class = PublisherForm
     template_name = "comicsdb/model_with_attribution_form.html"

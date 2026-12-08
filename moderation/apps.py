@@ -13,12 +13,20 @@ class ModerationConfig(AppConfig):
     def ready(self):
         # Deferred: these import models, which can't be loaded until the app registry is
         # ready. Importing checks registers the system checks.
-        from moderation import checks, live  # noqa: F401, PLC0415
+        from moderation import checks, held, live  # noqa: F401, PLC0415
 
         if live.is_reviewed_edit not in KEEP_REPLACED_FILES:
             KEEP_REPLACED_FILES.append(live.is_reviewed_edit)
         post_create_historical_record.connect(
             live.record_live_change, dispatch_uid="moderation_record_live_change"
+        )
+        post_create_historical_record.connect(
+            held.collect_record, dispatch_uid="moderation_collect_held_record"
+        )
+        post_delete.connect(
+            held.changeset_post_delete,
+            sender=self.get_model("ChangeSet"),
+            dispatch_uid="moderation_changeset_post_delete",
         )
         # Only for the reviewed models: a receiver for every model would stop Django
         # deleting any model's rows in bulk (Collector.can_fast_delete).

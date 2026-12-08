@@ -24,6 +24,7 @@ from comicsdb.views.mixins import (
     SortableIssueListMixin,
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings
+from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -151,14 +152,14 @@ class SearchUniverseList(SearchMixin, UniverseList):
         return ["name__icontains", "designation__icontains"]
 
 
-class UniverseCreate(AttributionCreateMixin, LoginRequiredMixin, CreateView):
+class UniverseCreate(ModerationMixin, AttributionCreateMixin, LoginRequiredMixin, CreateView):
     model = Universe
     form_class = UniverseForm
     template_name = "comicsdb/model_with_attribution_form.html"
     title = "Add Universe"
 
 
-class UniverseUpdate(AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
+class UniverseUpdate(ModerationMixin, AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
     model = Universe
     form_class = UniverseForm
     template_name = "comicsdb/model_with_attribution_form.html"

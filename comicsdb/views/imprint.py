@@ -19,6 +19,7 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
 )
 from comicsdb.views.rating_annotations import annotate_series_ratings
+from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -80,14 +81,14 @@ class SearchImprintList(SearchMixin, ImprintList):
     pass
 
 
-class ImprintCreate(AttributionCreateMixin, LoginRequiredMixin, CreateView):
+class ImprintCreate(ModerationMixin, AttributionCreateMixin, LoginRequiredMixin, CreateView):
     model = Imprint
     form_class = ImprintForm
     template_name = "comicsdb/model_with_attribution_form.html"
     title = "Add Imprint"
 
 
-class ImprintUpdate(AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
+class ImprintUpdate(ModerationMixin, AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
     model = Imprint
     form_class = ImprintForm
     template_name = "comicsdb/model_with_attribution_form.html"

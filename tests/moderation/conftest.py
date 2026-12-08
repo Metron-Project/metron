@@ -8,10 +8,10 @@ from simple_history.models import HistoricalRecords
 
 from comicsdb.models import Arc, Character, Creator, Credits, Issue, Publisher, Series
 from comicsdb.models.credits import Role
-from moderation import conf
+from moderation import conf, held
 from moderation.models import Tier
 from moderation.services import get_profile, recalculate_tier
-from tests.moderation.helpers import gif
+from tests.moderation.helpers import client_for, gif, held_changeset, png
 
 
 @pytest.fixture
@@ -98,6 +98,18 @@ def character(create_user):
 @pytest.fixture
 def artist(db):
     return Role.objects.create(name="Artist", order=30)
+
+
+def loaded_base(client, obj):
+    """``held.BASE_FIELD``'s value in ``obj``'s edit form, as opened by ``client``, or
+    ``""`` if it isn't offered (e.g. while a change to it is pending).
+    """
+    url_name = f"{obj._meta.model_name}:update"
+    page = client.get(reverse(url_name, kwargs={"slug": obj.slug}))
+    form = page.context.get("form") if page.context else None
+    if form is None or held.BASE_FIELD not in form.fields:
+        return ""
+    return form[held.BASE_FIELD].value()
 
 
 def issue_form_data(issue, **fields):
@@ -223,3 +235,57 @@ def arc_with_image(settings, tmp_path, create_user):
         edited_by=user,
         created_by=user,
     )
+
+
+# Held changes.
+
+
+@pytest.fixture
+def media(settings, tmp_path):
+    settings.MEDIA_ROOT = str(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def t0_user(moderation_on, user_at):
+    return user_at(Tier.T0, username="newcomer")
+
+
+@pytest.fixture
+def t0_client(t0_user):
+    return client_for(t0_user)
+
+
+@pytest.fixture
+def submit_issue_edit(t0_client):
+    """Open the issue edit form as the T0 user and POST it; return the response.
+
+    The form's base (``held.BASE_FIELD``) is sent as the page gave it, unless ``fields``
+    sets it.
+    """
+
+    def post(issue, files=None, **fields):
+        issue.refresh_from_db()
+        url = reverse("issue:update", kwargs={"slug": issue.slug})
+        data = {held.BASE_FIELD: loaded_base(t0_client, issue), **issue_form_data(issue, **fields)}
+        if files:
+            data.update(files)
+        return t0_client.post(url, data=data)
+
+    return post
+
+
+@pytest.fixture
+def held_with_image(media, submit_issue_edit, issue):
+    submit_issue_edit(
+        issue,
+        files={"variants-0-image": png()},
+        **{
+            "variants-TOTAL_FORMS": "1",
+            "variants-INITIAL_FORMS": "0",
+            "variants-0-name": "Virgin Cover",
+        },
+    )
+    changeset = held_changeset()
+    [pending] = changeset.files.values()
+    return changeset, pending

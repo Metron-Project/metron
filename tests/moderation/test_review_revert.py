@@ -394,7 +394,7 @@ def test_revert_of_a_series_delete_brings_back_its_issues(
 
 @pytest.fixture
 def imprint(publisher, website_request):
-    """An imprint the T1 contributor created."""
+    """An imprint the T1 contributor created live, as outside the edit forms (the admin)."""
     return Imprint.objects.create(
         name="Vertigo",
         slug="vertigo",

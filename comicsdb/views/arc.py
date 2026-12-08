@@ -23,6 +23,7 @@ from comicsdb.views.mixins import (
     SortableIssueListMixin,
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings
+from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
 
@@ -86,14 +87,14 @@ class SearchArcList(SearchMixin, ArcList):
     pass
 
 
-class ArcCreate(AttributionCreateMixin, LoginRequiredMixin, CreateView):
+class ArcCreate(ModerationMixin, AttributionCreateMixin, LoginRequiredMixin, CreateView):
     model = Arc
     form_class = ArcForm
     template_name = "comicsdb/model_with_attribution_form.html"
     title = "Add Story Arc"
 
 
-class ArcUpdate(AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
+class ArcUpdate(ModerationMixin, AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
     model = Arc
     form_class = ArcForm
     template_name = "comicsdb/model_with_attribution_form.html"

@@ -23,6 +23,7 @@ from comicsdb.views.mixins import (
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings, annotate_series_ratings
 from comicsdb.views.series_list_helpers import build_active_filters
+from moderation.mixins import ModerationMixin
 from pull_list.models import PullListSeries
 
 LOGGER = logging.getLogger(__name__)
@@ -162,14 +163,14 @@ class SearchSeriesList(SeriesList):
     """
 
 
-class SeriesCreate(AttributionCreateMixin, LoginRequiredMixin, CreateView):
+class SeriesCreate(ModerationMixin, AttributionCreateMixin, LoginRequiredMixin, CreateView):
     model = Series
     form_class = SeriesForm
     template_name = "comicsdb/model_with_attribution_form.html"
     title = "Add Series"
 
 
-class SeriesUpdate(AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
+class SeriesUpdate(ModerationMixin, AttributionUpdateMixin, LoginRequiredMixin, UpdateView):
     model = Series
     form_class = SeriesForm
     template_name = "comicsdb/model_with_attribution_form.html"
