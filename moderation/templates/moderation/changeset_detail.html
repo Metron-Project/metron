@@ -151,6 +151,9 @@
                             <ul>
                                 {% for problem in held_diff.problems %}<li>{{ problem }}</li>{% endfor %}
                             </ul>
+                            {% if can_withdraw %}
+                                <p>{% trans "You can withdraw it and submit your change again." %}</p>
+                            {% endif %}
                         </div>
                     {% endif %}
                 {% elif changeset.mode == "held" %}

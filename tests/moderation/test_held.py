@@ -19,7 +19,7 @@ from PIL import Image
 
 from comicsdb.models import Credits, Issue, Publisher, Series, Variant
 from moderation import conf, held
-from moderation.models import ChangeSet, ReviewComment, ScoreEvent, Tier
+from moderation.models import ChangeSet, GuidelineIssue, ReviewComment, ScoreEvent, Tier
 from moderation.review import ReviewError, approve, reject, withdraw
 from moderation.services import get_profile
 from tests.moderation.conftest import issue_form_data
@@ -662,3 +662,81 @@ def test_array_values_are_shown_as_lists():
     field = SimpleArrayField(forms.CharField(), delimiter=";")
 
     assert held._display(field, ["Marvel Comics", "Timely"]) == "Marvel Comics, Timely"
+
+
+# What the reviewer is shown.
+
+
+def test_a_row_added_then_removed_isnt_shown(submit_issue_edit, issue, creator, writer):
+    removed = {**_credit_fields(creator, writer), "credits-0-DELETE": "on"}
+    submit_issue_edit(issue, desc="A new description", **removed)
+
+    diff = held.describe(_held_changeset())
+
+    assert not any(formset.rows for formset in diff.formsets)
+    assert [change.label for change in diff.fields] == ["Description"]
+
+
+def test_a_create_doesnt_show_unchecked_boxes(moderation_on, t0_client, issue):
+    t0_client.post(reverse("issue:create"), data=issue_form_data(issue, number="2"))
+
+    diff = held.describe(_held_changeset())
+
+    assert diff.fields
+    assert "False" not in [change.new for change in diff.fields]
+
+
+def test_rejecting_a_change_that_no_longer_validates_costs_nothing(
+    submit_issue_edit, t0_user, issue, user_at
+):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = _held_changeset()
+    changeset.payload["number"] = [""]
+    changeset.save()
+
+    reject(changeset, user_at(Tier.T2), "It can't be applied.")
+
+    assert changeset.status == ChangeSet.Status.REJECTED
+    assert not ScoreEvent.objects.exists()
+
+
+def test_rejecting_a_change_whose_upload_is_missing_costs_nothing(held_with_image, user_at):
+    changeset, pending = held_with_image
+    held.pending_storage().delete(pending)
+
+    reject(changeset, user_at(Tier.T2), "Its cover is missing.")
+
+    assert not ScoreEvent.objects.exists()
+
+
+def test_a_rejection_with_a_deactivated_guideline_says_so(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = _held_changeset()
+    guideline = GuidelineIssue.objects.create(title="Cover date", url="/", active=False)
+
+    response = _client_for(user_at(Tier.T2)).post(
+        reverse("moderation:reject", args=[changeset.pk]), {"reject-guideline": guideline.pk}
+    )
+
+    [message] = [str(m) for m in get_messages(response.wsgi_request)]
+    assert message.startswith("Guideline: ")
+    assert "Say why" not in message
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.PENDING
+
+
+def test_problems_are_worded_for_who_reads_them(submit_issue_edit, t0_client, issue, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = _held_changeset()
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.desc = "Edited meanwhile"
+    edited.save()
+    url = reverse("moderation:detail", args=[changeset.pk])
+
+    contributor_page = t0_client.get(url).content.decode()
+    reviewer_page = _client_for(user_at(Tier.T2)).get(url).content.decode()
+
+    assert str(held.STALE_MESSAGE).replace("'", "&#x27;") in contributor_page
+    assert "You can withdraw it" in contributor_page
+    assert "accuracy" not in contributor_page
+    assert "won't cost them accuracy" in reviewer_page

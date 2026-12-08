@@ -57,16 +57,14 @@ _BASE_SALT = "moderation.held.base"
 _ONE_PENDING_CONSTRAINT = "one_pending_held_change_per_object"
 
 
-#: Why a stale held change can't be approved (see ``is_stale``), for the reviewer.
+#: Why a stale held change can't be approved (see ``is_stale``), for the reviewer and the
+#: contributor alike.
 STALE_MESSAGE = gettext_lazy(
-    "It has been edited since this change was submitted, so it can't be approved. "
-    "Rejecting it won't cost the contributor accuracy, and they can submit it again."
+    "It has been edited since this change was submitted, so it can't be approved."
 )
 
-#: Why a held change whose object has been deleted can't be approved, for the reviewer.
-DELETED_MESSAGE = gettext_lazy(
-    "What this change edits has been deleted. Rejecting it won't cost the contributor accuracy."
-)
+#: Why a held change whose object has been deleted can't be approved.
+DELETED_MESSAGE = gettext_lazy("What this change edits has been deleted.")
 
 
 class PendingChangeError(Exception):
@@ -443,8 +441,8 @@ def _edited_since(model, pk, base):
 
 
 def is_stale(changeset):
-    """Whether what the change edits has been edited or deleted since it was submitted:
-    it can't be approved, and rejecting it costs its contributor nothing.
+    """Whether what the change edits has been edited or deleted since it was submitted,
+    so it can't be approved.
     """
     return stale_problem(changeset) is not None
 
@@ -639,7 +637,8 @@ def _form_changes(form, creating, skipped=frozenset()):
         if not creating and name not in form.changed_data:
             continue
         new = _new(form, name)
-        if creating and not new:
+        # A create's unset fields, unchecked boxes included, aren't data it sets.
+        if creating and (not new or getattr(form, "cleaned_data", {}).get(name) is False):
             continue
         old = "" if creating else _old(form, name)
         if old != new:
@@ -665,7 +664,10 @@ def _formset_changes(formset):
     skipped = _ROW_BOOKKEEPING | ({fk.name} if fk is not None else set())
     for row in formset.forms:
         existing = row.instance.pk is not None
-        if existing and getattr(row, "cleaned_data", {}).get("DELETE"):
+        deleted = formset.can_delete and getattr(row, "cleaned_data", {}).get("DELETE")
+        if deleted and not existing:
+            continue  # Added, then removed again: the formset doesn't save it.
+        if deleted:
             result.rows.append(RowChange("-", _row_label(formset, row)))
         elif not existing and row.has_changed():
             result.rows.append(

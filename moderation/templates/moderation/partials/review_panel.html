@@ -23,6 +23,7 @@
                 <ul>
                     {% for problem in problems %}<li>{{ problem }}</li>{% endfor %}
                 </ul>
+                <p>{% trans "None of this is the contributor's doing, so rejecting it won't cost them accuracy." %}</p>
             </div>
         {% endif %}
         <form method="post"

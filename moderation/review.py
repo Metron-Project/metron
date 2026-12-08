@@ -242,8 +242,10 @@ def reject(changeset, reviewer, body, guideline=None):
 
     Nothing was saved, so there is nothing to undo; its stored files are deleted.
 
-    A change that can't be approved through no fault of its contributor, because what it
-    edits has been edited or deleted since (``held.is_stale``), costs nothing.
+    A change that can't be approved as it stands (``held.describe`` finds problems) costs
+    nothing: what it edits has been edited or deleted since, its data no longer
+    validates against data saved since, or an upload is missing, none of which the
+    contributor could help.
 
     Raises:
         ReviewError: There is no comment, or the changeset can't be reviewed.
@@ -255,7 +257,7 @@ def reject(changeset, reviewer, body, guideline=None):
         locked = _lock_for_review(changeset, reviewer, None, ChangeSet.Mode.HELD)
         add_comment(locked, reviewer, body, guideline)
         # Checked under _lock_for_review's lock on the object's row.
-        if not held.is_stale(locked):
+        if not held.describe(locked).problems:
             scoring.penalize(
                 locked.contributor,
                 ScoreEvent.Reason.REJECTED,

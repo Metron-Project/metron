@@ -7914,12 +7914,12 @@ msgid "A file uploaded with this change is missing."
 msgstr "Manca un file caricato con questa modifica."
 
 #: moderation/held.py
-msgid "What this change edits has been deleted. Rejecting it won't cost the contributor accuracy."
-msgstr "Ciò che questa modifica cambia è stato eliminato. Rifiutarla non costerà precisione al contributore."
+msgid "What this change edits has been deleted."
+msgstr "Ciò che questa modifica cambia è stato eliminato."
 
 #: moderation/held.py
-msgid "It has been edited since this change was submitted, so it can't be approved. Rejecting it won't cost the contributor accuracy, and they can submit it again."
-msgstr "È stato modificato da quando questa modifica è stata inviata, quindi non può essere approvata. Rifiutarla non costerà precisione al contributore, che potrà inviarla di nuovo."
+msgid "It has been edited since this change was submitted, so it can't be approved."
+msgstr "È stato modificato da quando questa modifica è stata inviata, quindi non può essere approvata."
 
 #: moderation/held.py
 #, python-format
@@ -7975,6 +7975,14 @@ msgstr "Indietro"
 #: moderation/templates/moderation/partials/review_panel.html
 msgid "It can't be approved as it stands:"
 msgstr "Così com'è non può essere approvata:"
+
+#: moderation/templates/moderation/partials/review_panel.html
+msgid "None of this is the contributor's doing, so rejecting it won't cost them accuracy."
+msgstr "Niente di tutto ciò dipende dal contributore, quindi rifiutarla non gli costerà precisione."
+
+#: moderation/templates/moderation/changeset_detail.html
+msgid "You can withdraw it and submit your change again."
+msgstr "Puoi ritirarla e inviare di nuovo la tua modifica."
 
 #: moderation/templates/moderation/partials/review_panel.html
 msgid "Approve and apply"

@@ -248,9 +248,13 @@ class RejectView(ReviewActionView):
     def act(self, changeset, user, seen_refs):
         form = ReviewCommentForm(self.request.POST, prefix="reject")
         if not form.is_valid():
-            raise review.ReviewError(
-                _("Say why it is rejected: write a comment or pick a guideline.")
-            )
+            if set(form.errors) == {NON_FIELD_ERRORS}:
+                # The form's clean: neither a comment nor a guideline.
+                raise review.ReviewError(
+                    _("Say why it is rejected: write a comment or pick a guideline.")
+                )
+            # A field's error, e.g. a guideline deactivated since the page loaded.
+            raise review.ReviewError(" ".join(_form_error_messages(form)))
         review.reject(changeset, user, form.cleaned_data["body"], form.cleaned_data["guideline"])
         return [(messages.SUCCESS, _("Rejected."))]
 
@@ -270,6 +274,15 @@ class RevertView(ReviewActionView):
         ]
 
 
+def _form_error_messages(form):
+    """``form``'s errors as messages, each field's named by its label."""
+    return [
+        str(error) if name == NON_FIELD_ERRORS else f"{form.fields[name].label}: {error}"
+        for name, errors in form.errors.items()
+        for error in errors
+    ]
+
+
 class CommentView(ChangeSetMixin, View):
     """POST a review comment; answers HTMX with the updated comment list."""
 
@@ -284,12 +297,8 @@ class CommentView(ChangeSetMixin, View):
         elif not request.htmx:
             # The redirect drops the form, so every error goes in a message: a field's
             # (e.g. a guideline deactivated since the page loaded) named by its label.
-            for name, errors in form.errors.items():
-                for error in errors:
-                    if name == NON_FIELD_ERRORS:
-                        messages.error(request, error)
-                    else:
-                        messages.error(request, f"{form.fields[name].label}: {error}")
+            for error in _form_error_messages(form):
+                messages.error(request, error)
         if request.htmx:
             return render(
                 request,
