@@ -1,16 +1,20 @@
 """Flagging approved changes and review decisions, and resolving the flags (#712)."""
 
 from http import HTTPStatus
+from importlib import import_module
 from unittest.mock import patch
 
 import pytest
+from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.urls import reverse
+from django.utils import translation
 
 from comicsdb.models import Issue
 from moderation import conf, held
 from moderation.flags import (
+    UNIQUE_FLAG,
     FlagError,
     can_resolve,
     can_revert_flagged,
@@ -466,3 +470,59 @@ def test_other_integrity_errors_are_not_reported_as_duplicates(approved_change, 
         pytest.raises(IntegrityError),
     ):
         file_flag(approved_change, reporter, CHANGE, "Wrong description")
+
+
+def test_a_reporter_cannot_revert_the_change_they_flagged(approved_change, resolver, user_at):
+    reporter = user_at(Tier.T3)
+    resolve(file_flag(approved_change, reporter, CHANGE, "Wrong"), resolver, upheld=True)
+
+    assert not can_revert_flagged(reporter, approved_change)
+    assert can_revert_flagged(user_at(Tier.T3), approved_change)
+
+
+def test_resolution_comments_are_in_the_sites_language(
+    approved_change, reporter, resolver, settings
+):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+
+    with translation.override("it"):
+        resolve(flag, resolver, upheld=True, revert=True)
+
+    body = ReviewComment.objects.get(changeset=approved_change).body
+    assert body.startswith("Flag upheld: the change was wrong.")
+    assert "The change has been reverted." in body
+
+
+def test_migration_dismisses_duplicate_flags(approved_change, reporter, user_at):
+    constraint = next(c for c in Flag._meta.constraints if c.name == UNIQUE_FLAG)
+    with connection.schema_editor() as editor:
+        editor.remove_constraint(Flag, constraint)
+    other = user_at(Tier.T1)
+    upheld = Flag.objects.create(
+        changeset=approved_change, target=CHANGE, reporter=other, reason="b", upheld=True
+    )
+    open_flags = [
+        Flag.objects.create(changeset=approved_change, target=CHANGE, reporter=r, reason="a")
+        for r in (reporter, other)
+    ]
+    decision = Flag.objects.create(
+        changeset=approved_change, target=DECISION, reporter=reporter, reason="c"
+    )
+
+    migration = import_module("moderation.migrations.0003_flags_and_penalty_reversal")
+    migration.dismiss_duplicate_flags(django_apps, None)
+
+    upheld.refresh_from_db()
+    decision.refresh_from_db()
+    assert upheld.upheld is True
+    assert decision.is_open
+    for flag in open_flags:
+        flag.refresh_from_db()
+        assert flag.upheld is False
+        assert flag.resolved_at is not None
+    # The constraint can be added again (once the deferred foreign key checks have run:
+    # Postgres won't build an index while they are pending).
+    with connection.cursor() as cursor:
+        cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    with connection.schema_editor() as editor:
+        editor.add_constraint(Flag, constraint)

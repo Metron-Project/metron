@@ -79,9 +79,10 @@
                   class="block">
                 {% csrf_token %}
                 <p class="help mb-2">{% trans "A flag on this change was upheld, but the change wasn't reverted." %}</p>
+                {% translate "Revert every change in this changeset?" as confirm_revert %}
                 <button class="button is-danger"
                         type="submit"
-                        onclick="return confirm('{% trans "Revert every change in this changeset?" %}')">
+                        onclick="return confirm('{{ confirm_revert|escapejs }}')">
                     <span class="icon" aria-hidden="true"><i class="fas fa-undo"></i></span>
                     <span>{% trans "Revert the change" %}</span>
                 </button>

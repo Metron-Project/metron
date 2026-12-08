@@ -9,8 +9,10 @@ wrong change that was approved can be reverted with it, or later on
 (``revert_flagged``).
 """
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.utils import timezone
+from django.db.models import Q
+from django.utils import timezone, translation
 from django.utils.translation import gettext as _
 
 from moderation import conf, review, scoring
@@ -71,6 +73,14 @@ def flaggable_targets(user, changeset):
     return targets
 
 
+def refusal(user, changeset):
+    """Why ``user`` can't flag ``changeset`` (``flaggable_targets`` is empty)."""
+    standing = changeset.flags.filter(Q(upheld__isnull=True) | Q(upheld=True))
+    if can_flag(user) and standing.exists():
+        return _("This has already been flagged.")
+    return _("You can't flag this.")
+
+
 def file_flag(changeset, reporter, target, reason):
     """Flag ``changeset``'s change or decision (``target``) as wrong.
 
@@ -103,6 +113,10 @@ def file_flag(changeset, reporter, target, reason):
 def can_resolve(user, flag):
     """Whether ``user`` may resolve ``flag``: site admins and T3 contributors, unless
     they are party to it (its reporter, or the changeset's contributor or reviewer).
+
+    A decision flag stays resolvable after its change is reverted following another
+    flag (``reverted_at``), though no new one can be filed then: one filed before the
+    revert can only have been about the approval, which is still the reviewer's.
     """
     if not conf.enabled() or not user.is_authenticated or not flag.is_open:
         return False
@@ -153,7 +167,10 @@ def can_revert_flagged(user, changeset):
         return False
     if user.pk in {changeset.contributor_id, changeset.reviewer_id}:
         return False
-    return changeset.flags.filter(target=Flag.Target.CHANGE, upheld=True).exists()
+    # Nor a reporter of the upheld flag: they couldn't resolve it, so they don't decide
+    # what the resolver left undone either.
+    upheld = changeset.flags.filter(target=Flag.Target.CHANGE, upheld=True)
+    return upheld.exists() and not upheld.filter(reporter_id=user.pk).exists()
 
 
 def revert_flagged(changeset, user):
@@ -173,9 +190,10 @@ def revert_flagged(changeset, user):
             if not can_revert_flagged(user, current):
                 raise FlagError(_("You can't revert this change."))
             warnings = review.revert_approved(current, user)
-            ReviewComment.objects.create(
-                changeset=current, author=user, body=_("The change has been reverted.")
-            )
+            # Stored, so in the site's language rather than the user's (see _comment).
+            with translation.override(settings.LANGUAGE_CODE):
+                body = _("The change has been reverted.")
+            ReviewComment.objects.create(changeset=current, author=user, body=body)
     except review.ReviewError as exc:
         raise FlagError(str(exc)) from exc
     changeset.refresh_from_db()
@@ -208,12 +226,15 @@ def _apply_penalties(flag, changeset):
 
 
 def _comment(flag, resolver, upheld, reverted, note):
-    if upheld:
-        lines = [_("Flag upheld: %(target)s.") % {"target": flag.get_target_display().lower()}]
-        if reverted:
-            lines.append(_("The change has been reverted."))
-    else:
-        lines = [_("Flag dismissed: %(target)s.") % {"target": flag.get_target_display().lower()}]
+    # Stored, so in the site's language rather than the resolver's: everyone reads it.
+    with translation.override(settings.LANGUAGE_CODE):
+        target = flag.get_target_display().lower()
+        if upheld:
+            lines = [_("Flag upheld: %(target)s.") % {"target": target}]
+            if reverted:
+                lines.append(_("The change has been reverted."))
+        else:
+            lines = [_("Flag dismissed: %(target)s.") % {"target": target}]
     if note.strip():
         lines.append(note.strip())
     ReviewComment.objects.create(changeset=flag.changeset, author=resolver, body="\n".join(lines))

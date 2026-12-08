@@ -3,6 +3,29 @@
 import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
+from django.db.models import F, Q
+from django.utils import timezone
+
+
+def dismiss_duplicate_flags(apps, schema_editor):
+    """Keep one open or upheld flag per changeset and target, so the constraint can be
+    added: flags could be filed in the admin before it existed. An upheld one is kept
+    (its penalty was applied), else the oldest; the rest are dismissed.
+    """
+    Flag = apps.get_model("moderation", "Flag")
+    standing = Flag.objects.filter(Q(upheld__isnull=True) | Q(upheld=True)).order_by(
+        "changeset_id", "target", F("upheld").desc(nulls_last=True), "created_on", "pk"
+    )
+    kept = set()
+    duplicates = []
+    for flag in standing.only("pk", "changeset_id", "target", "upheld"):
+        key = (flag.changeset_id, flag.target)
+        if key in kept:
+            duplicates.append(flag.pk)
+        else:
+            kept.add(key)
+    if duplicates:
+        Flag.objects.filter(pk__in=duplicates).update(upheld=False, resolved_at=timezone.now())
 
 
 class Migration(migrations.Migration):
@@ -45,6 +68,7 @@ class Migration(migrations.Migration):
                 max_length=16,
             ),
         ),
+        migrations.RunPython(dismiss_duplicate_flags, migrations.RunPython.noop),
         migrations.AddConstraint(
             model_name="flag",
             constraint=models.UniqueConstraint(

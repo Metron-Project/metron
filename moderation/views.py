@@ -359,7 +359,10 @@ class FlagView(ChangeSetMixin, View):
         changeset = self.get_changeset()
         targets = flags.flaggable_targets(request.user, changeset)
         form = FlagForm(request.POST, targets=targets)
-        if not form.is_valid():
+        if not targets:
+            # Not the form's "Select a valid choice": say why, as file_flag would.
+            messages.error(request, flags.refusal(request.user, changeset))
+        elif not form.is_valid():
             for error in _form_error_messages(form):
                 messages.error(request, error)
         else:
@@ -486,15 +489,20 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
         user = self.request.user
         profile = get_profile(user)
         tier = effective_tier(user)
+        ledger = list(
+            ScoreEvent.objects.filter(user=user)
+            .select_related("changeset")
+            .order_by("-created_on", "-pk")[: self.ledger_size + 1]
+        )
         context.update(
             {
                 "profile": profile,
                 "tier": tier,
                 "progress": tier_progress(profile.points, profile.accuracy, tier),
-                "ledger": ScoreEvent.objects.filter(user=user)
-                .select_related("changeset")
-                .order_by("-created_on", "-pk")[: self.ledger_size],
+                "ledger": ledger[: self.ledger_size],
                 "ledger_size": self.ledger_size,
+                # One more than is shown was fetched, to tell whether there are older ones.
+                "ledger_truncated": len(ledger) > self.ledger_size,
                 "bonus_every": conf.get("ACCURACY_BONUS_EVERY"),
             }
         )

@@ -174,7 +174,7 @@
                             </tbody>
                         </table>
                     </div>
-                    {% if ledger|length == ledger_size %}
+                    {% if ledger_truncated %}
                         <p class="is-size-7">
                             {% blocktrans count counter=ledger_size %}The newest {{ counter }} entry.{% plural %}The newest {{ counter }} entries.{% endblocktrans %}
                         </p>

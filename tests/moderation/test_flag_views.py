@@ -319,3 +319,34 @@ def test_revert_later_refused_for_others(approved_change, user_at):
 
     approved_change.refresh_from_db()
     assert approved_change.status == ChangeSet.Status.APPROVED
+
+
+def test_flagging_something_already_flagged_says_so(approved_change, user_at):
+    file_flag(approved_change, user_at(Tier.T1), Flag.Target.CHANGE, "Wrong")
+    file_flag(approved_change, user_at(Tier.T1), Flag.Target.DECISION, "Wrong")
+
+    response = client_for(user_at(Tier.T1)).post(
+        reverse("moderation:flag", args=[approved_change.pk]),
+        {"target": Flag.Target.CHANGE, "reason": "Also wrong"},
+        follow=True,
+    )
+
+    assert [str(m) for m in response.context["messages"]] == ["This has already been flagged."]
+
+
+def test_ledger_says_when_older_entries_are_hidden(moderation_on, create_user):
+    user = create_user()
+    events = [ScoreEvent(user=user, reason=ScoreEvent.Reason.ADJUSTMENT) for _ in range(50)]
+    ScoreEvent.objects.bulk_create(events)
+    client = client_for(user)
+
+    full = client.get(reverse("moderation:mine"))
+    ScoreEvent.objects.create(user=user, reason=ScoreEvent.Reason.ADJUSTMENT)
+    over = client.get(reverse("moderation:mine"))
+
+    assert len(full.context["ledger"]) == 50
+    assert not full.context["ledger_truncated"]
+    assert "The newest 50 entries." not in full.content.decode()
+    assert len(over.context["ledger"]) == 50
+    assert over.context["ledger_truncated"]
+    assert "The newest 50 entries." in over.content.decode()
