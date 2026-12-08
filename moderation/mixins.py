@@ -5,9 +5,15 @@ from django.contrib import messages
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, gettext_lazy
 
 from moderation import conf, held, review
+
+#: Why a submitted edit form is refused when the object was edited after it was opened.
+EDITED_SINCE_MESSAGE = gettext_lazy(
+    "Someone else has edited this since you opened the form. Open it again to see their "
+    "changes, then make yours."
+)
 
 
 class ModerationMixin:
@@ -21,7 +27,8 @@ class ModerationMixin:
     An update view also refuses to open its form, to anyone, while the object has a held
     change waiting: approving it would overwrite the new edit, or the new edit would make
     it stale. Its form carries when the object had last been edited when it was opened
-    (``held.BASE_FIELD``), so a held change can't undo an edit saved meanwhile.
+    (``held.BASE_FIELD``), so neither a held change nor a live edit submitted from it
+    can undo an edit saved meanwhile.
     """
 
     pending_template_name = "moderation/change_pending.html"
@@ -35,6 +42,8 @@ class ModerationMixin:
         if (response := self._refuse_if_pending()) is not None:
             return response
         if not held.is_held(request.user, self.model):
+            if (response := self._refuse_if_edited_since()) is not None:
+                return response
             return super().post(request, *args, **kwargs)
         # As BaseCreateView.post and BaseUpdateView.post do, then hold the change.
         self.object = None if self.creates_object else self.get_object()
@@ -50,6 +59,22 @@ class ModerationMixin:
                 widget=forms.HiddenInput, required=False, initial=held.sign_base(self.object)
             )
         return form
+
+    def _refuse_if_edited_since(self):
+        """Refuse a live edit if the object was edited after its form was opened (by
+        someone else's edit, or an approved held change), which saving it would undo.
+
+        Checked here, not in ``form_valid``: the views define their own.
+        """
+        if self.creates_object or not conf.enabled():
+            return None
+        self.object = self.get_object()
+        if not held.edited_since_loaded(self.request.POST, self.object):
+            return None
+        form = self.get_form()
+        form.is_valid()
+        form.add_error(None, str(EDITED_SINCE_MESSAGE))
+        return self.form_invalid(form)
 
     def _refuse_if_pending(self):
         if self.creates_object or not conf.enabled():
@@ -121,12 +146,7 @@ class ModerationMixin:
                 _("This form is out of date. Open it again, then make your change.")
             ) from exc
         except held.EditedSinceLoadedError as exc:
-            raise _RefusedError(
-                _(
-                    "Someone else has edited this since you opened the form. Open it again "
-                    "to see their changes, then make yours."
-                )
-            ) from exc
+            raise _RefusedError(str(EDITED_SINCE_MESSAGE)) from exc
 
 
 class _RefusedError(Exception):

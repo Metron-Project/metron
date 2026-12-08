@@ -77,3 +77,11 @@ def test_problems_are_worded_for_who_reads_them(submit_issue_edit, t0_client, is
     assert "You can withdraw it" in contributor_page
     assert "accuracy" not in contributor_page
     assert "won't cost them accuracy" in reviewer_page
+
+
+def test_form_only_flags_arent_shown(submit_issue_edit, issue):
+    submit_issue_edit(issue, desc="A new description", desc_solicitation_kept="on")
+
+    diff = held.describe(held_changeset())
+
+    assert [change.label for change in diff.fields] == ["Description"]

@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from comicsdb.models import Credits, Issue
 from moderation import held
-from moderation.mixins import ModerationMixin
+from moderation.mixins import EDITED_SINCE_MESSAGE, ModerationMixin
 from moderation.models import ChangeSet, Tier
 from tests.moderation.conftest import issue_form_data, loaded_base
 from tests.moderation.helpers import client_for, credit_fields, held_changeset
@@ -233,3 +233,36 @@ def test_an_unrelated_integrity_error_isnt_reported_as_a_pending_change(
 
     with pytest.raises(IntegrityError):
         submit_issue_edit(issue, desc="A new description")
+
+
+def test_a_live_edit_from_a_form_opened_before_an_edit_is_refused(moderation_on, issue, user_at):
+    """E.g. a held change approved while a trusted editor had the form open."""
+    client = client_for(user_at(Tier.T2))
+    base = loaded_base(client, issue)
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.desc = "Approved meanwhile"
+    edited.save()
+
+    response = client.post(
+        reverse("issue:update", kwargs={"slug": issue.slug}),
+        data={held.BASE_FIELD: base, **issue_form_data(issue, desc="Old text")},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["form"].non_field_errors() == [str(EDITED_SINCE_MESSAGE)]
+    issue.refresh_from_db()
+    assert issue.desc == "Approved meanwhile"
+
+
+def test_a_live_edit_from_a_current_form_is_saved(moderation_on, issue, user_at):
+    client = client_for(user_at(Tier.T2))
+    base = loaded_base(client, issue)
+
+    response = client.post(
+        reverse("issue:update", kwargs={"slug": issue.slug}),
+        data={held.BASE_FIELD: base, **issue_form_data(issue, desc="Saved at once")},
+    )
+
+    assert response.status_code == HTTPStatus.FOUND
+    issue.refresh_from_db()
+    assert issue.desc == "Saved at once"

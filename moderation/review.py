@@ -103,6 +103,21 @@ def _lock_objects(changeset):
             list(rows.order_by("pk").values_list("pk", flat=True))
 
 
+def _lock_held_objects(changeset):
+    """Lock the rows of the object a held change edits and of its children, in the order
+    ``_lock_objects`` takes them: the root object, then each child model's rows by pk.
+
+    A new child can still be added meanwhile, but the replay doesn't touch it.
+    """
+    model = changeset.content_type.model_class()
+    if model is None or changeset.object_id is None:
+        return
+    list(model._base_manager.select_for_update().filter(pk=changeset.object_id).values("pk"))
+    for child_model, lookup in held.child_lookups(model, changeset.object_id):
+        rows = child_model._base_manager.select_for_update().filter(**lookup)
+        list(rows.order_by("pk").values_list("pk", flat=True))
+
+
 def _reviewable_now(changeset, reviewer, mode=None):
     """A fresh, unlocked copy of ``changeset``, once checked that ``reviewer`` may decide
     it: checked before any lock is taken, so someone who can't review it can't lock the
@@ -182,8 +197,10 @@ def _approve_held(changeset, reviewer):
     Refused if the object has been edited since the change was submitted: the form was
     filled in against values that have changed, and saving it would undo that edit.
     """
-    # Locks the object's row before the changeset's, so no edit of it can commit between
-    # the staleness check and the replay.
+    # The object's row, then its children's (credits, variants, attributions, which the
+    # API writes on their own), then the changeset's: so no edit of any of them can commit
+    # between the staleness check and the replay.
+    _lock_held_objects(changeset)
     locked = _lock_for_review(changeset, reviewer, None, ChangeSet.Mode.HELD)
     if (problem := held.stale_problem(locked)) is not None:
         raise ReviewError(problem)

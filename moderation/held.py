@@ -217,6 +217,14 @@ def loaded_base(data, obj):
     return True, datetime.fromisoformat(date) if date else None
 
 
+def edited_since_loaded(data, obj):
+    """Whether ``obj`` (or a child) has been edited since its edit form, submitted with
+    ``data``, was opened. ``False`` if the form doesn't say when (see ``loaded_base``).
+    """
+    known, base = loaded_base(data, obj)
+    return known and _edited_since(type(obj), obj.pk, base)
+
+
 def submit(view, form, formsets):
     """Hold a validated create or edit for review, instead of saving it.
 
@@ -385,11 +393,12 @@ def _form_errors(form):
     return messages
 
 
-def _histories(model, pk):
-    """Querysets of the history records of the ``model`` object ``pk``, and of the
-    children reviewed with it (its credits, variants and attributions).
+def child_lookups(model, pk):
+    """``[(child model, filter kwargs)]`` selecting the children reviewed with the
+    ``model`` object ``pk`` (its credits, variants and attributions), in
+    ``live.CHILD_MODELS`` order. The kwargs work on the children's history models too.
     """
-    histories = [_history(model).filter(**{model._meta.pk.attname: pk})]
+    lookups = []
     for child_model, fk_name, _label_field in live.related_histories(model):
         fk = child_model._meta.get_field(fk_name)
         if hasattr(fk, "ct_field"):  # A GenericForeignKey.
@@ -399,7 +408,18 @@ def _histories(model, pk):
             }
         else:
             lookup = {fk.attname: pk}
-        histories.append(_history(child_model).filter(**lookup))
+        lookups.append((child_model, lookup))
+    return lookups
+
+
+def _histories(model, pk):
+    """Querysets of the history records of the ``model`` object ``pk``, and of the
+    children reviewed with it (``child_lookups``).
+    """
+    histories = [_history(model).filter(**{model._meta.pk.attname: pk})]
+    histories += [
+        _history(child_model).filter(**lookup) for child_model, lookup in child_lookups(model, pk)
+    ]
     return histories
 
 
@@ -644,12 +664,15 @@ _ROW_BOOKKEEPING = frozenset({"id", "DELETE", "ORDER"})
 
 def _form_changes(form, creating, skipped=frozenset()):
     """The fields ``form`` sets (``creating``) or changes, as ``FieldChange``s."""
+    model_fields = {f.name for f in form._meta.model._meta.get_fields()}
     changes = []
     for name in form.fields:
         if name in skipped:
             continue
         if not creating and name not in form.changed_data:
             continue
+        if name not in model_fields:
+            continue  # A form-only flag, e.g. the issue form's desc_solicitation_kept.
         new = _new(form, name)
         # A create's unset fields, unchecked boxes included, aren't data it sets.
         if creating and (not new or getattr(form, "cleaned_data", {}).get(name) is False):

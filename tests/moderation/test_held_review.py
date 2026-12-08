@@ -7,6 +7,8 @@ from http import HTTPStatus
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -386,3 +388,20 @@ def test_deleting_a_changeset_deletes_its_uploads(
         changeset.delete()
 
     assert not held.pending_storage().exists(pending)
+
+
+def test_approving_locks_the_objects_children_before_the_changeset(
+    submit_issue_edit, issue, creator, writer, user_at
+):
+    """The API writes credits and variants on their own, without the issue's row."""
+    Credits.objects.create(issue=issue, creator=creator)
+    submit_issue_edit(issue, desc="A new description")
+    changeset = held_changeset()
+
+    with CaptureQueriesContext(connection) as queries:
+        approve(changeset, user_at(Tier.T2))
+
+    locks = [q["sql"] for q in queries.captured_queries if "FOR UPDATE" in q["sql"]]
+    credits_lock = next(i for i, sql in enumerate(locks) if '"comicsdb_credits"' in sql)
+    changeset_lock = next(i for i, sql in enumerate(locks) if '"moderation_changeset"' in sql)
+    assert credits_lock < changeset_lock
