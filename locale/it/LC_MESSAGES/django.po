@@ -8263,3 +8263,319 @@ msgstr "collegamenti da %(models)s"
 #, python-format
 msgid "%(object)s was recreated without its %(field)s: the file no longer exists."
 msgstr "%(object)s è stato ricreato senza il campo %(field)s: il file non esiste più."
+
+#: moderation/flags.py
+msgid "Say what is wrong."
+msgstr "Spiega cosa c'è di sbagliato."
+
+#: moderation/flags.py
+msgid "You can't flag this."
+msgstr "Non puoi segnalare questo."
+
+#: moderation/flags.py
+msgid "This has already been flagged."
+msgstr "Questo è già stato segnalato."
+
+#: moderation/flags.py
+#, python-format
+msgid "Flag upheld: %(target)s."
+msgstr "Segnalazione accolta: %(target)s."
+
+#: moderation/flags.py
+msgid "The change has been reverted."
+msgstr "La modifica è stata annullata."
+
+#: moderation/flags.py
+#, python-format
+msgid "Flag dismissed: %(target)s."
+msgstr "Segnalazione respinta: %(target)s."
+
+#: moderation/flags.py
+msgid "Only an upheld flag can revert the change."
+msgstr "Solo una segnalazione accolta può annullare la modifica."
+
+#: moderation/flags.py
+msgid "Only a flag on the change can revert it."
+msgstr "Solo una segnalazione sulla modifica può annullarla."
+
+#: moderation/flags.py
+msgid "You can't resolve this flag."
+msgstr "Non puoi risolvere questa segnalazione."
+
+#: moderation/flags.py moderation/views.py
+msgid "This flag has already been resolved."
+msgstr "Questa segnalazione è già stata risolta."
+
+#: moderation/forms.py
+msgid "What is wrong"
+msgstr "Cosa c'è di sbagliato"
+
+#: moderation/forms.py
+msgid "Why"
+msgstr "Perché"
+
+#: moderation/forms.py moderation/templates/moderation/partials/flags.html
+msgid "Uphold"
+msgstr "Accogli"
+
+#: moderation/forms.py moderation/templates/moderation/partials/flags.html
+msgid "Dismiss"
+msgstr "Respingi"
+
+#: moderation/forms.py moderation/templates/moderation/partials/flags.html
+msgid "Note"
+msgstr "Nota"
+
+#: moderation/forms.py
+msgid "Also revert the change"
+msgstr "Annulla anche la modifica"
+
+#: moderation/models.py
+msgid "The change was wrong"
+msgstr "La modifica era sbagliata"
+
+#: moderation/models.py
+msgid "The review decision was wrong"
+msgstr "La decisione di revisione era sbagliata"
+
+#: moderation/models.py moderation/templates/moderation/partials/flags.html
+msgid "Flag"
+msgstr "Segnala"
+
+#: moderation/models.py moderation/templates/moderation/flag_queue.html
+#: moderation/templates/moderation/partials/flags.html
+msgid "Flags"
+msgstr "Segnalazioni"
+
+#: moderation/models.py
+msgid "Review approved"
+msgstr "Revisione approvata"
+
+#: moderation/models.py
+msgid "Review rejected"
+msgstr "Revisione rifiutata"
+
+#: moderation/models.py
+msgid "Review reverted"
+msgstr "Revisione annullata"
+
+#: moderation/models.py
+msgid "Approved change flagged as wrong"
+msgstr "Modifica approvata segnalata come sbagliata"
+
+#: moderation/models.py
+msgid "Review decision flagged as wrong"
+msgstr "Decisione di revisione segnalata come sbagliata"
+
+#: moderation/models.py
+msgid "Penalty reversed by an upheld flag"
+msgstr "Penalità annullata da una segnalazione accolta"
+
+#: moderation/models.py
+msgid "Accuracy bonus for points earned"
+msgstr "Bonus di precisione per i punti guadagnati"
+
+#: moderation/models.py
+msgid "Manual adjustment"
+msgstr "Rettifica manuale"
+
+#: moderation/review.py
+msgid "Only an approved change can be reverted."
+msgstr "Solo una modifica approvata può essere annullata."
+
+#: moderation/templates/moderation/changeset_detail.html
+msgid "My contributions"
+msgstr "I miei contributi"
+
+#: moderation/templates/moderation/flag_queue.html
+msgid "Flags - Metron"
+msgstr "Segnalazioni - Metron"
+
+#: moderation/templates/moderation/flag_queue.html
+#: moderation/templates/moderation/queue.html
+#, python-format
+msgid "%(counter)s open flag"
+msgid_plural "%(counter)s open flags"
+msgstr[0] "%(counter)s segnalazione aperta"
+msgstr[1] "%(counter)s segnalazioni aperte"
+
+#: moderation/templates/moderation/flag_queue.html
+msgid "Flagged"
+msgstr "Segnalato"
+
+#: moderation/templates/moderation/flag_queue.html
+msgid "Reviewer"
+msgstr "Revisore"
+
+#: moderation/templates/moderation/flag_queue.html
+msgid "Reporter"
+msgstr "Segnalato da"
+
+#: moderation/templates/moderation/flag_queue.html
+msgid "Reason"
+msgstr "Motivo"
+
+#: moderation/templates/moderation/flag_queue.html
+msgid "Filed"
+msgstr "Inviata"
+
+#: moderation/templates/moderation/flag_queue.html
+msgid "No open flags."
+msgstr "Nessuna segnalazione aperta."
+
+#: moderation/templates/moderation/mine.html
+msgid "My Contributions - Metron"
+msgstr "I miei contributi - Metron"
+
+#: moderation/templates/moderation/mine.html
+#: users/templates/users/customuser_detail.html
+msgid "My Contributions"
+msgstr "I miei contributi"
+
+#: moderation/templates/moderation/mine.html
+msgid "Tier"
+msgstr "Livello"
+
+#: moderation/templates/moderation/mine.html
+msgid "Points"
+msgstr "Punti"
+
+#: moderation/templates/moderation/mine.html
+msgid "Accuracy"
+msgstr "Precisione"
+
+#: moderation/templates/moderation/mine.html
+#, python-format
+msgid "%(tier)s needs %(accuracy)s or more"
+msgstr "%(tier)s richiede %(accuracy)s o più"
+
+#: moderation/templates/moderation/mine.html
+msgid "Site admins act at the top tier."
+msgstr "Gli amministratori del sito operano al livello più alto."
+
+#: moderation/templates/moderation/mine.html
+#, python-format
+msgid "%(tier)s needs %(points)s points and an accuracy of %(accuracy)s or more."
+msgstr "%(tier)s richiede %(points)s punti e una precisione di %(accuracy)s o più."
+
+#: moderation/templates/moderation/mine.html
+msgid "Points toward the next tier"
+msgstr "Punti verso il livello successivo"
+
+#: moderation/templates/moderation/mine.html
+#, python-format
+msgid "%(counter)s more point to go."
+msgid_plural "%(counter)s more points to go."
+msgstr[0] "Manca ancora %(counter)s punto."
+msgstr[1] "Mancano ancora %(counter)s punti."
+
+#: moderation/templates/moderation/mine.html
+#, python-format
+msgid ""
+"Accuracy needs to rise by %(needed)s: you gain 1 for every %(every)s points "
+"earned."
+msgstr ""
+"La precisione deve salire di %(needed)s: guadagni 1 ogni %(every)s punti "
+"ottenuti."
+
+#: moderation/templates/moderation/mine.html
+msgid "You meet the next tier's requirements."
+msgstr "Soddisfi i requisiti del livello successivo."
+
+#: moderation/templates/moderation/mine.html
+msgid "You are at the top tier."
+msgstr "Sei al livello più alto."
+
+#: moderation/templates/moderation/mine.html
+#, python-format
+msgid "%(counter)s point"
+msgid_plural "%(counter)s points"
+msgstr[0] "%(counter)s punto"
+msgstr[1] "%(counter)s punti"
+
+#: moderation/templates/moderation/mine.html
+#, python-format
+msgid "reviewed by %(reviewer)s"
+msgstr "revisionato da %(reviewer)s"
+
+#: moderation/templates/moderation/mine.html
+msgid "You haven't made any changes that go through review yet."
+msgstr "Non hai ancora fatto modifiche soggette a revisione."
+
+#: moderation/templates/moderation/mine.html
+msgid "Score ledger"
+msgstr "Registro del punteggio"
+
+#: moderation/templates/moderation/mine.html
+#, python-format
+msgid "The newest %(counter)s entry."
+msgid_plural "The newest %(counter)s entries."
+msgstr[0] "La voce più recente."
+msgstr[1] "Le %(counter)s voci più recenti."
+
+#: moderation/templates/moderation/mine.html
+msgid "Nothing yet: points are earned when your changes are approved."
+msgstr ""
+"Ancora niente: i punti si guadagnano quando le tue modifiche vengono "
+"approvate."
+
+#: moderation/templates/moderation/partials/flags.html
+msgid "Open"
+msgstr "Aperta"
+
+#: moderation/templates/moderation/partials/flags.html
+msgid "Upheld"
+msgstr "Accolta"
+
+#: moderation/templates/moderation/partials/flags.html
+msgid "Dismissed"
+msgstr "Respinta"
+
+#: moderation/templates/moderation/partials/flags.html
+#, python-format
+msgid ""
+"Resolved by <a href=\"%(resolver_url)s\">%(resolver)s</a>, %(resolved)s"
+msgstr ""
+"Risolta da <a href=\"%(resolver_url)s\">%(resolver)s</a>, %(resolved)s"
+
+#: moderation/templates/moderation/partials/flags.html
+#, python-format
+msgid "Resolved %(resolved)s"
+msgstr "Risolta %(resolved)s"
+
+#: moderation/templates/moderation/partials/flags.html
+msgid "Also revert the change, if upheld"
+msgstr "Annulla anche la modifica, se accolta"
+
+#: moderation/templates/moderation/partials/flags.html
+msgid "Upholding costs the contributor accuracy."
+msgstr "Accoglierla costa precisione al contributore."
+
+#: moderation/templates/moderation/partials/flags.html
+msgid ""
+"Upholding costs the reviewer accuracy, and gives back any the decision cost "
+"the contributor."
+msgstr ""
+"Accoglierla costa precisione al revisore e restituisce al contributore "
+"quella che la decisione gli era costata."
+
+#: moderation/templates/moderation/partials/tier_badge.html
+#, python-format
+msgid "Contributor tier %(tier)s"
+msgstr "Livello di contributore %(tier)s"
+
+#: moderation/views.py
+msgid "Flagged. A senior reviewer will look at it."
+msgstr "Segnalato. Un revisore senior la esaminerà."
+
+#: moderation/views.py
+msgid "Flag upheld."
+msgstr "Segnalazione accolta."
+
+#: moderation/views.py
+msgid "Flag dismissed."
+msgstr "Segnalazione respinta."
+
+#: users/templates/users/customuser_detail.html
+msgid "Your tier, points, accuracy and changes"
+msgstr "Il tuo livello, punti, precisione e modifiche"
