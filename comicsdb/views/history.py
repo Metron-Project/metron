@@ -5,6 +5,7 @@ from django.views.generic import ListView
 
 from comicsdb import history_diff
 from comicsdb.models.attribution import Attribution
+from moderation.history import attach_reviews
 
 #: ``related_histories`` entry for the source attributions every catalog model can have.
 ATTRIBUTION_HISTORY = (Attribution, "content_object", "source")
@@ -58,4 +59,6 @@ class HistoryListView(LoginRequiredMixin, ListView):
         history_diff.describe_records(history_list, self.model, self.related_histories)
 
         context["history_list"] = history_list
+        # Each edit's review status and comments, and held changes never applied.
+        context.update(attach_reviews(self.obj, history_list, self.request.user))
         return context

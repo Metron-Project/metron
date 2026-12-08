@@ -1,0 +1,9 @@
+{% load i18n %}
+{% comment %}A changeset's review status as a tag, linked to it if the user may open it. Expects `changeset`.{% endcomment %}
+{% if changeset.viewable %}
+    <a href="{% url 'moderation:detail' changeset.pk %}"
+       class="tag {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% elif changeset.status == 'withdrawn' %}is-primary{% else %}is-warning{% endif %}"
+       title="{% blocktrans with id=changeset.pk %}Change #{{ id }}{% endblocktrans %}">{{ changeset.get_status_display }}</a>
+{% else %}
+    <span class="tag {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% elif changeset.status == 'withdrawn' %}is-primary{% else %}is-warning{% endif %}">{{ changeset.get_status_display }}</span>
+{% endif %}

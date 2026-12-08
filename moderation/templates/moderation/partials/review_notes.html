@@ -1,0 +1,23 @@
+{% load i18n humanize %}
+{% comment %}A changeset's review comments, read-only. Expects `changeset`, with its comments prefetched.{% endcomment %}
+{% for comment in changeset.comments.all %}
+    <div class="mb-2">
+        <p class="is-size-7">
+            {% if comment.author %}
+                <a href="{% url 'user-detail' username=comment.author.username %}">{{ comment.author.username }}</a>
+            {% else %}
+                {% trans "Deleted user" %}
+            {% endif %}
+            · <time datetime="{{ comment.created_on|date:'c' }}">{{ comment.created_on|naturaltime }}</time>
+        </p>
+        {% if comment.guideline %}
+            <p>
+                <a href="{{ comment.guideline.url }}">
+                    <span class="icon is-small" aria-hidden="true"><i class="fas fa-book-open"></i></span>
+                    <span>{{ comment.guideline.title }}</span>
+                </a>
+            </p>
+        {% endif %}
+        {% if comment.body %}<p>{{ comment.body|linebreaksbr }}</p>{% endif %}
+    </div>
+{% endfor %}

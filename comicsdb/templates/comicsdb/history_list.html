@@ -11,6 +11,21 @@
             <a href="{{ object.get_absolute_url }}">{{ object }}</a>
         </h2>
     </header>
+    {# Held changes never applied: they have no history records of their own #}
+    {% if unapplied_changes %}
+        <section class="box">
+            <h3 class="title is-5">{% trans "Changes not applied" %}</h3>
+            {% for changeset in unapplied_changes %}
+                <article class="block">
+                    <p class="mb-1">
+                        {% include "moderation/partials/review_status.html" %}
+                        {% blocktrans with contributor=changeset.contributor.username created=changeset.created_on|date:"DATETIME_FORMAT" %}Submitted by {{ contributor }}, {{ created }}{% endblocktrans %}
+                    </p>
+                    {% include "moderation/partials/review_notes.html" %}
+                </article>
+            {% endfor %}
+        </section>
+    {% endif %}
     {# History List #}
     {% if history_list %}
         <div class="box">
@@ -22,6 +37,7 @@
                             <th>{% trans "User" %}</th>
                             <th>{% trans "Item" %}</th>
                             <th>{% trans "Change Type" %}</th>
+                            {% if review_enabled %}<th>{% trans "Review" %}</th>{% endif %}
                             <th>{% trans "Actions" %}</th>
                         </tr>
                     </thead>
@@ -48,6 +64,13 @@
                                         <span class="tag is-danger">{% trans "Deleted" %}</span>
                                     {% endif %}
                                 </td>
+                                {% if review_enabled %}
+                                    <td>
+                                        {% if history.review %}
+                                            {% include "moderation/partials/review_status.html" with changeset=history.review %}
+                                        {% endif %}
+                                    </td>
+                                {% endif %}
                                 <td>
                                     {% if history.delta.changes %}
                                         <a href="javascript:void(0);"
@@ -58,7 +81,7 @@
                             </tr>
                             {% if history.delta.changes %}
                                 <tr id="changes-{{ forloop.counter }}" style="display: none;">
-                                    <td colspan="5">
+                                    <td colspan="{% if review_enabled %}6{% else %}5{% endif %}">
                                         <div class="content">
                                             <h4 class="title is-6">{% trans "Changed Fields:" %}</h4>
                                             <ul>
@@ -71,6 +94,16 @@
                                                     </li>
                                                 {% endfor %}
                                             </ul>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% endif %}
+                            {% if history.show_review_comments and history.review.comments.all %}
+                                <tr>
+                                    <td colspan="{% if review_enabled %}6{% else %}5{% endif %}">
+                                        <div class="content">
+                                            <h4 class="title is-6">{% trans "Review notes:" %}</h4>
+                                            {% include "moderation/partials/review_notes.html" with changeset=history.review %}
                                         </div>
                                     </td>
                                 </tr>
