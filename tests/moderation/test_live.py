@@ -264,6 +264,7 @@ def test_held_edits_saved_outside_the_edit_forms_are_queued_as_live(
     changeset = ChangeSet.objects.get()
     assert changeset.mode == ChangeSet.Mode.LIVE
     assert changeset.contributor == web_request.user
+    assert changeset.high_impact == (model_fixture != "issue")
 
 
 @pytest.mark.parametrize(

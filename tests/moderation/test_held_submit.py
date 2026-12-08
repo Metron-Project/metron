@@ -6,7 +6,8 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.messages import get_messages
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from comicsdb.models import Credits, Issue
@@ -266,3 +267,50 @@ def test_a_live_edit_from_a_current_form_is_saved(moderation_on, issue, user_at)
     assert response.status_code == HTTPStatus.FOUND
     issue.refresh_from_db()
     assert issue.desc == "Saved at once"
+
+
+def test_a_double_submitted_create_is_held_once(moderation_on, t0_client):
+    data = {
+        "name": "Image Comics",
+        "country": "US",
+        f"{PUBLISHER_CREATE_PREFIX}-TOTAL_FORMS": 0,
+        f"{PUBLISHER_CREATE_PREFIX}-INITIAL_FORMS": 0,
+    }
+    t0_client.post(reverse("publisher:create"), data=data)
+
+    response = t0_client.post(reverse("publisher:create"), data=data)
+
+    changeset = held_changeset()
+    assert response.url == reverse("moderation:detail", args=[changeset.pk])
+    sent = [str(message) for message in get_messages(response.wsgi_request)]
+    assert "You've already submitted this for review." in sent
+
+
+def test_opening_the_form_reads_its_base_with_the_object_locked(moderation_on, issue, user_at):
+    """So an edit still being saved is committed first, and can't carry an earlier date."""
+    client = client_for(user_at(Tier.T0))
+
+    with CaptureQueriesContext(connection) as queries:
+        client.get(reverse("issue:update", kwargs={"slug": issue.slug}))
+
+    sql = [q["sql"] for q in queries.captured_queries]
+    lock = next(i for i, s in enumerate(sql) if "FOR UPDATE" in s and '"comicsdb_issue"' in s)
+    history = next(i for i, s in enumerate(sql) if '"comicsdb_historicalissue"' in s)
+    assert lock < history
+
+
+def test_a_live_edit_is_checked_with_the_object_locked(moderation_on, issue, user_at):
+    """In the save's transaction, so no edit can commit between the check and the save."""
+    client = client_for(user_at(Tier.T2))
+    base = loaded_base(client, issue)
+
+    with CaptureQueriesContext(connection) as queries:
+        client.post(
+            reverse("issue:update", kwargs={"slug": issue.slug}),
+            data={held.BASE_FIELD: base, **issue_form_data(issue, desc="Saved at once")},
+        )
+
+    sql = [q["sql"] for q in queries.captured_queries]
+    lock = next(i for i, s in enumerate(sql) if "FOR UPDATE" in s and '"comicsdb_issue"' in s)
+    update = next(i for i, s in enumerate(sql) if s.startswith('UPDATE "comicsdb_issue"'))
+    assert lock < update

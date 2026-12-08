@@ -104,18 +104,12 @@ def _lock_objects(changeset):
 
 
 def _lock_held_objects(changeset):
-    """Lock the rows of the object a held change edits and of its children, in the order
-    ``_lock_objects`` takes them: the root object, then each child model's rows by pk.
-
-    A new child can still be added meanwhile, but the replay doesn't touch it.
+    """Lock the rows of the object a held change edits and of its children
+    (``held.lock_object``), in the order ``_lock_objects`` takes them.
     """
     model = changeset.content_type.model_class()
-    if model is None or changeset.object_id is None:
-        return
-    list(model._base_manager.select_for_update().filter(pk=changeset.object_id).values("pk"))
-    for child_model, lookup in held.child_lookups(model, changeset.object_id):
-        rows = child_model._base_manager.select_for_update().filter(**lookup)
-        list(rows.order_by("pk").values_list("pk", flat=True))
+    if model is not None and changeset.object_id is not None:
+        held.lock_object(model, changeset.object_id)
 
 
 def _reviewable_now(changeset, reviewer, mode=None):
@@ -169,12 +163,19 @@ def approve(changeset, reviewer, seen_refs=None):
         ReviewError: The changeset can't be reviewed, a held change can't be applied, or
             another save locked the same rows at the same moment (try again).
     """
-    with _lock_conflicts_reported(), transaction.atomic():
-        current = _reviewable_now(changeset, reviewer)
-        if current.mode == ChangeSet.Mode.HELD:
-            points = _approve_held(changeset, reviewer)
-        else:
-            points = _approve_live(changeset, reviewer, seen_refs)
+    # The uploads a held change's replay stores: storing them isn't rolled back with the
+    # transaction, so they are deleted if it is.
+    saved_files = []
+    try:
+        with _lock_conflicts_reported(), transaction.atomic():
+            current = _reviewable_now(changeset, reviewer)
+            if current.mode == ChangeSet.Mode.HELD:
+                points = _approve_held(changeset, reviewer, saved_files)
+            else:
+                points = _approve_live(changeset, reviewer, seen_refs)
+    except BaseException:
+        held.delete_saved_files(saved_files)
+        raise
     changeset.refresh_from_db()
     return points
 
@@ -190,7 +191,7 @@ def _approve_live(changeset, reviewer, seen_refs):
     return points
 
 
-def _approve_held(changeset, reviewer):
+def _approve_held(changeset, reviewer, saved_files):
     """Apply a held change as its contributor (``held.apply``), then score it like a live
     one, from the history records the replay wrote.
 
@@ -205,7 +206,7 @@ def _approve_held(changeset, reviewer):
     if (problem := held.stale_problem(locked)) is not None:
         raise ReviewError(problem)
     try:
-        held.apply(locked)
+        held.apply(locked, saved_files)
     except held.HeldChangeError as exc:
         raise ReviewError(str(exc)) from exc
     objects = diff.object_changes(locked)
@@ -271,9 +272,11 @@ def reject(changeset, reviewer, body, guideline=None):
         raise ReviewError(_("Say why it is rejected: write a comment or pick a guideline."))
     with _lock_conflicts_reported(), transaction.atomic():
         _reviewable_now(changeset, reviewer, ChangeSet.Mode.HELD)
+        # As approving does, so what describe finds can't change while it looks.
+        _lock_held_objects(changeset)
         locked = _lock_for_review(changeset, reviewer, None, ChangeSet.Mode.HELD)
         add_comment(locked, reviewer, body, guideline)
-        # Checked under _lock_for_review's lock on the object's row.
+        # Checked with the object's and its children's rows locked.
         if not held.describe(locked).problems:
             scoring.penalize(
                 locked.contributor,

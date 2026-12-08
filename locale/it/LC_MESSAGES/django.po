@@ -7939,6 +7939,10 @@ msgid "You've already submitted a change to this for review."
 msgstr "Hai già inviato una modifica a questo elemento per la revisione."
 
 #: moderation/mixins.py
+msgid "You've already submitted this for review."
+msgstr "L'hai già inviato per la revisione."
+
+#: moderation/mixins.py
 msgid "This form is out of date. Open it again, then make your change."
 msgstr "Questo modulo non è aggiornato. Aprilo di nuovo, poi apporta la tua modifica."
 

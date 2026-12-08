@@ -75,6 +75,14 @@ class EditedSinceLoadedError(Exception):
     """The object was edited after the contributor opened its edit form."""
 
 
+class DuplicateChangeError(Exception):
+    """The contributor already has the same held create waiting (``changeset``)."""
+
+    def __init__(self, changeset):
+        super().__init__(changeset)
+        self.changeset = changeset
+
+
 class FormOutOfDateError(Exception):
     """The edit form didn't say when it was opened (``BASE_FIELD``), or not validly."""
 
@@ -195,8 +203,15 @@ def _store_files(changeset, uploads, stored):
 def sign_base(obj):
     """``BASE_FIELD``'s value for ``obj``'s edit form: when it was last edited, signed,
     so a contributor can't move it forward to hide an edit from ``is_stale``.
+
+    Read with ``obj``'s rows locked (``lock_object``), so an edit still being saved is
+    committed first. A history record's date is when it was written, not committed: read
+    without the lock, an edit committed later could carry a date before the base, and
+    never count as an edit since.
     """
-    date = last_edited(type(obj), obj.pk)
+    with transaction.atomic():
+        lock_object(type(obj), obj.pk)
+        date = last_edited(type(obj), obj.pk)
     return signing.dumps(
         [obj._meta.label_lower, str(obj.pk), date.isoformat() if date else None],
         salt=_BASE_SALT,
@@ -225,6 +240,20 @@ def edited_since_loaded(data, obj):
     return known and _edited_since(type(obj), obj.pk, base)
 
 
+def lock_object(model, pk):
+    """Lock the rows of the ``model`` object ``pk`` and of its children (credits,
+    variants, attributions; ``child_lookups``), until the transaction ends.
+
+    The root object's row first, then each child model's rows by pk: the order an edit
+    saves them in, and the order ``review`` locks them in. A child added meanwhile isn't
+    locked, but replaying a held change doesn't touch it.
+    """
+    list(model._base_manager.select_for_update().filter(pk=pk).values("pk"))
+    for child_model, lookup in child_lookups(model, pk):
+        rows = child_model._base_manager.select_for_update().filter(**lookup)
+        list(rows.order_by("pk").values_list("pk", flat=True))
+
+
 def submit(view, form, formsets):
     """Hold a validated create or edit for review, instead of saving it.
 
@@ -247,6 +276,8 @@ def submit(view, form, formsets):
         PendingChangeError: The object already has a held change waiting.
         EditedSinceLoadedError: The object has been edited since the form was opened.
         FormOutOfDateError: The form doesn't say when it was opened, or not validly.
+        DuplicateChangeError: The contributor has the same create waiting already, e.g.
+            from a double-clicked Save.
     """
     model = view.model
     instance = None if view.creates_object else view.object
@@ -260,19 +291,22 @@ def submit(view, form, formsets):
     uploads = {}
     for each in _all_forms(form, formsets):
         uploads.update(_uploads(each))
+    contributor = view.request.user
+    key = handlers.handler_key(model, "create" if view.creates_object else "update")
+    payload = _payload(view.request.POST, uploads)
     stored = {}
     try:
         with transaction.atomic():
+            if instance is None:
+                _refuse_duplicate_create(contributor, key, payload)
             changeset = ChangeSet.objects.create(
-                contributor=view.request.user,
+                contributor=contributor,
                 content_type=ContentType.objects.get_for_model(model),
                 object_id=instance.pk if instance is not None else None,
                 mode=ChangeSet.Mode.HELD,
                 high_impact=is_high_impact(model),
-                handler_key=handlers.handler_key(
-                    model, "create" if view.creates_object else "update"
-                ),
-                payload=_payload(view.request.POST, uploads),
+                handler_key=key,
+                payload=payload,
                 base_history_date=base,
             )
             _store_files(changeset, uploads, stored)
@@ -287,6 +321,27 @@ def submit(view, form, formsets):
             raise PendingChangeError from exc
         raise
     return changeset
+
+
+def _refuse_duplicate_create(contributor, key, payload):
+    """Raise ``DuplicateChangeError`` if ``contributor`` has a held create of ``key``
+    with the same ``payload`` waiting.
+
+    ``one_pending_held_change_per_object`` can't catch it: a create has no object yet.
+    The contributor's row is locked first, so two of their submissions are checked one
+    after the other.
+    """
+    list(contributor._meta.model._base_manager.select_for_update().filter(pk=contributor.pk))
+    duplicate = ChangeSet.objects.filter(
+        contributor=contributor,
+        mode=ChangeSet.Mode.HELD,
+        status=ChangeSet.Status.PENDING,
+        object_id__isnull=True,
+        handler_key=key,
+        payload=payload,
+    ).first()
+    if duplicate is not None:
+        raise DuplicateChangeError(duplicate)
 
 
 def _violated_constraint(exc):
@@ -501,12 +556,17 @@ def _attribute(records, changeset):
         )
 
 
-def apply(changeset):
+def apply(changeset, saved_files=None):
     """Save a held change: replay its forms as its contributor.
 
     Runs in the caller's transaction, after the caller has checked the change isn't
     stale. Sets the changeset's ``object_id`` (for a create), ``history_refs`` and
     ``base_date`` from what the replay saved.
+
+    The uploads it stores in media storage are added to ``saved_files``, as
+    ``(storage, name)``, so the caller can delete them if its transaction rolls back
+    (``delete_saved_files``): storing a file isn't undone by a rollback. If the replay
+    fails, it deletes those it stored itself.
 
     Returns:
         The saved object.
@@ -526,18 +586,46 @@ def apply(changeset):
         with suppress_changesets(), transaction.atomic():
             obj = view.save_forms(form, formsets, changeset.contributor)
         records = _collected.get()
-    except IntegrityError as exc:
-        raise HeldChangeError(
-            _("It can't be applied, because it clashes with data saved since.")
-        ) from exc
+    except BaseException as exc:
+        delete_saved_files(_saved_uploads(changeset, form, formsets))
+        if isinstance(exc, IntegrityError):
+            raise HeldChangeError(
+                _("It can't be applied, because it clashes with data saved since.")
+            ) from exc
+        raise
     finally:
         _collected.reset(token)
+    if saved_files is not None:
+        saved_files.extend(_saved_uploads(changeset, form, formsets))
     _attribute(records, changeset)
     changeset.object_id = obj.pk
     changeset.history_refs = [live.history_ref(record) for record in records]
     changeset.base_date = min((r.history_date for r in records), default=None)
     changeset.save(update_fields=["object_id", "history_refs", "base_date", "modified"])
     return obj
+
+
+def _saved_uploads(changeset, form, formsets):
+    """``(storage, name)`` of each of the change's uploads the replay has stored."""
+    saved = []
+    for each in _all_forms(form, formsets):
+        for name in each.fields:
+            if each.add_prefix(name) not in changeset.files:
+                continue
+            file = getattr(each.instance, name, None)
+            # Not committed: the replay failed before saving the object it belongs to.
+            if isinstance(file, FieldFile) and file.name and file._committed:
+                saved.append((file.storage, file.name))
+    return saved
+
+
+def delete_saved_files(saved_files):
+    """Delete uploads a replay stored (``apply``'s ``saved_files``), once what saved them
+    has been rolled back. Each was stored under a name of its own (``avoid_overwrite``).
+    """
+    for storage, name in saved_files:
+        if storage.exists(name):
+            storage.delete(name)
 
 
 # Cleaning up.

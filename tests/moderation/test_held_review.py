@@ -7,14 +7,15 @@ from http import HTTPStatus
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
-from django.db import connection
+from django.db import DatabaseError, IntegrityError, connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
 from comicsdb.models import Credits, Issue, Publisher, Series, Variant
-from moderation import conf, held
+from comicsdb.views.mixins import FormsetEditMixin
+from moderation import conf, held, scoring
 from moderation.models import ChangeSet, GuidelineIssue, ReviewComment, ScoreEvent, Tier
 from moderation.review import ReviewError, approve, reject, withdraw
 from moderation.services import get_profile
@@ -405,3 +406,74 @@ def test_approving_locks_the_objects_children_before_the_changeset(
     credits_lock = next(i for i, sql in enumerate(locks) if '"comicsdb_credits"' in sql)
     changeset_lock = next(i for i, sql in enumerate(locks) if '"moderation_changeset"' in sql)
     assert credits_lock < changeset_lock
+
+
+def test_rejecting_locks_the_objects_children_before_the_changeset(
+    submit_issue_edit, issue, creator, user_at
+):
+    """So what describe finds, which decides the penalty, can't change while it looks."""
+    Credits.objects.create(issue=issue, creator=creator)
+    submit_issue_edit(issue, desc="A new description")
+    changeset = held_changeset()
+
+    with CaptureQueriesContext(connection) as queries:
+        reject(changeset, user_at(Tier.T2), "No.")
+
+    locks = [q["sql"] for q in queries.captured_queries if "FOR UPDATE" in q["sql"]]
+    credits_lock = next(i for i, sql in enumerate(locks) if '"comicsdb_credits"' in sql)
+    changeset_lock = next(i for i, sql in enumerate(locks) if '"moderation_changeset"' in sql)
+    assert credits_lock < changeset_lock
+
+
+def _stored_variant_images(media):
+    return [path for path in (media / "variants").rglob("*") if path.is_file()]
+
+
+def test_a_failed_approval_deletes_the_uploads_it_stored(
+    held_with_image, media, user_at, monkeypatch
+):
+    changeset, _pending = held_with_image
+
+    def fail(*args, **kwargs):
+        raise DatabaseError("The approval fails after the replay.")
+
+    monkeypatch.setattr(scoring, "award_points", fail)
+
+    with pytest.raises(DatabaseError):
+        approve(changeset, user_at(Tier.T2))
+
+    assert not Variant.objects.exists()
+    assert not _stored_variant_images(media)
+
+
+def test_a_failed_replay_deletes_the_uploads_it_stored(
+    held_with_image, media, user_at, monkeypatch
+):
+    changeset, _pending = held_with_image
+    save_forms = FormsetEditMixin.save_forms
+
+    def clash(self, *args, **kwargs):
+        save_forms(self, *args, **kwargs)
+        raise IntegrityError("A clash with data saved since.")
+
+    monkeypatch.setattr(FormsetEditMixin, "save_forms", clash)
+
+    with pytest.raises(ReviewError, match="clashes"):
+        approve(changeset, user_at(Tier.T2))
+
+    assert not Variant.objects.exists()
+    assert not _stored_variant_images(media)
+
+
+def test_a_refused_rejection_keeps_what_the_reviewer_wrote(submit_issue_edit, issue, user_at):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = held_changeset()
+    guideline = GuidelineIssue.objects.create(title="Cover date", url="/", active=False)
+
+    response = client_for(user_at(Tier.T2)).post(
+        reverse("moderation:reject", args=[changeset.pk]),
+        {"reject-guideline": guideline.pk, "reject-body": "A long explanation."},
+        HTTP_HX_REQUEST="true",
+    )
+
+    assert "A long explanation." in response.content.decode()

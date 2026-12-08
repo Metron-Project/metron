@@ -58,7 +58,7 @@
                     <textarea class="textarea"
                               name="{{ reject_form.body.html_name }}"
                               id="{{ reject_form.body.id_for_label }}"
-                              rows="3"></textarea>
+                              rows="3">{{ reject_form.body.value|default_if_none:"" }}</textarea>
                 </div>
             </div>
             <button class="button is-danger" type="submit">

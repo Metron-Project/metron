@@ -42,9 +42,14 @@ class ModerationMixin:
         if (response := self._refuse_if_pending()) is not None:
             return response
         if not held.is_held(request.user, self.model):
-            if (response := self._refuse_if_edited_since()) is not None:
-                return response
-            return super().post(request, *args, **kwargs)
+            try:
+                return super().post(request, *args, **kwargs)
+            except held.EditedSinceLoadedError:
+                # Raised by save_forms, inside the view's transaction: nothing was saved.
+                form = self.get_form()
+                form.is_valid()
+                form.add_error(None, str(EDITED_SINCE_MESSAGE))
+                return self.form_invalid(form)
         # As BaseCreateView.post and BaseUpdateView.post do, then hold the change.
         self.object = None if self.creates_object else self.get_object()
         form = self.get_form()
@@ -60,21 +65,22 @@ class ModerationMixin:
             )
         return form
 
-    def _refuse_if_edited_since(self):
-        """Refuse a live edit if the object was edited after its form was opened (by
-        someone else's edit, or an approved held change), which saving it would undo.
+    def save_forms(self, form, formsets, user):
+        """Save a live edit, unless the object was edited after its form was opened (by
+        someone else's edit, or an approved held change), which saving it would undo:
+        then raise ``held.EditedSinceLoadedError`` (``post`` shows it on the form).
 
-        Checked here, not in ``form_valid``: the views define their own.
+        Checked in the view's save transaction with the object's rows locked
+        (``held.lock_object``), so no edit can commit between the check and the save.
+        Not when replaying an approved held change: that view has no request, and its
+        staleness was checked by the review.
         """
-        if self.creates_object or not conf.enabled():
-            return None
-        self.object = self.get_object()
-        if not held.edited_since_loaded(self.request.POST, self.object):
-            return None
-        form = self.get_form()
-        form.is_valid()
-        form.add_error(None, str(EDITED_SINCE_MESSAGE))
-        return self.form_invalid(form)
+        request = getattr(self, "request", None)
+        if request is not None and not self.creates_object and conf.enabled():
+            held.lock_object(type(self.object), self.object.pk)
+            if held.edited_since_loaded(request.POST, self.object):
+                raise held.EditedSinceLoadedError
+        return super().save_forms(form, formsets, user)
 
     def _refuse_if_pending(self):
         if self.creates_object or not conf.enabled():
@@ -101,9 +107,9 @@ class ModerationMixin:
         try:
             changeset = self._submit(form, formsets)
         except _RefusedError as refused:
-            if refused.redirect:
+            if refused.redirect_to:
                 messages.info(self.request, refused.message)
-                return HttpResponseRedirect(self.object.get_absolute_url())
+                return HttpResponseRedirect(refused.redirect_to)
             form.add_error(None, refused.message)
             return self.render_to_response(self.get_context_data(form=form, **formsets))
         if self.creates_object:
@@ -136,10 +142,17 @@ class ModerationMixin:
             if pending is not None and pending.contributor_id == self.request.user.pk:
                 # Their own, e.g. a double-clicked Save.
                 raise _RefusedError(
-                    _("You've already submitted a change to this for review."), redirect=True
+                    _("You've already submitted a change to this for review."),
+                    redirect_to=self.object.get_absolute_url(),
                 ) from exc
             raise _RefusedError(
                 _("Someone else has just submitted a change to this. Try again later.")
+            ) from exc
+        except held.DuplicateChangeError as exc:
+            # Their own, e.g. a double-clicked Save.
+            raise _RefusedError(
+                _("You've already submitted this for review."),
+                redirect_to=reverse("moderation:detail", args=[exc.changeset.pk]),
             ) from exc
         except held.FormOutOfDateError as exc:
             raise _RefusedError(
@@ -150,11 +163,11 @@ class ModerationMixin:
 
 
 class _RefusedError(Exception):
-    """A change ``ModerationMixin`` won't hold: ``message`` says why. With ``redirect``,
-    it is shown on the object's page; otherwise on the form.
+    """A change ``ModerationMixin`` won't hold: ``message`` says why. With
+    ``redirect_to``, it is shown on that page; otherwise on the form.
     """
 
-    def __init__(self, message, *, redirect=False):
+    def __init__(self, message, *, redirect_to=None):
         super().__init__(message)
         self.message = message
-        self.redirect = redirect
+        self.redirect_to = redirect_to

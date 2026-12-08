@@ -111,12 +111,13 @@ class ChangeSetMixin(ModerationEnabledMixin, LoginRequiredMixin):
         return changeset
 
 
-def review_panel_context(changeset, user, objects=None, held_diff=None):
+def review_panel_context(changeset, user, objects=None, held_diff=None, reject_form=None):
     """Context for the review panel: the changeset's status and the actions ``user`` can
     take on it.
 
     ``objects`` (a live changeset's ``diff.object_changes``) and ``held_diff`` (a held
-    one's ``held.describe``) are computed if needed and not given.
+    one's ``held.describe``) are computed if needed and not given. ``reject_form`` is a
+    refused rejection's form, shown again so the reviewer keeps what they wrote.
     """
     reviewable = can_review(user, changeset)
     context = {
@@ -130,7 +131,7 @@ def review_panel_context(changeset, user, objects=None, held_diff=None):
             if held_diff is None:
                 held_diff = held.describe(changeset)
             context["problems"] = held_diff.problems
-            context["reject_form"] = ReviewCommentForm(prefix="reject")
+            context["reject_form"] = reject_form or ReviewCommentForm(prefix="reject")
     elif reviewable:
         if objects is None:
             objects = diff.object_changes(changeset)
@@ -213,7 +214,9 @@ class ReviewActionView(ChangeSetMixin, View):
         # Reload it: another reviewer may have decided it in the meantime.
         changeset.refresh_from_db()
         if request.htmx:
-            context = review_panel_context(changeset, request.user)
+            context = review_panel_context(
+                changeset, request.user, reject_form=getattr(self, "reject_form", None)
+            )
             if seen_refs >= 0:
                 # Keep what the reviewer has seen: the changes on the page aren't
                 # reloaded, so a newer count would let a second click decide edits made
@@ -246,7 +249,8 @@ class ApproveView(ReviewActionView):
 
 class RejectView(ReviewActionView):
     def act(self, changeset, user, seen_refs):
-        form = ReviewCommentForm(self.request.POST, prefix="reject")
+        # Kept, so a refused rejection's panel shows what the reviewer wrote.
+        form = self.reject_form = ReviewCommentForm(self.request.POST, prefix="reject")
         if not form.is_valid():
             if set(form.errors) == {NON_FIELD_ERRORS}:
                 # The form's clean: neither a comment nor a guideline.
