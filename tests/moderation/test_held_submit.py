@@ -12,7 +12,12 @@ from django.urls import reverse
 
 from comicsdb.models import Credits, Issue
 from moderation import held
-from moderation.mixins import EDITED_SINCE_MESSAGE, ModerationMixin
+from moderation.mixins import (
+    EDITED_SINCE_MESSAGE,
+    OTHER_PENDING_MESSAGE,
+    OWN_PENDING_MESSAGE,
+    ModerationMixin,
+)
 from moderation.models import ChangeSet, Tier
 from tests.moderation.conftest import issue_form_data, loaded_base
 from tests.moderation.helpers import client_for, credit_fields, held_changeset, png
@@ -103,22 +108,52 @@ def test_the_update_form_is_refused_while_a_change_is_pending(submit_issue_edit,
     url = reverse("issue:update", kwargs={"slug": issue.slug})
 
     page = reviewer_client.get(url)
-    reviewer_client.post(url, data=issue_form_data(issue, desc="Second"))
+    response = reviewer_client.post(url, data=issue_form_data(issue, desc="Second"))
 
     assert "moderation/change_pending.html" in [t.name for t in page.templates]
     assert reverse("moderation:detail", args=[changeset.pk]) in page.content.decode()
+    # The submitted form is shown again, so what was typed isn't lost.
+    assert response.status_code == HTTPStatus.OK
+    form = response.context["form"]
+    assert form["desc"].value() == "Second"
+    assert form.non_field_errors() == [str(OTHER_PENDING_MESSAGE)]
     issue.refresh_from_db()
     assert issue.desc != "Second"
     assert ChangeSet.objects.count() == 1
 
 
 def test_a_second_held_edit_is_blocked(submit_issue_edit, issue):
+    """E.g. Back and Save again: sent to the issue, told it's their own change."""
     submit_issue_edit(issue, desc="First")
 
     response = submit_issue_edit(issue, desc="Second")
 
-    assert "moderation/change_pending.html" in [t.name for t in response.templates]
+    assert response.status_code == HTTPStatus.FOUND
+    assert response.url == issue.get_absolute_url()
+    sent = [str(message) for message in get_messages(response.wsgi_request)]
+    assert str(OWN_PENDING_MESSAGE) in sent
     assert held_changeset().payload["desc"] == ["First"]
+    assert ChangeSet.objects.count() == 1
+
+
+def test_a_held_edit_submitted_while_someone_elses_waits_is_shown_again(
+    submit_issue_edit, issue, user_at, creator, writer
+):
+    submit_issue_edit(issue, desc="First")
+    client = client_for(user_at(Tier.T0))
+
+    response = client.post(
+        reverse("issue:update", kwargs={"slug": issue.slug}),
+        data=issue_form_data(issue, desc="Second", **credit_fields(creator, writer)),
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["form"].non_field_errors() == [str(OTHER_PENDING_MESSAGE)]
+    credits_formset = response.context["credits"]
+    assert credits_formset.is_bound
+    assert credits_formset.forms[0]["creator"].value() == str(creator.pk)
+    assert ChangeSet.objects.count() == 1
+    assert not Credits.objects.filter(issue=issue).exists()
 
 
 def test_the_detail_page_hides_the_edit_button(submit_issue_edit, t0_client, issue):
@@ -204,7 +239,7 @@ def test_a_double_submitted_change_is_reported_as_the_contributors_own(
     base = loaded_base(t0_client, issue)
     submit_issue_edit(issue, desc="A new description", **{held.BASE_FIELD: base})
     # The second request got past the pending check before the first was stored.
-    monkeypatch.setattr(ModerationMixin, "_refuse_if_pending", lambda view: None)
+    monkeypatch.setattr(ModerationMixin, "_refuse_pending_post", lambda view: None)
     response = t0_client.post(
         reverse("issue:update", kwargs={"slug": issue.slug}),
         data={held.BASE_FIELD: base, **issue_form_data(issue, desc="A new description")},
