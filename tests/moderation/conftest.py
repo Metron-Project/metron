@@ -2,6 +2,7 @@ import contextlib
 from http import HTTPStatus
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from django.utils import timezone
 from simple_history.models import HistoricalRecords
@@ -9,7 +10,7 @@ from simple_history.models import HistoricalRecords
 from comicsdb.models import Arc, Character, Creator, Credits, Issue, Publisher, Series
 from comicsdb.models.credits import Role
 from moderation import conf, held
-from moderation.models import Tier
+from moderation.models import ChangeSet, Notification, Tier
 from moderation.services import get_profile, recalculate_tier
 from tests.moderation.helpers import client_for, gif, held_changeset, png
 
@@ -289,3 +290,40 @@ def held_with_image(media, submit_issue_edit, issue):
     changeset = held_changeset()
     [pending] = changeset.files.values()
     return changeset, pending
+
+
+@pytest.fixture
+def make_stale_changeset(user_at):
+    """Make a changeset whose model no longer exists (a stale content type), by default
+    an approved live one by a T1 contributor, reviewed by a T2.
+    """
+    gone = ContentType.objects.get_or_create(app_label="comicsdb", model="gonemodel")[0]
+
+    def make(**fields):
+        defaults = {
+            "content_type": gone,
+            "object_id": 1,
+            "mode": ChangeSet.Mode.LIVE,
+            "status": ChangeSet.Status.APPROVED,
+        }
+        if "contributor" not in fields:
+            defaults["contributor"] = user_at(Tier.T1)
+        if "reviewer" not in fields:
+            defaults["reviewer"] = user_at(Tier.T2)
+        return ChangeSet.objects.create(**{**defaults, **fields})
+
+    return make
+
+
+@pytest.fixture
+def make_raw_notification(create_user):
+    """Write a notification as ``notify()`` never would, unchecked: to test that a bad
+    row can't break the notifications page.
+    """
+
+    def make(**fields):
+        if "recipient" not in fields:
+            fields["recipient"] = create_user()
+        return Notification.objects.create(**fields)
+
+    return make

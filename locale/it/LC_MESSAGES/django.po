@@ -8627,3 +8627,152 @@ msgstr "annullata dopo una segnalazione da %(reverter)s"
 #: moderation/templates/moderation/mine.html
 msgid "reverted after a flag"
 msgstr "annullata dopo una segnalazione"
+
+#: moderation/models.py
+msgid "T0: edits held for review"
+msgstr "T0: modifiche in attesa di revisione"
+
+#: moderation/models.py
+msgid "T1: edits reviewed after going live"
+msgstr "T1: modifiche revisionate dopo la pubblicazione"
+
+#: moderation/models.py
+msgid "T2: reviewer"
+msgstr "T2: revisore"
+
+#: moderation/models.py
+msgid "T3: senior reviewer"
+msgstr "T3: revisore senior"
+
+#: moderation/templates/moderation/notifications.html
+msgctxt "notification"
+msgid "New"
+msgstr "Nuova"
+
+#: moderation/models.py
+msgid "Change approved"
+msgstr "Modifica approvata"
+
+#: moderation/models.py
+msgid "Change rejected"
+msgstr "Modifica rifiutata"
+
+#: moderation/models.py
+msgid "Change reverted"
+msgstr "Modifica annullata"
+
+#: moderation/models.py
+msgid "Comment on a change"
+msgstr "Commento su una modifica"
+
+#: moderation/models.py
+msgid "Promoted"
+msgstr "Promosso"
+
+#: moderation/models.py
+msgid "Demoted"
+msgstr "Retrocesso"
+
+#: moderation/models.py
+msgid "Change flagged"
+msgstr "Modifica segnalata"
+
+#: moderation/models.py
+msgid "Review decision flagged"
+msgstr "Decisione di revisione segnalata"
+
+#: moderation/models.py
+msgid "Review Notification"
+msgstr "Notifica di revisione"
+
+#: moderation/models.py
+msgid "Review Notifications"
+msgstr "Notifiche di revisione"
+
+#: moderation/notifications.py
+#, python-format
+msgid "a new %(model)s"
+msgstr "un nuovo oggetto (%(model)s)"
+
+#: moderation/notifications.py
+msgid "a change"
+msgstr "una modifica"
+
+#: moderation/notifications.py
+#, python-format
+msgid "Something happened to %(object)s in review."
+msgstr "Qualcosa è successo a %(object)s in revisione."
+
+#: moderation/notifications.py
+msgid "Someone"
+msgstr "Qualcuno"
+
+#: moderation/notifications.py
+#, python-format
+msgid "Your change to %(object)s was approved."
+msgstr "La tua modifica a %(object)s è stata approvata."
+
+#: moderation/notifications.py
+#, python-format
+msgid "Your change to %(object)s was rejected."
+msgstr "La tua modifica a %(object)s è stata rifiutata."
+
+#: moderation/notifications.py
+#, python-format
+msgid "Your change to %(object)s was reverted."
+msgstr "La tua modifica a %(object)s è stata annullata."
+
+#: moderation/notifications.py
+#, python-format
+msgid "%(actor)s commented on your change to %(object)s."
+msgstr "%(actor)s ha commentato la tua modifica a %(object)s."
+
+#: moderation/notifications.py
+#, python-format
+msgid "You have been promoted to %(tier)s."
+msgstr "Sei stato promosso a %(tier)s."
+
+#: moderation/notifications.py
+#, python-format
+msgid "You have been moved down to %(tier)s."
+msgstr "Sei stato retrocesso a %(tier)s."
+
+#: moderation/notifications.py
+#, python-format
+msgid "Your change to %(object)s was flagged as wrong."
+msgstr "La tua modifica a %(object)s è stata segnalata come sbagliata."
+
+#: moderation/notifications.py
+#, python-format
+msgid "Your review of %(object)s was flagged as wrong."
+msgstr "La tua revisione di %(object)s è stata segnalata come sbagliata."
+
+#: moderation/templates/moderation/notifications.html templates/partials/navbar.html
+msgid "Notifications"
+msgstr "Notifiche"
+
+#: moderation/templates/moderation/notifications.html
+msgid "Notifications - Metron"
+msgstr "Notifiche - Metron"
+
+#: moderation/templates/moderation/notifications.html
+#, python-format
+msgid "%(counter)s unread"
+msgid_plural "%(counter)s unread"
+msgstr[0] "%(counter)s non letta"
+msgstr[1] "%(counter)s non lette"
+
+#: moderation/templates/moderation/notifications.html
+msgid "Mark all as read"
+msgstr "Segna tutte come lette"
+
+#: moderation/templates/moderation/notifications.html
+msgid "No notifications yet."
+msgstr "Ancora nessuna notifica."
+
+#: templates/partials/navbar.html
+#, python-format
+msgid "Notifications: %(counter)s unread"
+msgid_plural "Notifications: %(counter)s unread"
+msgstr[0] "Notifiche: %(counter)s non letta"
+msgstr[1] "Notifiche: %(counter)s non lette"

@@ -3,7 +3,6 @@
 from http import HTTPStatus
 
 import pytest
-from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
 from moderation.flags import file_flag
@@ -242,21 +241,8 @@ def test_no_revert_offered_on_a_decision_flag(approved_change, user_at):
     assert 'name="revert"' not in page.content.decode()
 
 
-@pytest.fixture
-def stale_changeset(user_at):
-    """An approved changeset whose model no longer exists."""
-    gone = ContentType.objects.create(app_label="comicsdb", model="gonemodel")
-    return ChangeSet.objects.create(
-        contributor=user_at(Tier.T1),
-        content_type=gone,
-        object_id=1,
-        mode=ChangeSet.Mode.LIVE,
-        status=ChangeSet.Status.APPROVED,
-        reviewer=user_at(Tier.T2),
-    )
-
-
-def test_pages_skip_changesets_whose_model_is_gone(moderation_on, stale_changeset, user_at):
+def test_pages_skip_changesets_whose_model_is_gone(moderation_on, make_stale_changeset, user_at):
+    stale_changeset = make_stale_changeset()
     Flag.objects.create(
         changeset=stale_changeset,
         target=Flag.Target.CHANGE,

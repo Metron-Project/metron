@@ -19,9 +19,15 @@ from django.views.generic import DetailView, ListView
 from django_htmx.http import HttpResponseClientRefresh
 
 from comicsdb.models import Issue
-from moderation import conf, diff, flags, held, review, scoring
+from moderation import conf, diff, flags, held, notifications, review, scoring
 from moderation.forms import FlagForm, QueueFilterForm, ResolveFlagForm, ReviewCommentForm
-from moderation.models import ChangeSet, ContributorProfile, Flag, ReviewComment, ScoreEvent
+from moderation.models import (
+    ChangeSet,
+    ContributorProfile,
+    Flag,
+    ReviewComment,
+    ScoreEvent,
+)
 from moderation.services import (
     can_review,
     effective_tier,
@@ -186,7 +192,16 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
     context_object_name = "changeset"
 
     def get_object(self, queryset=None):
-        return self.get_changeset()
+        try:
+            return self.get_changeset()
+        except PermissionDenied:
+            # Someone who has lost access since (e.g. demoted below the tier that
+            # reviews it) still has their notifications about it marked read, or
+            # nothing would ever clear them but "Mark all as read".
+            changeset = ChangeSet.objects.filter(pk=self.kwargs["pk"]).first()
+            if changeset is not None:
+                notifications.mark_read_on(self.request, changeset)
+            raise
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -211,6 +226,8 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
         context.update(comments_context(changeset, user))
         context.update(flags_context(changeset, user))
         context["is_reviewer"] = is_reviewer(user)
+        # Seen now. Before the page renders, so the navbar's unread count includes it.
+        notifications.mark_read_on(self.request, changeset)
         return context
 
 
@@ -223,6 +240,8 @@ class ReviewActionView(ChangeSetMixin, View):
 
     def post(self, request, pk):
         changeset = self.get_changeset()
+        # Acting on the page: its notifications have been seen.
+        notifications.mark_read_on(request, changeset)
         try:
             seen_refs = int(request.POST["seen_refs"])
         except KeyError, ValueError:
@@ -331,6 +350,8 @@ class CommentView(ChangeSetMixin, View):
         changeset = self.get_changeset()
         if not review.can_comment(request.user, changeset):
             raise PermissionDenied
+        # Commenting on the page: its notifications have been seen.
+        notifications.mark_read_on(request, changeset)
         form = ReviewCommentForm(request.POST)
         if form.is_valid():
             review.add_comment(
@@ -509,4 +530,45 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
                 "bonus_every": conf.get("ACCURACY_BONUS_EVERY"),
             }
         )
+        # The tier changes are shown here, so they are seen now.
+        notifications.mark_read_on(self.request)
         return context
+
+
+class NotificationListView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
+    """The user's review notifications, newest first; unread ones are highlighted."""
+
+    template_name = "moderation/notifications.html"
+    context_object_name = "notifications"
+    paginate_by = 25
+
+    def get_queryset(self):
+        return (
+            # Not those on changesets whose model is gone (TARGET_PREFETCH can't load
+            # them), as the unread counts don't count them.
+            notifications.visible(self.request.user)
+            .select_related("actor")
+            .prefetch_related(
+                Prefetch(
+                    "changeset",
+                    ChangeSet.objects.select_related("content_type").prefetch_related(
+                        TARGET_PREFETCH
+                    ),
+                )
+            )
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        for notification in context["notifications"]:
+            notification.message = notifications.message(notification)
+            notification.link = notifications.url(notification)
+        return context
+
+
+class MarkNotificationsReadView(ModerationEnabledMixin, LoginRequiredMixin, View):
+    """POST: mark all the user's notifications read."""
+
+    def post(self, request):
+        notifications.mark_read(request.user)
+        return redirect("moderation:notifications")

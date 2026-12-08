@@ -7,6 +7,12 @@ urlpatterns = [
     path("", views.ReviewQueueView.as_view(), name="queue"),
     path("mine/", views.MyContributionsView.as_view(), name="mine"),
     path("flags/", views.FlagQueueView.as_view(), name="flags"),
+    path("notifications/", views.NotificationListView.as_view(), name="notifications"),
+    path(
+        "notifications/read/",
+        views.MarkNotificationsReadView.as_view(),
+        name="notifications_read",
+    ),
     path("flags/<int:pk>/resolve/", views.ResolveFlagView.as_view(), name="resolve_flag"),
     path("<int:pk>/", views.ChangeSetDetailView.as_view(), name="detail"),
     path("<int:pk>/flag/", views.FlagView.as_view(), name="flag"),
