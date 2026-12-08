@@ -44,6 +44,29 @@ def test_nobody_is_told_about_their_own_doing(changeset, contributor):
     assert not Notification.objects.exists()
 
 
+@pytest.mark.parametrize("kind", [Kind.APPROVED, Kind.COMMENTED, Kind.DECISION_FLAGGED])
+def test_changeset_kinds_need_a_changeset(moderation_on, create_user, kind):
+    with pytest.raises(ValueError, match="changeset"):
+        notify(create_user(), kind)
+
+
+@pytest.mark.parametrize("kind", [Kind.PROMOTED, Kind.DEMOTED])
+def test_tier_kinds_need_a_tier(moderation_on, create_user, kind):
+    with pytest.raises(ValueError, match="tier"):
+        notify(create_user(), kind)
+
+
+def test_a_malformed_row_still_has_a_message(moderation_on, create_user):
+    user = create_user()
+    reverted = Notification.objects.create(recipient=user, kind=Kind.REVERTED)
+    promoted = Notification.objects.create(recipient=user, kind=Kind.PROMOTED)
+
+    assert message(reverted) == "Your change to a change was reverted."
+    assert message(promoted) == "You have been promoted to ?."
+    response = client_for(user).get(reverse("moderation:notifications"))
+    assert response.status_code == HTTPStatus.OK
+
+
 def test_nothing_is_sent_while_moderation_is_off(settings, create_user):
     settings.MODERATION_ENABLED = False
 
@@ -137,7 +160,6 @@ def test_list_shows_only_my_notifications(changeset, contributor, reviewer, crea
     assert response.context["unread_count"] == 1
     content = response.content.decode()
     assert "Your change to Final Crisis (2008) #1 was approved." in content
-    assert reverse("moderation:notification", args=[mine.pk]) in content
 
 
 def test_list_skips_changesets_whose_model_is_gone(moderation_on, create_user):
@@ -153,29 +175,54 @@ def test_list_skips_changesets_whose_model_is_gone(moderation_on, create_user):
 
     assert response.status_code == HTTPStatus.OK
     assert list(response.context["notifications"]) == [promoted]
+    # The counts match the list: the hidden one isn't counted.
+    assert response.context["unread_count"] == 1
+    assert response.context["review_notifications"].count == 1
 
 
-def test_opening_a_notification_marks_it_read(changeset, contributor, reviewer):
+def test_viewing_the_changeset_marks_its_notifications_read(
+    changeset, contributor, reviewer, moderation_on
+):
+    approved = notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
+    promoted = notify(contributor, Kind.PROMOTED, tier=Tier.T2)
+
+    response = client_for(contributor).get(reverse("moderation:detail", args=[changeset.pk]))
+
+    approved.refresh_from_db()
+    promoted.refresh_from_db()
+    assert approved.is_read
+    assert not promoted.is_read
+    # Marked before the page renders, so the navbar counts it as read.
+    assert response.context["review_notifications"].count == 1
+
+
+def test_my_contributions_marks_tier_changes_read(changeset, contributor, reviewer):
+    approved = notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
+    promoted = notify(contributor, Kind.PROMOTED, tier=Tier.T2)
+
+    client_for(contributor).get(reverse("moderation:mine"))
+
+    approved.refresh_from_db()
+    promoted.refresh_from_db()
+    assert promoted.is_read
+    assert not approved.is_read
+
+
+def test_others_viewing_the_changeset_mark_nothing_read(changeset, contributor, reviewer):
     notification = notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
 
-    response = client_for(contributor).get(
-        reverse("moderation:notification", args=[notification.pk])
-    )
+    client_for(reviewer).get(reverse("moderation:detail", args=[changeset.pk]))
 
-    assert response.status_code == HTTPStatus.FOUND
-    assert response.url == reverse("moderation:detail", args=[changeset.pk])
     notification.refresh_from_db()
-    assert notification.is_read
+    assert not notification.is_read
 
 
-def test_cannot_open_someone_elses_notification(changeset, contributor, reviewer, create_user):
+def test_the_list_links_to_targets_and_marks_nothing_read(changeset, contributor, reviewer):
     notification = notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
 
-    response = client_for(create_user()).get(
-        reverse("moderation:notification", args=[notification.pk])
-    )
+    response = client_for(contributor).get(reverse("moderation:notifications"))
 
-    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert reverse("moderation:detail", args=[changeset.pk]) in response.content.decode()
     notification.refresh_from_db()
     assert not notification.is_read
 
@@ -199,7 +246,7 @@ def test_navbar_shows_the_unread_count(moderation_on, create_user):
     user = create_user()
     notify(user, Kind.PROMOTED, tier=Tier.T1)
 
-    response = client_for(user).get(reverse("moderation:mine"))
+    response = client_for(user).get(reverse("moderation:notifications"))
 
     assert response.context["review_notifications"].count == 1
     assert "Notifications: 1 unread" in response.content.decode()

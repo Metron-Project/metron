@@ -13,7 +13,6 @@ urlpatterns = [
         views.MarkNotificationsReadView.as_view(),
         name="notifications_read",
     ),
-    path("notifications/<int:pk>/", views.NotificationView.as_view(), name="notification"),
     path("flags/<int:pk>/resolve/", views.ResolveFlagView.as_view(), name="resolve_flag"),
     path("<int:pk>/", views.ChangeSetDetailView.as_view(), name="detail"),
     path("<int:pk>/flag/", views.FlagView.as_view(), name="flag"),

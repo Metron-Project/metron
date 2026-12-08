@@ -85,9 +85,9 @@
                                     {% endif %}
                                 </a>
                                 <span class="tag {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% elif changeset.status == 'withdrawn' %}is-dark{% else %}is-warning{% endif %}">{{ changeset.get_status_display }}</span>
-                                <span class="tag {% if changeset.mode == 'held' %}is-danger{% else %}is-info{% endif %} is-light">{{ changeset.get_mode_display }}</span>
+                                <span class="tag {% if changeset.mode == 'held' %}is-danger{% else %}is-info{% endif %}">{{ changeset.get_mode_display }}</span>
                                 {% if changeset.points_awarded %}
-                                    <span class="tag is-link is-light">
+                                    <span class="tag is-link">
                                         {% blocktrans count counter=changeset.points_awarded %}{{ counter }} point{% plural %}{{ counter }} points{% endblocktrans %}
                                     </span>
                                 {% endif %}

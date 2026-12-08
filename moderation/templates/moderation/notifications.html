@@ -13,7 +13,7 @@
     {% if unread_count %}
         <form method="post" action="{% url 'moderation:notifications_read' %}" class="block">
             {% csrf_token %}
-            <button class="button is-link is-light" type="submit">
+            <button class="button is-link" type="submit">
                 <span class="icon" aria-hidden="true"><i class="fas fa-check-double"></i></span>
                 <span>{% trans "Mark all as read" %}</span>
             </button>
@@ -24,14 +24,14 @@
             {% for notification in notifications %}
                 <article class="media">
                     <div class="media-left">
-                        <span class="icon {% if notification.is_read %}has-text-grey{% else %}has-text-link{% endif %}"
+                        <span class="icon{% if not notification.is_read %} has-text-link{% endif %}"
                               aria-hidden="true">
                             <i class="fas {% if notification.is_read %}fa-bell-slash{% else %}fa-bell{% endif %}"></i>
                         </span>
                     </div>
                     <div class="media-content">
                         <p>
-                            {% if not notification.is_read %}<span class="tag is-link is-light mr-1">{% trans "New" %}</span>{% endif %}
+                            {% if not notification.is_read %}<span class="tag is-link mr-1">{% trans "New" %}</span>{% endif %}
                             <a href="{{ notification.link }}">
                                 {% if notification.is_read %}
                                     {{ notification.message }}
@@ -49,7 +49,7 @@
             {% endfor %}
         </div>
     {% else %}
-        <div class="notification is-info is-light">
+        <div class="notification is-info">
             <p>{% trans "No notifications yet." %}</p>
         </div>
     {% endif %}

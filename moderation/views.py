@@ -8,10 +8,9 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.contenttypes.prefetch import GenericPrefetch
 from django.contrib.messages.constants import DEFAULT_TAGS
 from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied
-from django.db.models import Case, Prefetch, Q, When
+from django.db.models import Case, Prefetch, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.translation import gettext as _, ngettext
@@ -26,7 +25,6 @@ from moderation.models import (
     ChangeSet,
     ContributorProfile,
     Flag,
-    Notification,
     ReviewComment,
     ScoreEvent,
 )
@@ -219,6 +217,8 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
         context.update(comments_context(changeset, user))
         context.update(flags_context(changeset, user))
         context["is_reviewer"] = is_reviewer(user)
+        # Seen now. Before the page renders, so the navbar's unread count includes it.
+        notifications.mark_read_on(user, changeset)
         return context
 
 
@@ -517,6 +517,8 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
                 "bonus_every": conf.get("ACCURACY_BONUS_EVERY"),
             }
         )
+        # The tier changes are shown here, so they are seen now.
+        notifications.mark_read_on(user)
         return context
 
 
@@ -529,9 +531,9 @@ class NotificationListView(ModerationEnabledMixin, LoginRequiredMixin, ListView)
 
     def get_queryset(self):
         return (
-            Notification.objects.filter(recipient=self.request.user)
-            # A changeset whose model is gone can't be loaded by name (TARGET_PREFETCH).
-            .filter(Q(changeset__isnull=True) | Q(changeset__content_type__in=root_content_types()))
+            # Not those on changesets whose model is gone (TARGET_PREFETCH can't load
+            # them), as the unread counts don't count them.
+            notifications.visible(self.request.user)
             .select_related("actor")
             .prefetch_related(
                 Prefetch(
@@ -547,18 +549,9 @@ class NotificationListView(ModerationEnabledMixin, LoginRequiredMixin, ListView)
         context = super().get_context_data(**kwargs)
         for notification in context["notifications"]:
             notification.message = notifications.message(notification)
-            notification.link = reverse("moderation:notification", args=[notification.pk])
+            notification.link = notifications.url(notification)
         context["unread_count"] = notifications.unread(self.request.user).count()
         return context
-
-
-class NotificationView(ModerationEnabledMixin, LoginRequiredMixin, View):
-    """Open a notification: mark it read and go to what it is about."""
-
-    def get(self, request, pk):
-        notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
-        notifications.mark_read(request.user, Notification.objects.filter(pk=notification.pk))
-        return redirect(notifications.url(notification))
 
 
 class MarkNotificationsReadView(ModerationEnabledMixin, LoginRequiredMixin, View):

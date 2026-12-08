@@ -8674,6 +8674,10 @@ msgid "a new %(model)s"
 msgstr "un nuovo oggetto (%(model)s)"
 
 #: moderation/notifications.py
+msgid "a change"
+msgstr "una modifica"
+
+#: moderation/notifications.py
 msgid "Someone"
 msgstr "Qualcuno"
 
@@ -8705,7 +8709,7 @@ msgstr "Sei stato promosso a %(tier)s."
 #: moderation/notifications.py
 #, python-format
 msgid "You have been moved down to %(tier)s."
-msgstr "Sei stato spostato a %(tier)s."
+msgstr "Sei stato retrocesso a %(tier)s."
 
 #: moderation/notifications.py
 #, python-format

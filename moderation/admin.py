@@ -160,7 +160,12 @@ class NotificationAdmin(admin.ModelAdmin):
 
     list_display = ("recipient", "kind", "changeset", "actor", "created_on", "read_at")
     list_filter = ("kind",)
-    list_select_related = ("recipient", "actor", "changeset__content_type")
+    list_select_related = (
+        "recipient",
+        "actor",
+        "changeset__content_type",
+        "changeset__contributor",
+    )
     search_fields = ("recipient__username",)
 
     def has_add_permission(self, request):

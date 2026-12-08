@@ -6,6 +6,7 @@ shown, so each reader sees them in their own language. The wiki keeps using
 to a single contributor.
 """
 
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -13,8 +14,12 @@ from django.utils.translation import gettext as _
 
 from moderation import conf
 from moderation.models import Notification, Tier
+from moderation.services import root_content_types
 
 Kind = Notification.Kind
+
+#: Kinds about a tier change; every other kind is about a changeset.
+TIER_KINDS = frozenset({Kind.PROMOTED, Kind.DEMOTED})
 
 
 def notify(recipient, kind, *, changeset=None, actor=None, tier=None):
@@ -26,7 +31,14 @@ def notify(recipient, kind, *, changeset=None, actor=None, tier=None):
 
     Returns:
         The ``Notification``, or ``None`` if none was sent.
+
+    Raises:
+        ValueError: A tier kind without ``tier``, or another kind without ``changeset``.
     """
+    if kind in TIER_KINDS and tier is None:
+        raise ValueError(f"A {kind} notification needs the new tier.")
+    if kind not in TIER_KINDS and changeset is None:
+        raise ValueError(f"A {kind} notification needs its changeset.")
     if not conf.enabled() or recipient is None:
         return None
     if actor is not None and actor.pk == recipient.pk:
@@ -48,9 +60,11 @@ def _object_name(changeset):
 def message(notification):
     """``notification``'s text, in the active language."""
     kind = notification.kind
+    # Fallbacks for rows notify() wouldn't write, so one can't break the page.
     values = {
         "actor": notification.actor.username if notification.actor else _("Someone"),
-        "tier": Tier(notification.tier).name if notification.tier is not None else "",
+        "tier": Tier(notification.tier).name if notification.tier is not None else "?",
+        "object": _("a change"),
     }
     if notification.changeset is not None:
         values["object"] = _object_name(notification.changeset)
@@ -68,15 +82,40 @@ def message(notification):
 
 
 def url(notification):
-    """Where ``notification`` leads: its changeset, or My contributions."""
+    """Where ``notification`` leads: its changeset, or My contributions. Opening that
+    page marks it read (``mark_read_on``).
+    """
     if notification.changeset_id is not None:
         return reverse("moderation:detail", args=[notification.changeset_id])
     return reverse("moderation:mine")
 
 
+def visible(user):
+    """``user``'s notifications that can be shown: a tier change's, or one on a
+    changeset whose model still exists (one whose model is gone can't be named).
+    """
+    return Notification.objects.filter(recipient=user).filter(
+        Q(changeset__isnull=True) | Q(changeset__content_type__in=root_content_types())
+    )
+
+
 def unread(user):
-    """``user``'s unread notifications."""
-    return Notification.objects.filter(recipient=user, read_at__isnull=True)
+    """``user``'s unread notifications, of those that can be shown (``visible``)."""
+    return visible(user).filter(read_at__isnull=True)
+
+
+def mark_read_on(user, changeset=None):
+    """Mark the notifications ``user`` has now seen read: those on ``changeset``, whose
+    page they opened, or, without one, their tier changes (on My contributions).
+
+    Read on seeing what they are about, not on following a link, so nothing that only
+    fetches a link (a browser's prefetch, a mail scanner) marks one read.
+    """
+    if not user.is_authenticated:
+        return 0
+    if changeset is None:
+        return mark_read(user, Notification.objects.filter(kind__in=TIER_KINDS))
+    return mark_read(user, Notification.objects.filter(changeset=changeset))
 
 
 def mark_read(user, notifications=None):
@@ -85,7 +124,7 @@ def mark_read(user, notifications=None):
     Returns:
         How many were marked.
     """
-    queryset = unread(user)
+    queryset = Notification.objects.filter(recipient=user, read_at__isnull=True)
     if notifications is not None:
         queryset = queryset.filter(pk__in=notifications.values("pk"))
     return queryset.update(read_at=timezone.now())
