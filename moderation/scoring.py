@@ -104,3 +104,39 @@ def penalize(user, reason, amount, changeset=None):
             user=user, changeset=changeset, reason=reason, accuracy_delta=-amount
         )
         return recalculate_tier(profile)
+
+
+def reverse_penalties(user, changeset, reasons):
+    """Give back the accuracy ``user`` lost for ``changeset`` for any of ``reasons``,
+    e.g. a rejection a reviewer's flagged decision cost them, up to ``ACCURACY_MAX``.
+
+    Penalties reversed before aren't reversed again, and a decision that cost nothing
+    (a stale held change's rejection) has nothing to reverse.
+
+    Returns:
+        The profile's ``(old_tier, new_tier)``, or ``None`` if nothing was given back.
+    """
+    with transaction.atomic():
+        profile = _locked_profile(user)
+        events = ScoreEvent.objects.filter(user=user, changeset=changeset)
+        lost = -sum(
+            events.filter(reason__in=reasons).values_list("accuracy_delta", flat=True), start=0
+        )
+        given_back = sum(
+            events.filter(reason=ScoreEvent.Reason.PENALTY_REVERSED).values_list(
+                "accuracy_delta", flat=True
+            ),
+            start=0,
+        )
+        amount = min(lost - given_back, conf.get("ACCURACY_MAX") - profile.accuracy)
+        if amount <= 0:
+            return None
+        profile.accuracy += amount
+        profile.save(update_fields=["accuracy", "modified"])
+        ScoreEvent.objects.create(
+            user=user,
+            changeset=changeset,
+            reason=ScoreEvent.Reason.PENALTY_REVERSED,
+            accuracy_delta=amount,
+        )
+        return recalculate_tier(profile)

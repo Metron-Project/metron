@@ -166,6 +166,11 @@ def _content_types(labels):
     return list(ContentType.objects.get_for_models(*models).values())
 
 
+def root_content_types():
+    """The content types of the reviewed models (``ROOT_MODELS``) that still exist."""
+    return _content_types(ROOT_MODELS)
+
+
 def reviewable_changesets(user, tier=None):
     """The pending changesets ``user`` may review (see ``can_review``), held and live.
 
@@ -174,7 +179,7 @@ def reviewable_changesets(user, tier=None):
     """
     pending = ChangeSet.objects.filter(
         status=ChangeSet.Status.PENDING,
-        content_type__in=_content_types(ROOT_MODELS),
+        content_type__in=root_content_types(),
     )
     if not user.is_authenticated:
         return pending.none()
@@ -188,3 +193,33 @@ def reviewable_changesets(user, tier=None):
     if tier < Tier.T3:
         pending = pending.exclude(content_type__in=_content_types(conf.get("HIGH_IMPACT_MODELS")))
     return pending
+
+
+def tier_progress(points, accuracy, tier):
+    """How far a contributor at ``tier``, with ``points`` and ``accuracy``, is from the
+    next tier, and how close to losing their own.
+
+    Returns:
+        A dict with ``minimum`` (the current tier's ``(points, accuracy)``, ``None`` for
+        T0) and ``next``: ``None`` at the top tier, else a dict of the next ``tier``, its
+        ``points`` and ``accuracy`` minimums, the ``points_needed`` and
+        ``accuracy_needed`` to reach them, and ``percent``, the share of its points
+        earned (0-100).
+    """
+    tiers = sorted(
+        (Tier(t), min_points, min_accuracy) for t, min_points, min_accuracy in conf.get("TIERS")
+    )
+    minimum = next(((p, a) for t, p, a in tiers if t == tier), None)
+    above = [entry for entry in tiers if entry[0] > tier]
+    progress = {"minimum": minimum, "next": None}
+    if above:
+        next_tier, min_points, min_accuracy = above[0]
+        progress["next"] = {
+            "tier": next_tier,
+            "points": min_points,
+            "accuracy": min_accuracy,
+            "points_needed": max(0, min_points - points),
+            "accuracy_needed": max(0, min_accuracy - accuracy),
+            "percent": 100 if min_points <= 0 else min(100, int(points * 100 / min_points)),
+        }
+    return progress

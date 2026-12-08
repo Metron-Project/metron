@@ -242,9 +242,23 @@ class Flag(models.Model):
         ordering = ["-created_on"]
         verbose_name = _("Flag")
         verbose_name_plural = _("Flags")
+        constraints = [
+            # A change, or a decision, is judged once: while one flag on it is open, or
+            # once one has been upheld (its penalty applied), it can't be flagged again.
+            # A dismissed flag doesn't stop a new one.
+            models.UniqueConstraint(
+                fields=["changeset", "target"],
+                condition=Q(upheld__isnull=True) | Q(upheld=True),
+                name="one_open_or_upheld_flag_per_target",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Flag on #{self.changeset_id} ({self.target})"
+
+    @property
+    def is_open(self) -> bool:
+        return self.upheld is None
 
     def clean(self) -> None:
         """A flag reports an approved change, or a decision a reviewer has made.
@@ -275,6 +289,7 @@ class ScoreEvent(models.Model):
         REVERTED = "reverted", _("Review reverted")
         FLAGGED_CHANGE = "flagged_change", _("Approved change flagged as wrong")
         FLAGGED_DECISION = "flagged_decision", _("Review decision flagged as wrong")
+        PENALTY_REVERSED = "penalty_reversed", _("Penalty reversed by an upheld flag")
         ACCURACY_BONUS = "accuracy_bonus", _("Accuracy bonus for points earned")
         ADJUSTMENT = "adjustment", _("Manual adjustment")
 
