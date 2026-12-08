@@ -269,6 +269,43 @@ def test_a_live_edit_from_a_current_form_is_saved(moderation_on, issue, user_at)
     assert issue.desc == "Saved at once"
 
 
+def test_a_live_edit_saved_twice_from_one_form_is_saved(moderation_on, issue, user_at):
+    """E.g. a double-clicked Save: the first save isn't someone else's edit."""
+    client = client_for(user_at(Tier.T2))
+    base = loaded_base(client, issue)
+    url = reverse("issue:update", kwargs={"slug": issue.slug})
+    client.post(url, data={held.BASE_FIELD: base, **issue_form_data(issue, desc="First")})
+
+    response = client.post(
+        url, data={held.BASE_FIELD: base, **issue_form_data(issue, desc="Second")}
+    )
+
+    assert response.status_code == HTTPStatus.FOUND
+    issue.refresh_from_db()
+    assert issue.desc == "Second"
+
+
+def test_a_live_edit_saved_again_after_someone_elses_edit_is_refused(moderation_on, issue, user_at):
+    user = user_at(Tier.T2)
+    client = client_for(user)
+    base = loaded_base(client, issue)
+    url = reverse("issue:update", kwargs={"slug": issue.slug})
+    client.post(url, data={held.BASE_FIELD: base, **issue_form_data(issue, desc="Mine")})
+    edited = Issue.objects.get(pk=issue.pk)
+    edited.desc = "Someone else's"
+    edited._history_user = user_at(Tier.T2)
+    edited.save()
+
+    response = client.post(
+        url, data={held.BASE_FIELD: base, **issue_form_data(issue, desc="Mine again")}
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["form"].non_field_errors() == [str(EDITED_SINCE_MESSAGE)]
+    issue.refresh_from_db()
+    assert issue.desc == "Someone else's"
+
+
 def test_a_double_submitted_create_is_held_once(moderation_on, t0_client):
     data = {
         "name": "Image Comics",
@@ -286,17 +323,24 @@ def test_a_double_submitted_create_is_held_once(moderation_on, t0_client):
     assert "You've already submitted this for review." in sent
 
 
-def test_opening_the_form_reads_its_base_with_the_object_locked(moderation_on, issue, user_at):
-    """So an edit still being saved is committed first, and can't carry an earlier date."""
+def test_opening_the_form_reads_its_base_with_the_object_share_locked(
+    moderation_on, issue, user_at, creator, writer
+):
+    """So an edit still being saved is committed first, and can't carry an earlier date;
+    but a share lock on the root row only, so readers don't wait on each other or lock
+    the object's children.
+    """
+    Credits.objects.create(issue=issue, creator=creator).role.add(writer)
     client = client_for(user_at(Tier.T0))
 
     with CaptureQueriesContext(connection) as queries:
         client.get(reverse("issue:update", kwargs={"slug": issue.slug}))
 
     sql = [q["sql"] for q in queries.captured_queries]
-    lock = next(i for i, s in enumerate(sql) if "FOR UPDATE" in s and '"comicsdb_issue"' in s)
+    lock = next(i for i, s in enumerate(sql) if "FOR SHARE" in s and '"comicsdb_issue"' in s)
     history = next(i for i, s in enumerate(sql) if '"comicsdb_historicalissue"' in s)
     assert lock < history
+    assert not any("FOR UPDATE" in s for s in sql)
 
 
 def test_a_live_edit_is_checked_with_the_object_locked(moderation_on, issue, user_at):

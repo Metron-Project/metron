@@ -63,15 +63,20 @@ class ModerationMixin:
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
         if not self.creates_object and conf.enabled():
+            # A bound form shows the base it was submitted with, never the initial one,
+            # so only an unbound form (opening it) reads, and locks, the object.
             form.fields[held.BASE_FIELD] = forms.CharField(
-                widget=forms.HiddenInput, required=False, initial=held.sign_base(self.object)
+                widget=forms.HiddenInput,
+                required=False,
+                initial=None if form.is_bound else held.sign_base(self.object),
             )
         return form
 
     def save_forms(self, form, formsets, user):
         """Save a live edit, unless the object was edited after its form was opened (by
         someone else's edit, or an approved held change), which saving it would undo:
-        then raise ``held.EditedSinceLoadedError`` (``post`` shows it on the form).
+        then raise ``held.EditedSinceLoadedError`` (``post`` shows it on the form). The
+        user's own edits since don't count, e.g. from a double-clicked Save.
 
         Checked in the view's save transaction with the object's rows locked
         (``held.lock_object``), so no edit can commit between the check and the save.
@@ -81,7 +86,7 @@ class ModerationMixin:
         request = getattr(self, "request", None)
         if request is not None and not self.creates_object and conf.enabled():
             held.lock_object(type(self.object), self.object.pk)
-            if held.edited_since_loaded(request.POST, self.object):
+            if held.edited_since_loaded(request.POST, self.object, request.user):
                 raise held.EditedSinceLoadedError
         return super().save_forms(form, formsets, user)
 

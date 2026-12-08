@@ -146,6 +146,22 @@ def test_detail_of_a_changeset_whose_model_is_gone(changeset, client, test_passw
     assert response.context["records"] == []
 
 
+def test_detail_of_an_approved_held_change_with_no_records(
+    make_changeset, auto_login_user, user_at, publisher
+):
+    """E.g. its model's history was turned off: it was applied all the same."""
+    changeset = make_changeset(
+        publisher, mode=ChangeSet.Mode.HELD, status=ChangeSet.Status.APPROVED
+    )
+    client, _reviewer = auto_login_user(user_at(Tier.T3))
+
+    response = client.get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert response.status_code == HTTPStatus.OK
+    assert "This held change was not applied." not in response.text
+    assert "No changes to show." in response.text
+
+
 def test_detail_refused_to_other_contributors(changeset, auto_login_user, user_at):
     client, _user = auto_login_user(user_at(Tier.T1))
     response = client.get(reverse("moderation:detail", args=[changeset.pk]))

@@ -26,7 +26,7 @@ from django.core import signing
 from django.core.exceptions import NON_FIELD_ERRORS
 from django.core.files.storage import storages
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Model
 from django.db.models.fields.files import FieldFile
 from django.http import QueryDict
@@ -204,14 +204,20 @@ def sign_base(obj):
     """``BASE_FIELD``'s value for ``obj``'s edit form: when it was last edited, signed,
     so a contributor can't move it forward to hide an edit from ``is_stale``.
 
-    Read with ``obj``'s rows locked (``lock_object``), so an edit still being saved is
-    committed first. A history record's date is when it was written, not committed: read
-    without the lock, an edit committed later could carry a date before the base, and
-    never count as an edit since.
+    Read with ``obj``'s row share-locked, so an edit still being saved (which holds it
+    locked for update, ``lock_object``) is committed first. A history record's date is
+    when it was written, not committed: read without the lock, an edit committed later
+    could carry a date before the base, and never count as an edit since. A share lock,
+    and on the root row only, so opening the form doesn't lock out other readers or wait
+    on child rows: edits through the edit views and reviews lock the root row first.
     """
-    with transaction.atomic():
-        lock_object(type(obj), obj.pk)
-        date = last_edited(type(obj), obj.pk)
+    model = type(obj)
+    table = connection.ops.quote_name(model._meta.db_table)
+    pk_column = connection.ops.quote_name(model._meta.pk.column)
+    with transaction.atomic(), connection.cursor() as cursor:
+        sql = f"SELECT 1 FROM {table} WHERE {pk_column} = %s FOR SHARE"  # noqa: S608
+        cursor.execute(sql, [obj.pk])
+        date = last_edited(model, obj.pk)
     return signing.dumps(
         [obj._meta.label_lower, str(obj.pk), date.isoformat() if date else None],
         salt=_BASE_SALT,
@@ -232,12 +238,15 @@ def loaded_base(data, obj):
     return True, datetime.fromisoformat(date) if date else None
 
 
-def edited_since_loaded(data, obj):
+def edited_since_loaded(data, obj, user=None):
     """Whether ``obj`` (or a child) has been edited since its edit form, submitted with
     ``data``, was opened. ``False`` if the form doesn't say when (see ``loaded_base``).
+
+    With ``user``, their own edits don't count: saving the same form twice (a
+    double-clicked Save, or Back and Save again) only replaces what they saved first.
     """
     known, base = loaded_base(data, obj)
-    return known and _edited_since(type(obj), obj.pk, base)
+    return known and _edited_since(type(obj), obj.pk, base, exclude_user=user)
 
 
 def lock_object(model, pk):
@@ -531,14 +540,17 @@ def stale_problem(changeset):
     return None
 
 
-def _edited_since(model, pk, base):
+def _edited_since(model, pk, base, exclude_user=None):
     """Whether the ``model`` object ``pk`` or its children have history newer than
-    ``base`` (any history, if ``base`` is ``None``).
+    ``base`` (any history, if ``base`` is ``None``), not counting ``exclude_user``'s.
     """
-    return any(
-        (history if base is None else history.filter(history_date__gt=base)).exists()
-        for history in _histories(model, pk)
-    )
+    histories = _histories(model, pk)
+    if base is not None:
+        histories = [history.filter(history_date__gt=base) for history in histories]
+    if exclude_user is not None:
+        # Keeps the records with no user, which may be anyone's.
+        histories = [history.exclude(history_user=exclude_user) for history in histories]
+    return any(history.exists() for history in histories)
 
 
 def is_stale(changeset):

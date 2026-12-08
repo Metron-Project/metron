@@ -160,7 +160,7 @@
                             {% endif %}
                         </div>
                     {% endif %}
-                {% elif changeset.mode == "held" %}
+                {% elif changeset.mode == "held" and changeset.status != "approved" %}
                     <p>{% trans "This held change was not applied." %}</p>
                 {% else %}
                     <p>{% trans "No changes to show." %}</p>
