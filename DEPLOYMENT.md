@@ -31,6 +31,7 @@ with Quadlet (systemd-managed containers).
 - [Updating the application](#updating-the-application)
 - [History cleanup](#history-cleanup)
 - [Upload cleanup](#upload-cleanup)
+- [Review notification digests](#review-notification-digests)
 - [OpenCollective donor sync](#opencollective-donor-sync)
   - [Initial setup](#initial-setup)
   - [Automated sync with a systemd timer](#automated-sync-with-a-systemd-timer)
@@ -661,6 +662,60 @@ systemctl --user enable --now metron-upload-cleanup.timer
 
 # Verify it is scheduled
 systemctl --user list-timers metron-upload-cleanup.timer
+```
+
+---
+
+## Review notification digests
+
+Users can ask for a daily or weekly email listing their unread review notifications
+(**Review notification emails** on their profile). `send_review_digests` sends the ones that
+are due: at most one email per user per day or week, and only when there is something new.
+Each notification is emailed once. Run it once a day; a run that starts up to an hour
+earlier than the day before still counts as a day later.
+
+It sends nothing while `MODERATION_ENABLED` is off. Links in the email start with
+`https://metron.cloud`; pass `--base-url` to change that. `--dry-run` lists who would get a
+digest without sending anything.
+
+Create the service unit at `~/.config/systemd/user/metron-review-digests.service`:
+
+```ini
+[Unit]
+Description=Email review notification digests
+After=metron-web.service
+Requires=metron-web.service
+
+[Service]
+Type=oneshot
+ExecStart=podman exec metron-web python manage.py send_review_digests
+```
+
+Create the timer unit at `~/.config/systemd/user/metron-review-digests.timer`:
+
+```ini
+[Unit]
+Description=Daily review notification digests
+
+[Timer]
+OnCalendar=*-*-* 13:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable and start the timer:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now metron-review-digests.timer
+
+# Verify it is scheduled
+systemctl --user list-timers metron-review-digests.timer
+
+# Preview who would get a digest now
+podman exec metron-web python manage.py send_review_digests --dry-run
 ```
 
 ---

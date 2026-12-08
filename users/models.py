@@ -55,6 +55,14 @@ class CustomUserManager(BaseUserManager):
         return self._create_user(username, email, password, **extra_fields)
 
 
+class ReviewDigest(models.TextChoices):
+    """How often to email a user their unread review notifications."""
+
+    OFF = "off", _("Never")
+    DAILY = "daily", _("Daily")
+    WEEKLY = "weekly", _("Weekly")
+
+
 class CustomUser(AbstractUser):
     email_confirmed = models.BooleanField(db_default=False)
     bio = models.TextField(blank=True)
@@ -65,6 +73,20 @@ class CustomUser(AbstractUser):
         blank=True,
         choices=[(slug, name) for _, slug, name, _ in reversed(SUPPORTER_TIERS)],
     )
+
+    #: Email digests of review notifications (``moderation`` ``send_review_digests``).
+    review_digest = models.CharField(
+        _("Review notification emails"),
+        max_length=6,
+        choices=ReviewDigest,
+        default=ReviewDigest.OFF,
+        help_text=_(
+            "Get an email listing your unread review notifications: what happened to "
+            "your changes, and to your tier."
+        ),
+    )
+    #: When the last digest was sent.
+    review_digest_sent_at = models.DateTimeField(null=True, blank=True)
 
     objects = CustomUserManager()
 

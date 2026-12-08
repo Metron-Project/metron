@@ -1,0 +1,222 @@
+"""Email digests of review notifications, and the account setting for them (#713)."""
+
+from datetime import timedelta
+from io import StringIO
+from unittest.mock import patch
+
+import pytest
+from django.core.mail import EmailMultiAlternatives
+from django.core.management import call_command
+from django.urls import reverse
+from django.utils import timezone
+
+from moderation.digests import due_users
+from moderation.models import Notification, Tier
+from moderation.notifications import notify
+from tests.moderation.helpers import client_for
+from users.forms import CustomUserChangeForm
+from users.models import ReviewDigest
+
+Kind = Notification.Kind
+
+
+@pytest.fixture
+def subscriber(moderation_on, create_user):
+    """Make a user who gets digests, with one unread notification."""
+
+    def make(digest=ReviewDigest.DAILY, **fields):
+        user = create_user(review_digest=digest, **fields)
+        notify(user, Kind.PROMOTED, tier=Tier.T1)
+        return user
+
+    return make
+
+
+def run(*args):
+    out = StringIO()
+    call_command("send_review_digests", *args, stdout=out)
+    return out.getvalue()
+
+
+# Who is due.
+
+
+@pytest.mark.parametrize(
+    ("digest", "last_sent", "due"),
+    [
+        (ReviewDigest.OFF, None, False),
+        (ReviewDigest.DAILY, None, True),
+        (ReviewDigest.DAILY, timedelta(hours=23, minutes=30), True),
+        (ReviewDigest.DAILY, timedelta(hours=22), False),
+        (ReviewDigest.WEEKLY, timedelta(days=6), False),
+        (ReviewDigest.WEEKLY, timedelta(days=7), True),
+    ],
+)
+def test_who_is_due(moderation_on, create_user, digest, last_sent, due):
+    now = timezone.now()
+    user = create_user(
+        review_digest=digest,
+        review_digest_sent_at=None if last_sent is None else now - last_sent,
+    )
+
+    assert (user in due_users(now)) is due
+
+
+def test_inactive_users_and_those_without_email_are_not_due(moderation_on, create_user):
+    now = timezone.now()
+    inactive = create_user(review_digest=ReviewDigest.DAILY, is_active=False)
+    no_email = create_user(review_digest=ReviewDigest.DAILY)
+    no_email.email = ""
+    no_email.save()
+
+    assert not {inactive, no_email} & set(due_users(now))
+
+
+# Sending.
+
+
+def test_a_digest_lists_the_unread_notifications(subscriber, mailoutbox):
+    user = subscriber()
+    notify(user, Kind.DEMOTED, tier=Tier.T0)
+
+    output = run()
+
+    [email] = mailoutbox
+    assert email.to == [user.email]
+    assert email.subject == "Your Metron review notifications"
+    assert "You have been promoted to T1: edits reviewed after going live." in email.body
+    assert "You have been moved down to T0: edits held for review." in email.body
+    assert "https://metron.cloud" + reverse("moderation:mine") in email.body
+    assert "https://metron.cloud" + reverse("change_profile") in email.body
+    [(html, mimetype)] = email.alternatives
+    assert mimetype == "text/html"
+    assert "You have been promoted to" in html
+    assert "Sent 1 review digest(s); 0 failed." in output
+    assert not Notification.objects.filter(recipient=user, emailed_at__isnull=True).exists()
+    user.refresh_from_db()
+    assert user.review_digest_sent_at is not None
+
+
+def test_each_notification_is_emailed_once(subscriber, mailoutbox):
+    user = subscriber()
+    run()
+    # Due again, but nothing new since.
+    user.review_digest_sent_at = timezone.now() - timedelta(days=2)
+    user.save()
+
+    run()
+
+    assert len(mailoutbox) == 1
+
+
+def test_read_notifications_are_not_emailed(subscriber, mailoutbox):
+    user = subscriber()
+    Notification.objects.filter(recipient=user).update(read_at=timezone.now())
+
+    run()
+
+    assert not mailoutbox
+    user.refresh_from_db()
+    # Nothing was sent, so the period doesn't restart.
+    assert user.review_digest_sent_at is None
+
+
+def test_users_who_turned_digests_off_get_nothing(subscriber, mailoutbox):
+    subscriber(digest=ReviewDigest.OFF)
+
+    run()
+
+    assert not mailoutbox
+
+
+def test_base_url(subscriber, mailoutbox):
+    subscriber()
+
+    run("--base-url", "https://example.org/")
+
+    assert "https://example.org" + reverse("moderation:mine") in mailoutbox[0].body
+
+
+def test_dry_run_sends_and_marks_nothing(subscriber, mailoutbox):
+    user = subscriber()
+
+    output = run("--dry-run")
+
+    assert f"Would email {user.username}: 1 notification(s)" in output
+    assert not mailoutbox
+    assert Notification.objects.filter(emailed_at__isnull=True).count() == 1
+
+
+def test_nothing_is_sent_while_moderation_is_off(subscriber, mailoutbox, settings):
+    subscriber()
+    settings.MODERATION_ENABLED = False
+
+    output = run()
+
+    assert "off" in output
+    assert not mailoutbox
+
+
+def test_a_failed_send_keeps_the_notifications_for_next_time(subscriber, mailoutbox):
+    failing, working = subscriber(), subscriber()
+    # create_user gives every test user the same address: give the failing one its own.
+    failing.email = "failing@example.com"
+    failing.save()
+    real_send = EmailMultiAlternatives.send
+
+    def send(email, *args, **kwargs):
+        if email.to == ["failing@example.com"]:
+            raise ConnectionError("mail server down")
+        return real_send(email, *args, **kwargs)
+
+    with patch.object(EmailMultiAlternatives, "send", send):
+        output = run()
+
+    assert "Sent 1 review digest(s); 1 failed." in output
+    assert [email.to for email in mailoutbox] == [[working.email]]
+    assert Notification.objects.filter(recipient=failing, emailed_at__isnull=True).exists()
+    failing.refresh_from_db()
+    assert failing.review_digest_sent_at is None
+
+
+# The account setting.
+
+
+def test_the_setting_is_offered_while_moderation_is_on(moderation_on, create_user):
+    assert "review_digest" in CustomUserChangeForm(instance=create_user()).fields
+
+
+def test_the_setting_is_hidden_while_moderation_is_off(settings, create_user):
+    settings.MODERATION_ENABLED = False
+
+    assert "review_digest" not in CustomUserChangeForm(instance=create_user()).fields
+
+
+def _profile_data(user, **fields):
+    return {
+        "username": user.username,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "bio": user.bio,
+        **fields,
+    }
+
+
+def test_the_setting_can_be_changed(moderation_on, create_user):
+    user = create_user()
+
+    client_for(user).post(reverse("change_profile"), _profile_data(user, review_digest="weekly"))
+
+    user.refresh_from_db()
+    assert user.review_digest == ReviewDigest.WEEKLY
+
+
+def test_leaving_the_setting_out_keeps_it(moderation_on, create_user):
+    user = create_user(review_digest=ReviewDigest.DAILY)
+
+    client_for(user).post(reverse("change_profile"), _profile_data(user, bio="New bio"))
+
+    user.refresh_from_db()
+    assert user.bio == "New bio"
+    assert user.review_digest == ReviewDigest.DAILY
