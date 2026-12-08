@@ -8,7 +8,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.contenttypes.prefetch import GenericPrefetch
 from django.contrib.messages.constants import DEFAULT_TAGS
 from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied
-from django.db.models import Case, When
+from django.db.models import Case, Prefetch, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -19,10 +19,22 @@ from django.views.generic import DetailView, ListView
 from django_htmx.http import HttpResponseClientRefresh
 
 from comicsdb.models import Issue
-from moderation import conf, diff, held, review, scoring
-from moderation.forms import QueueFilterForm, ReviewCommentForm
-from moderation.models import ChangeSet
-from moderation.services import can_review, is_reviewer, reviewable_changesets
+from moderation import conf, diff, flags, held, review, scoring
+from moderation.forms import FlagForm, QueueFilterForm, ResolveFlagForm, ReviewCommentForm
+from moderation.models import ChangeSet, ContributorProfile, Flag, ReviewComment, ScoreEvent
+from moderation.services import (
+    can_review,
+    effective_tier,
+    is_reviewer,
+    reviewable_changesets,
+    root_content_types,
+    tier_progress,
+)
+
+#: Changeset targets are shown by name; issue names include their series.
+TARGET_PREFETCH = GenericPrefetch(
+    "content_object", [Issue.objects.select_related("series__series_type")]
+)
 
 
 @dataclass(frozen=True)
@@ -65,12 +77,7 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
         queryset = (
             reviewable_changesets(self.request.user)
             .select_related("contributor", "content_type")
-            .prefetch_related(
-                # Issue names include their series.
-                GenericPrefetch(
-                    "content_object", [Issue.objects.select_related("series__series_type")]
-                )
-            )
+            .prefetch_related(TARGET_PREFETCH)
         )
         form = self.filter_form
         if form.is_bound and form.is_valid():
@@ -93,17 +100,23 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["filter_form"] = self.filter_form
+        if flags.can_resolve_any(self.request.user):
+            context["open_flags"] = flags.resolvable_flags(self.request.user).count()
         return context
 
 
 class ChangeSetMixin(ModerationEnabledMixin, LoginRequiredMixin):
-    """Loads the changeset; only its contributor and those who may review its model can
-    see it.
+    """Loads the changeset, for those who may see it (``review.can_view``): its
+    contributor and reviewer, those who may review its model, and, once it has been
+    reviewed, anyone who may flag it. Views that act on it check their own permission
+    as well (e.g. ``review.can_comment``, ``can_review``).
     """
 
     def get_changeset(self):
         changeset = get_object_or_404(
-            ChangeSet.objects.select_related("contributor", "content_type", "reviewer"),
+            ChangeSet.objects.select_related(
+                "contributor", "content_type", "reviewer", "reverted_by"
+            ),
             pk=self.kwargs["pk"],
         )
         if not review.can_view(self.request.user, changeset):
@@ -145,7 +158,24 @@ def comments_context(changeset, user, form=None):
         "changeset": changeset,
         "comments": changeset.comments.select_related("author", "guideline"),
         "comment_form": form or ReviewCommentForm(),
-        "can_comment": review.can_view(user, changeset),
+        "can_comment": review.can_comment(user, changeset),
+    }
+
+
+def flags_context(changeset, user, flag_form=None):
+    """Context for the flags section: the changeset's flags, what ``user`` may flag, and
+    which flags they may resolve.
+    """
+    changeset_flags = list(changeset.flags.select_related("reporter", "resolved_by"))
+    for flag in changeset_flags:
+        flag.changeset = changeset
+        flag.resolvable = flags.can_resolve(user, flag)
+        flag.revertible = flag.resolvable and flags.can_revert(flag)
+    targets = flags.flaggable_targets(user, changeset)
+    return {
+        "flags": changeset_flags,
+        "flag_form": flag_form or (FlagForm(targets=targets) if targets else None),
+        "can_revert_flagged": flags.can_revert_flagged(user, changeset),
     }
 
 
@@ -179,6 +209,8 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
             held_diff = context["held_diff"] = held.describe(changeset)
         context.update(review_panel_context(changeset, user, objects, held_diff))
         context.update(comments_context(changeset, user))
+        context.update(flags_context(changeset, user))
+        context["is_reviewer"] = is_reviewer(user)
         return context
 
 
@@ -297,6 +329,8 @@ class CommentView(ChangeSetMixin, View):
 
     def post(self, request, pk):
         changeset = self.get_changeset()
+        if not review.can_comment(request.user, changeset):
+            raise PermissionDenied
         form = ReviewCommentForm(request.POST)
         if form.is_valid():
             review.add_comment(
@@ -315,3 +349,164 @@ class CommentView(ChangeSetMixin, View):
                 comments_context(changeset, request.user, form),
             )
         return redirect("moderation:detail", pk=changeset.pk)
+
+
+class FlagView(ChangeSetMixin, View):
+    """POST a flag on a changeset's change or review decision."""
+
+    def post(self, request, pk):
+        changeset = self.get_changeset()
+        targets = flags.flaggable_targets(request.user, changeset)
+        form = FlagForm(request.POST, targets=targets)
+        if not targets:
+            # Not the form's "Select a valid choice": say why, as file_flag would.
+            messages.error(request, flags.refusal(request.user, changeset))
+        elif not form.is_valid():
+            for error in _form_error_messages(form):
+                messages.error(request, error)
+        else:
+            try:
+                flags.file_flag(
+                    changeset,
+                    request.user,
+                    form.cleaned_data["target"],
+                    form.cleaned_data["reason"],
+                )
+            except flags.FlagError as exc:
+                messages.error(request, str(exc))
+            else:
+                messages.success(request, _("Flagged. A senior reviewer will look at it."))
+        return redirect("moderation:detail", pk=changeset.pk)
+
+
+class ResolveFlagView(ModerationEnabledMixin, LoginRequiredMixin, View):
+    """POST a flag's resolution: uphold (optionally reverting the change) or dismiss."""
+
+    def post(self, request, pk):
+        flag = get_object_or_404(Flag.objects.select_related("changeset"), pk=pk)
+        if not flags.can_resolve(request.user, flag):
+            if flag.is_open:
+                raise PermissionDenied
+            messages.error(request, _("This flag has already been resolved."))
+            return redirect("moderation:detail", pk=flag.changeset_id)
+        form = ResolveFlagForm(request.POST)
+        if not form.is_valid():
+            for error in _form_error_messages(form):
+                messages.error(request, error)
+            return redirect("moderation:detail", pk=flag.changeset_id)
+        upheld = form.cleaned_data["decision"] == "uphold"
+        try:
+            warnings = flags.resolve(
+                flag,
+                request.user,
+                upheld=upheld,
+                note=form.cleaned_data["note"],
+                revert=upheld and form.cleaned_data["revert"],
+            )
+        except flags.FlagError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, _("Flag upheld.") if upheld else _("Flag dismissed."))
+            for warning in warnings:
+                messages.warning(request, warning)
+        return redirect("moderation:detail", pk=flag.changeset_id)
+
+
+class RevertFlaggedView(ChangeSetMixin, View):
+    """POST: revert an approved change a flag was upheld on, which wasn't reverted then."""
+
+    def post(self, request, pk):
+        changeset = self.get_changeset()
+        try:
+            warnings = flags.revert_flagged(changeset, request.user)
+        except flags.FlagError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, _("Reverted."))
+            for warning in warnings:
+                messages.warning(request, warning)
+        return redirect("moderation:detail", pk=changeset.pk)
+
+
+class FlagQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTestMixin, ListView):
+    """Open flags the user may resolve, oldest first."""
+
+    template_name = "moderation/flag_queue.html"
+    context_object_name = "flags"
+    paginate_by = 25
+
+    def test_func(self):
+        return flags.can_resolve_any(self.request.user)
+
+    def get_queryset(self):
+        return (
+            flags.resolvable_flags(self.request.user)
+            .select_related("reporter")
+            .prefetch_related(
+                Prefetch(
+                    "changeset",
+                    ChangeSet.objects.select_related(
+                        "content_type", "contributor", "reviewer"
+                    ).prefetch_related(TARGET_PREFETCH),
+                )
+            )
+            .order_by("created_on", "pk")
+        )
+
+
+class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
+    """The user's tier, points and accuracy, progress to the next tier, score ledger, and
+    their changesets with their status and comments.
+    """
+
+    template_name = "moderation/mine.html"
+    context_object_name = "changesets"
+    paginate_by = 25
+    #: How many of the newest ledger entries to show.
+    ledger_size = 50
+
+    def get_queryset(self):
+        return (
+            # A changeset whose model is gone can't be loaded by name (TARGET_PREFETCH),
+            # and has nothing left to show.
+            ChangeSet.objects.filter(
+                contributor=self.request.user, content_type__in=root_content_types()
+            )
+            .select_related("content_type", "reviewer", "reverted_by")
+            .prefetch_related(
+                TARGET_PREFETCH,
+                Prefetch(
+                    "comments",
+                    ReviewComment.objects.select_related("author", "guideline"),
+                ),
+            )
+            .order_by("-created_on", "-pk")
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        # A read: don't create a profile for someone who has never been scored. One that
+        # doesn't exist yet scores like a new one.
+        profile = ContributorProfile.objects.filter(user=user).first() or ContributorProfile(
+            user=user
+        )
+        tier = effective_tier(user)
+        ledger = list(
+            ScoreEvent.objects.filter(user=user)
+            .select_related("changeset")
+            .order_by("-created_on", "-pk")[: self.ledger_size + 1]
+        )
+        context.update(
+            {
+                "profile": profile,
+                "tier": tier,
+                "progress": tier_progress(profile.points, profile.accuracy, tier),
+                "ledger": ledger[: self.ledger_size],
+                "ledger_size": self.ledger_size,
+                # One more than is shown was fetched, to tell whether there are older ones.
+                "ledger_truncated": len(ledger) > self.ledger_size,
+                "bonus_every": conf.get("ACCURACY_BONUS_EVERY"),
+            }
+        )
+        return context

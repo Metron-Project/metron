@@ -96,6 +96,16 @@ class ChangeSet(models.Model):
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
     points_awarded = models.PositiveIntegerField(default=0)
+    #: Who reverted the change after it was approved (an upheld flag), and when. The
+    #: ``reviewer`` is still the one who approved it.
+    reverted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reverted_changesets",
+    )
+    reverted_at = models.DateTimeField(null=True, blank=True)
 
     # Held changes.
     #: ``moderation.handlers`` key of the form to replay, e.g. "issue.update".
@@ -242,9 +252,23 @@ class Flag(models.Model):
         ordering = ["-created_on"]
         verbose_name = _("Flag")
         verbose_name_plural = _("Flags")
+        constraints = [
+            # A change, or a decision, is judged once: while one flag on it is open, or
+            # once one has been upheld (its penalty applied), it can't be flagged again.
+            # A dismissed flag doesn't stop a new one.
+            models.UniqueConstraint(
+                fields=["changeset", "target"],
+                condition=Q(upheld__isnull=True) | Q(upheld=True),
+                name="one_open_or_upheld_flag_per_target",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Flag on #{self.changeset_id} ({self.target})"
+
+    @property
+    def is_open(self) -> bool:
+        return self.upheld is None
 
     def clean(self) -> None:
         """A flag reports an approved change, or a decision a reviewer has made.
@@ -255,6 +279,13 @@ class Flag(models.Model):
         super().clean()
         if not self._state.adding or self.changeset_id is None:
             return
+        # The admin can't validate one_open_or_upheld_flag_per_target itself: its
+        # condition is on ``upheld``, which the admin form doesn't include.
+        standing = Flag.objects.filter(changeset_id=self.changeset_id, target=self.target)
+        if standing.filter(Q(upheld__isnull=True) | Q(upheld=True)).exists():
+            raise ValidationError(
+                {"target": _("This is already flagged, or a flag on it has been upheld.")}
+            )
         status = self.changeset.status
         if self.target == self.Target.CHANGE and status != ChangeSet.Status.APPROVED:
             raise ValidationError(
@@ -275,6 +306,7 @@ class ScoreEvent(models.Model):
         REVERTED = "reverted", _("Review reverted")
         FLAGGED_CHANGE = "flagged_change", _("Approved change flagged as wrong")
         FLAGGED_DECISION = "flagged_decision", _("Review decision flagged as wrong")
+        PENALTY_REVERSED = "penalty_reversed", _("Penalty reversed by an upheld flag")
         ACCURACY_BONUS = "accuracy_bonus", _("Accuracy bonus for points earned")
         ADJUSTMENT = "adjustment", _("Manual adjustment")
 

@@ -9,6 +9,14 @@
         <p class="subtitle is-6">
             {% blocktrans count counter=paginator.count %}{{ counter }} change waiting for review{% plural %}{{ counter }} changes waiting for review{% endblocktrans %}
         </p>
+        {% if open_flags is not None %}
+            <p>
+                <a href="{% url 'moderation:flags' %}">
+                    <span class="icon is-small" aria-hidden="true"><i class="fas fa-flag"></i></span>
+                    <span>{% blocktrans count counter=open_flags %}{{ counter }} open flag{% plural %}{{ counter }} open flags{% endblocktrans %}</span>
+                </a>
+            </p>
+        {% endif %}
     </header>
     <form class="box" method="get" action="{% url 'moderation:queue' %}">
         <div class="columns is-multiline is-align-items-flex-end">

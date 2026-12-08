@@ -3,6 +3,7 @@
 {% load humanize %}
 {% load thumbnail %}
 {% load static i18n %}
+{% load moderation_tags %}
 {% block title %}
     {% blocktrans with username=customuser.username %}{{ username }} - Metron{% endblocktrans %}
 {% endblock title %}
@@ -22,6 +23,17 @@
                 </span>
                 <span>{% trans "Edit Profile" %}</span>
             </a>
+            {% moderation_enabled as review_system_on %}
+            {% if review_system_on %}
+                <a class="button is-link is-light"
+                   href="{% url 'moderation:mine' %}"
+                   title="{% trans 'Your tier, points, accuracy and changes' %}">
+                    <span class="icon">
+                        <i class="fas fa-award"></i>
+                    </span>
+                    <span>{% trans "My Contributions" %}</span>
+                </a>
+            {% endif %}
             <a class="button is-light"
                href="{% url 'change_password' %}"
                title="{% trans 'Change your password' %}">
@@ -91,6 +103,8 @@
                                         </span>
                                         <span>{% trans "Admin" %}</span>
                                     </span>
+                                {% else %}
+                                    {% include "moderation/partials/tier_badge.html" with user=customuser %}
                                 {% endif %}
                                 {% for group in customuser.groups.all %}
                                     {% if group.name == "editor" %}
@@ -123,6 +137,8 @@
                                         </span>
                                         <span>{% trans "Admin" %}</span>
                                     </span>
+                                {% else %}
+                                    {% include "moderation/partials/tier_badge.html" with user=customuser %}
                                 {% endif %}
                                 {% for group in customuser.groups.all %}
                                     {% if group.name == "editor" %}

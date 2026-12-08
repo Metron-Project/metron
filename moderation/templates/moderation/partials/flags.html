@@ -1,0 +1,117 @@
+{% load i18n humanize %}
+{% if flags or flag_form or can_revert_flagged %}
+    <section id="review-flags" class="box">
+        <h3 class="title is-5">{% trans "Flags" %}</h3>
+        {% for flag in flags %}
+            <article class="block">
+                <p class="mb-1">
+                    <strong>{{ flag.get_target_display }}</strong>
+                    {% if flag.is_open %}
+                        <span class="tag is-warning">{% trans "Open" %}</span>
+                    {% elif flag.upheld %}
+                        <span class="tag is-danger">{% trans "Upheld" %}</span>
+                    {% else %}
+                        <span class="tag is-success">{% trans "Dismissed" %}</span>
+                    {% endif %}
+                </p>
+                <p class="is-size-7">
+                    {% if flag.reporter %}
+                        <a href="{% url 'user-detail' username=flag.reporter.username %}">{{ flag.reporter.username }}</a>
+                    {% else %}
+                        {% trans "Deleted user" %}
+                    {% endif %}
+                    · <time datetime="{{ flag.created_on|date:'c' }}">{{ flag.created_on|naturaltime }}</time>
+                </p>
+                <p>{{ flag.reason|linebreaksbr }}</p>
+                {% if not flag.is_open %}
+                    <p class="is-size-7">
+                        {% if flag.resolved_by %}
+                            {% url 'user-detail' username=flag.resolved_by.username as resolver_url %}
+                            {% blocktrans with resolver=flag.resolved_by.username resolved=flag.resolved_at|naturaltime %}Resolved by <a href="{{ resolver_url }}">{{ resolver }}</a>, {{ resolved }}{% endblocktrans %}
+                        {% else %}
+                            {% blocktrans with resolved=flag.resolved_at|naturaltime %}Resolved {{ resolved }}{% endblocktrans %}
+                        {% endif %}
+                    </p>
+                {% endif %}
+                {% if flag.resolvable %}
+                    <form method="post"
+                          action="{% url 'moderation:resolve_flag' flag.pk %}"
+                          class="mt-2">
+                        {% csrf_token %}
+                        <div class="field">
+                            <label class="label" for="flag-{{ flag.pk }}-note">{% trans "Note" %}</label>
+                            <div class="control">
+                                <textarea class="textarea" name="note" id="flag-{{ flag.pk }}-note" rows="2"></textarea>
+                            </div>
+                        </div>
+                        {% if flag.revertible %}
+                            <div class="field">
+                                <label class="checkbox">
+                                    <input type="checkbox" name="revert" checked>
+                                    {% trans "Also revert the change, if upheld" %}
+                                </label>
+                            </div>
+                        {% endif %}
+                        <p class="help mb-2">
+                            {% if flag.target == "change" %}
+                                {% trans "Upholding costs the contributor accuracy." %}
+                            {% else %}
+                                {% trans "Upholding costs the reviewer accuracy, and gives back any the decision cost the contributor." %}
+                            {% endif %}
+                        </p>
+                        <div class="buttons">
+                            <button class="button is-danger" type="submit" name="decision" value="uphold">
+                                <span class="icon" aria-hidden="true"><i class="fas fa-gavel"></i></span>
+                                <span>{% trans "Uphold" %}</span>
+                            </button>
+                            <button class="button" type="submit" name="decision" value="dismiss">
+                                <span class="icon" aria-hidden="true"><i class="fas fa-times"></i></span>
+                                <span>{% trans "Dismiss" %}</span>
+                            </button>
+                        </div>
+                    </form>
+                {% endif %}
+            </article>
+        {% endfor %}
+        {% if can_revert_flagged %}
+            <form method="post"
+                  action="{% url 'moderation:revert_flagged' changeset.pk %}"
+                  class="block">
+                {% csrf_token %}
+                <p class="help mb-2">{% trans "A flag on this change was upheld, but the change wasn't reverted." %}</p>
+                {% translate "Revert every change in this changeset?" as confirm_revert %}
+                <button class="button is-danger"
+                        type="submit"
+                        onclick="return confirm('{{ confirm_revert|escapejs }}')">
+                    <span class="icon" aria-hidden="true"><i class="fas fa-undo"></i></span>
+                    <span>{% trans "Revert the change" %}</span>
+                </button>
+            </form>
+        {% endif %}
+        {% if flag_form %}
+            <form method="post" action="{% url 'moderation:flag' changeset.pk %}">
+                {% csrf_token %}
+                <div class="field">
+                    <label class="label" for="{{ flag_form.target.id_for_label }}">{{ flag_form.target.label }}</label>
+                    <div class="control">
+                        <div class="select is-fullwidth">{{ flag_form.target }}</div>
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="label" for="{{ flag_form.reason.id_for_label }}">{{ flag_form.reason.label }}</label>
+                    <div class="control">
+                        <textarea class="textarea"
+                                  name="{{ flag_form.reason.html_name }}"
+                                  id="{{ flag_form.reason.id_for_label }}"
+                                  rows="3"
+                                  required></textarea>
+                    </div>
+                </div>
+                <button class="button is-warning" type="submit">
+                    <span class="icon" aria-hidden="true"><i class="fas fa-flag"></i></span>
+                    <span>{% translate "Flag" context "verb" %}</span>
+                </button>
+            </form>
+        {% endif %}
+    </section>
+{% endif %}

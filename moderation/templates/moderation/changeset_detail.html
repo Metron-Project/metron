@@ -6,10 +6,17 @@
 {% block content %}
     <header class="block">
         <p class="mb-2">
-            <a href="{% url 'moderation:queue' %}">
-                <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
-                <span>{% trans "Review queue" %}</span>
-            </a>
+            {% if is_reviewer %}
+                <a href="{% url 'moderation:queue' %}">
+                    <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
+                    <span>{% trans "Review queue" %}</span>
+                </a>
+            {% elif changeset.contributor_id == request.user.pk %}
+                <a href="{% url 'moderation:mine' %}">
+                    <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
+                    <span>{% trans "My contributions" %}</span>
+                </a>
+            {% endif %}
         </p>
         <h1 class="title">{% blocktrans with id=changeset.pk %}Change #{{ id }}{% endblocktrans %}</h1>
         <h2 class="subtitle">
@@ -170,6 +177,7 @@
         <div class="column is-4">
             {% include "moderation/partials/review_panel.html" %}
             {% include "moderation/partials/comments.html" %}
+            {% include "moderation/partials/flags.html" %}
         </div>
     </div>
 {% endblock content %}

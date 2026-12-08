@@ -1,0 +1,9 @@
+{% load i18n moderation_tags %}
+{% comment %}The contributor tier badge of `user`, while the review system is on.{% endcomment %}
+{% contributor_tier user as tier %}
+{% if tier is not None %}
+    <span class="tag is-link" title="{% blocktrans with tier=tier.label %}Contributor tier {{ tier }}{% endblocktrans %}">
+        <span class="icon is-small" aria-hidden="true"><i class="fas fa-award"></i></span>
+        <span>{{ tier.name }}</span>
+    </span>
+{% endif %}

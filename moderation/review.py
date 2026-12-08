@@ -1,5 +1,5 @@
 """Review decisions: approve, revert (live changes), reject and withdraw (held changes),
-and comment.
+and comment; and reverting an approved change once a flag on it is upheld.
 """
 
 from contextlib import contextmanager
@@ -9,8 +9,8 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from moderation import conf, diff, files, held, live, revert, scoring
-from moderation.models import ChangeSet, ReviewComment, ScoreEvent
-from moderation.services import can_review, can_review_model
+from moderation.models import REVIEWED_STATUSES, ChangeSet, ReviewComment, ScoreEvent, Tier
+from moderation.services import can_review, can_review_model, effective_tier
 
 
 class ReviewError(Exception):
@@ -133,7 +133,7 @@ def _close(changeset, reviewer, status, points=0):
 
 
 @contextmanager
-def _lock_conflicts_reported():
+def lock_conflicts_reported():
     """Turn a lock conflict (a deadlock, a serialization failure) into a ``ReviewError``.
 
     A decision locks the object, the changeset and the contributor's profile, and a
@@ -167,7 +167,7 @@ def approve(changeset, reviewer, seen_refs=None):
     # transaction, so they are deleted if it is.
     saved_files = []
     try:
-        with _lock_conflicts_reported(), transaction.atomic():
+        with lock_conflicts_reported(), transaction.atomic():
             current = _reviewable_now(changeset, reviewer)
             if current.mode == ChangeSet.Mode.HELD:
                 points = _approve_held(changeset, reviewer, saved_files)
@@ -227,7 +227,7 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
         ReviewError: The changeset can't be reviewed, or reverted, or another save
             locked the same rows at the same moment (try again).
     """
-    with _lock_conflicts_reported(), transaction.atomic():
+    with lock_conflicts_reported(), transaction.atomic():
         current = _reviewable_now(changeset, reviewer, ChangeSet.Mode.LIVE)
         # Every object the revert writes, before the changeset's row, so the order is
         # the same as an edit's: objects, then changeset.
@@ -255,6 +255,60 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
     return warnings
 
 
+def can_revert_approved(changeset):
+    """Whether ``changeset`` is an approved change that ``revert_approved`` can try to
+    undo: live, or held and applied, so it has the history records it wrote.
+    """
+    return (
+        changeset.status == ChangeSet.Status.APPROVED
+        and bool(changeset.history_refs)
+        and changeset.content_type.model_class() is not None
+    )
+
+
+def revert_approved(changeset, user):
+    """Undo an approved change (see ``moderation.revert``), live or held, e.g. once a
+    flag on it is upheld. Costs nothing here: the flag carries the penalty. The
+    changeset keeps its reviewer, who approved it, and its points, which are never
+    taken away; ``user`` is recorded as ``reverted_by``.
+
+    Must run inside the caller's transaction, which it locks the changed objects and the
+    changeset in, in the order a review does.
+
+    Returns:
+        Warnings about anything that couldn't be put back exactly.
+
+    Raises:
+        ReviewError: It isn't an approved change with anything to revert, or it can't be
+            reverted (another edit has changed the same fields since, ...).
+    """
+    current = ChangeSet.objects.select_related("content_type").get(pk=changeset.pk)
+    if not can_revert_approved(current):
+        raise ReviewError(_("Only an approved change can be reverted."))
+    _lock_objects(current)
+    locked = (
+        ChangeSet.objects.select_for_update(of=("self",))
+        .select_related("content_type")
+        .get(pk=changeset.pk)
+    )
+    if locked.status != ChangeSet.Status.APPROVED:
+        raise ReviewError(_("Only an approved change can be reverted."))
+    objects = diff.object_changes(locked)
+    try:
+        warnings = revert.revert(locked, user, objects)
+    except revert.RevertRefusedError as exc:
+        raise ReviewError(str(exc)) from exc
+    # The files it replaced were deleted when it was approved (a restored image warns
+    # about that); those it uploaded are now unused.
+    files.cleanup(objects, approved=False)
+    locked.status = ChangeSet.Status.REVERTED
+    locked.reverted_by = user
+    locked.reverted_at = timezone.now()
+    locked.save(update_fields=["status", "reverted_by", "reverted_at", "modified"])
+    changeset.refresh_from_db()
+    return warnings
+
+
 def reject(changeset, reviewer, body, guideline=None):
     """Reject a held change, with a comment saying why, costing its contributor accuracy.
 
@@ -270,7 +324,7 @@ def reject(changeset, reviewer, body, guideline=None):
     """
     if not body.strip() and guideline is None:
         raise ReviewError(_("Say why it is rejected: write a comment or pick a guideline."))
-    with _lock_conflicts_reported(), transaction.atomic():
+    with lock_conflicts_reported(), transaction.atomic():
         _reviewable_now(changeset, reviewer, ChangeSet.Mode.HELD)
         # As approving does, so what describe finds can't change while it looks.
         _lock_held_objects(changeset)
@@ -306,7 +360,7 @@ def withdraw(changeset, user):
         ReviewError: ``user`` isn't its contributor, or it isn't a held change waiting
             for review.
     """
-    with _lock_conflicts_reported(), transaction.atomic():
+    with lock_conflicts_reported(), transaction.atomic():
         locked = ChangeSet.objects.select_for_update(of=("self",)).get(pk=changeset.pk)
         if locked.status != ChangeSet.Status.PENDING:
             raise ReviewError(_("This change has already been reviewed."))
@@ -320,14 +374,31 @@ def withdraw(changeset, user):
     changeset.refresh_from_db()
 
 
-def can_view(user, changeset):
-    """Reviewers of the changeset's model, and its contributor, can see and comment on it."""
+def can_comment(user, changeset):
+    """Reviewers of the changeset's model, and its contributor, can comment on it."""
     if not user.is_authenticated:
         return False
     if user.pk == changeset.contributor_id or user.is_superuser:
         return True
     model = changeset.content_type.model_class()
     return model is not None and can_review_model(user, model)
+
+
+def can_view(user, changeset):
+    """Whoever may comment on the changeset (``can_comment``), and its reviewer, can see
+    it: a reviewer keeps seeing what they decided, e.g. once a flag on the decision has
+    cost them their tier.
+
+    Once it has been reviewed, so can anyone who may flag it (T1 and up, see
+    ``moderation.flags``), without commenting.
+    """
+    if can_comment(user, changeset):
+        return True
+    if not user.is_authenticated:
+        return False
+    if changeset.reviewer_id is not None and user.pk == changeset.reviewer_id:
+        return True
+    return changeset.status in REVIEWED_STATUSES and effective_tier(user) >= Tier.T1
 
 
 def add_comment(changeset, author, body, guideline=None):
