@@ -8776,3 +8776,101 @@ msgid "Notifications: %(counter)s unread"
 msgid_plural "Notifications: %(counter)s unread"
 msgstr[0] "Notifiche: %(counter)s non letta"
 msgstr[1] "Notifiche: %(counter)s non lette"
+
+#: comicsdb/templates/comicsdb/history_list.html
+msgid "Changes not applied"
+msgstr "Modifiche non applicate"
+
+#: comicsdb/templates/comicsdb/history_list.html
+#, python-format
+msgid "Submitted by %(contributor)s, %(created)s"
+msgstr "Inviata da %(contributor)s, %(created)s"
+
+#: comicsdb/templates/comicsdb/history_list.html
+msgid "Review notes:"
+msgstr "Note di revisione:"
+
+#: moderation/models.py
+msgid "Pending"
+msgstr "In attesa"
+
+#: moderation/models.py
+msgid "Approved"
+msgstr "Approvata"
+
+#: moderation/models.py
+msgid "Rejected"
+msgstr "Rifiutata"
+
+#: moderation/models.py
+msgid "Reverted"
+msgstr "Annullata"
+
+#: moderation/models.py
+msgid "Withdrawn"
+msgstr "Ritirata"
+
+#: moderation/digests.py moderation/templates/moderation/emails/review_digest.html
+msgid "Your Metron review notifications"
+msgstr "Le tue notifiche di revisione su Metron"
+
+#: moderation/templates/moderation/emails/review_digest.html
+#: moderation/templates/moderation/emails/review_digest.txt
+msgid "Here is what happened to your contributions on Metron:"
+msgstr "Ecco cosa è successo ai tuoi contributi su Metron:"
+
+#: moderation/templates/moderation/emails/review_digest.html
+msgid "See all your notifications"
+msgstr "Vedi tutte le tue notifiche"
+
+#: moderation/templates/moderation/emails/review_digest.html
+#, python-format
+msgid ""
+"You get this email because you turned on review notification emails. To "
+"change how often you get them, or turn them off, <a href=\"%(settings_url)s"
+"\">update your profile</a>."
+msgstr ""
+"Ricevi questa email perché hai attivato le email delle notifiche di "
+"revisione. Per cambiare la frequenza o disattivarle, <a href=\"%(settings_url)s"
+"\">aggiorna il tuo profilo</a>."
+
+#: moderation/templates/moderation/emails/review_digest.html
+#: moderation/templates/moderation/emails/review_digest.txt
+msgid "The Metron Team"
+msgstr "Il team di Metron"
+
+#: moderation/templates/moderation/emails/review_digest.txt
+#, python-format
+msgid "See all your notifications: %(notifications_url)s"
+msgstr "Vedi tutte le tue notifiche: %(notifications_url)s"
+
+#: moderation/templates/moderation/emails/review_digest.txt
+#, python-format
+msgid ""
+"You get this email because you turned on review notification emails. To "
+"change how often you get them, or turn them off, update your profile: "
+"%(settings_url)s"
+msgstr ""
+"Ricevi questa email perché hai attivato le email delle notifiche di "
+"revisione. Per cambiare la frequenza o disattivarle, aggiorna il tuo profilo: "
+"%(settings_url)s"
+
+#: users/models.py
+msgid "Daily"
+msgstr "Giornaliera"
+
+#: users/models.py
+msgid "Weekly"
+msgstr "Settimanale"
+
+#: users/models.py
+msgid "Review notification emails"
+msgstr "Email delle notifiche di revisione"
+
+#: users/models.py
+msgid ""
+"Get an email listing your unread review notifications: what happened to "
+"your changes, and to your tier."
+msgstr ""
+"Ricevi un'email con le tue notifiche di revisione non lette: cosa è successo "
+"alle tue modifiche e al tuo livello."
