@@ -257,6 +257,18 @@
                     {% if review_queue.count %}<span class="tag is-warning is-rounded ml-2">{{ review_queue.count }}</span>{% endif %}
                 </a>
             {% endif %}
+            {# Review notifications (moderation.context_processors.notifications) #}
+            {% if review_notifications.shown %}
+                <a class="navbar-item"
+                   href="{% url 'moderation:notifications' %}"
+                   aria-label="{% blocktrans count counter=review_notifications.count %}Notifications: {{ counter }} unread{% plural %}Notifications: {{ counter }} unread{% endblocktrans %}">
+                    <span class="icon" aria-hidden="true">
+                        <i class="fas fa-bell"></i>
+                    </span>
+                    <span class="is-hidden-desktop">{% trans "Notifications" %}</span>
+                    {% if review_notifications.count %}<span class="tag is-danger is-rounded ml-1">{{ review_notifications.count }}</span>{% endif %}
+                </a>
+            {% endif %}
             {# User Authentication #}
             {% if user.is_authenticated %}
                 <a class="navbar-item"

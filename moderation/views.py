@@ -8,9 +8,10 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.contenttypes.prefetch import GenericPrefetch
 from django.contrib.messages.constants import DEFAULT_TAGS
 from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied
-from django.db.models import Case, Prefetch, When
+from django.db.models import Case, Prefetch, Q, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.translation import gettext as _, ngettext
@@ -19,9 +20,16 @@ from django.views.generic import DetailView, ListView
 from django_htmx.http import HttpResponseClientRefresh
 
 from comicsdb.models import Issue
-from moderation import conf, diff, flags, held, review, scoring
+from moderation import conf, diff, flags, held, notifications, review, scoring
 from moderation.forms import FlagForm, QueueFilterForm, ResolveFlagForm, ReviewCommentForm
-from moderation.models import ChangeSet, ContributorProfile, Flag, ReviewComment, ScoreEvent
+from moderation.models import (
+    ChangeSet,
+    ContributorProfile,
+    Flag,
+    Notification,
+    ReviewComment,
+    ScoreEvent,
+)
 from moderation.services import (
     can_review,
     effective_tier,
@@ -510,3 +518,52 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
             }
         )
         return context
+
+
+class NotificationListView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
+    """The user's review notifications, newest first; unread ones are highlighted."""
+
+    template_name = "moderation/notifications.html"
+    context_object_name = "notifications"
+    paginate_by = 25
+
+    def get_queryset(self):
+        return (
+            Notification.objects.filter(recipient=self.request.user)
+            # A changeset whose model is gone can't be loaded by name (TARGET_PREFETCH).
+            .filter(Q(changeset__isnull=True) | Q(changeset__content_type__in=root_content_types()))
+            .select_related("actor")
+            .prefetch_related(
+                Prefetch(
+                    "changeset",
+                    ChangeSet.objects.select_related("content_type").prefetch_related(
+                        TARGET_PREFETCH
+                    ),
+                )
+            )
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        for notification in context["notifications"]:
+            notification.message = notifications.message(notification)
+            notification.link = reverse("moderation:notification", args=[notification.pk])
+        context["unread_count"] = notifications.unread(self.request.user).count()
+        return context
+
+
+class NotificationView(ModerationEnabledMixin, LoginRequiredMixin, View):
+    """Open a notification: mark it read and go to what it is about."""
+
+    def get(self, request, pk):
+        notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
+        notifications.mark_read(request.user, Notification.objects.filter(pk=notification.pk))
+        return redirect(notifications.url(notification))
+
+
+class MarkNotificationsReadView(ModerationEnabledMixin, LoginRequiredMixin, View):
+    """POST: mark all the user's notifications read."""
+
+    def post(self, request):
+        notifications.mark_read(request.user)
+        return redirect("moderation:notifications")

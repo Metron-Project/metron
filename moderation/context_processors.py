@@ -1,6 +1,7 @@
 from django.utils.functional import cached_property
 
 from moderation import conf
+from moderation.notifications import NotificationsLink
 from moderation.services import effective_tier, is_reviewer, reviewable_changesets
 
 
@@ -28,6 +29,12 @@ class ReviewQueueLink:
             return 0
         tier = None if self.user.is_superuser else self.tier
         return reviewable_changesets(self.user, tier).count()
+
+
+def notifications(request):
+    """Add ``review_notifications``, a ``NotificationsLink`` for the current user."""
+    user = getattr(request, "user", None)
+    return {"review_notifications": NotificationsLink(user)} if user is not None else {}
 
 
 def review_queue(request):

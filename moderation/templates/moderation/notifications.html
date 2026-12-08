@@ -1,0 +1,60 @@
+{% extends parent_template|default:"base.html" %}
+{% load i18n humanize %}
+{% block title %}
+    {% trans "Notifications - Metron" %}
+{% endblock title %}
+{% block content %}
+    <header class="block">
+        <h1 class="title">{% trans "Notifications" %}</h1>
+        <p class="subtitle is-6">
+            {% blocktrans count counter=unread_count %}{{ counter }} unread{% plural %}{{ counter }} unread{% endblocktrans %}
+        </p>
+    </header>
+    {% if unread_count %}
+        <form method="post" action="{% url 'moderation:notifications_read' %}" class="block">
+            {% csrf_token %}
+            <button class="button is-link is-light" type="submit">
+                <span class="icon" aria-hidden="true"><i class="fas fa-check-double"></i></span>
+                <span>{% trans "Mark all as read" %}</span>
+            </button>
+        </form>
+    {% endif %}
+    {% if notifications %}
+        <div class="box">
+            {% for notification in notifications %}
+                <article class="media">
+                    <div class="media-left">
+                        <span class="icon {% if notification.is_read %}has-text-grey{% else %}has-text-link{% endif %}"
+                              aria-hidden="true">
+                            <i class="fas {% if notification.is_read %}fa-bell-slash{% else %}fa-bell{% endif %}"></i>
+                        </span>
+                    </div>
+                    <div class="media-content">
+                        <p>
+                            {% if not notification.is_read %}<span class="tag is-link is-light mr-1">{% trans "New" %}</span>{% endif %}
+                            <a href="{{ notification.link }}">
+                                {% if notification.is_read %}
+                                    {{ notification.message }}
+                                {% else %}
+                                    <strong>{{ notification.message }}</strong>
+                                {% endif %}
+                            </a>
+                        </p>
+                        <p class="is-size-7">
+                            <time datetime="{{ notification.created_on|date:'c' }}"
+                                  title="{{ notification.created_on }}">{{ notification.created_on|naturaltime }}</time>
+                        </p>
+                    </div>
+                </article>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="notification is-info is-light">
+            <p>{% trans "No notifications yet." %}</p>
+        </div>
+    {% endif %}
+{% endblock content %}
+{% block pagination %}
+    {% load pagination_tags %}
+    {% include "comicsdb/partials/pagination.html" %}
+{% endblock %}
