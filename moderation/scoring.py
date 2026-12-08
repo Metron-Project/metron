@@ -7,7 +7,7 @@ from django.db import transaction
 
 from moderation import conf, diff, notifications
 from moderation.models import ContributorProfile, ScoreEvent, Tier
-from moderation.services import get_profile, recalculate_tier
+from moderation.services import compute_tier, get_profile, recalculate_tier
 
 
 def score_changes(changeset, objects=None):
@@ -47,17 +47,23 @@ def _scored(changes):
     return [c for c in changes if c.field != "slug" and not c.field.endswith("_currency")]
 
 
-def _recalculate_tier(profile):
-    """``recalculate_tier``, telling the contributor if their tier changed.
+def _recalculate_tier(profile, acted_at):
+    """``recalculate_tier``, telling the contributor if the tier they act at changed.
+
+    ``acted_at`` is the tier their points and accuracy gave before this change, as
+    ``effective_tier`` computes it: not the stored ``tier``, which can lag behind it
+    (e.g. after ``MODERATION["TIERS"]`` changes), so nobody is told of a change that
+    didn't happen to them.
 
     Returns:
-        The profile's ``(old_tier, new_tier)``.
+        The profile's stored ``(old_tier, new_tier)``.
     """
-    old_tier, new_tier = recalculate_tier(profile)
-    if new_tier != old_tier and not profile.user.is_superuser:
-        kind = notifications.Kind.PROMOTED if new_tier > old_tier else notifications.Kind.DEMOTED
-        notifications.notify(profile.user, kind, tier=new_tier)
-    return old_tier, new_tier
+    tiers = recalculate_tier(profile)
+    now_at = compute_tier(profile.points, profile.accuracy)
+    if now_at != acted_at and not profile.user.is_superuser:
+        kind = notifications.Kind.PROMOTED if now_at > acted_at else notifications.Kind.DEMOTED
+        notifications.notify(profile.user, kind, tier=now_at)
+    return tiers
 
 
 def _locked_profile(user):
@@ -89,6 +95,7 @@ def award_points(user, points, changeset=None):
         return Tier(profile.tier), Tier(profile.tier)
     with transaction.atomic():
         profile = _locked_profile(user)
+        acted_at = compute_tier(profile.points, profile.accuracy)
         old_points = profile.points
         profile.points += points
         every = conf.get("ACCURACY_BONUS_EVERY")
@@ -109,7 +116,7 @@ def award_points(user, points, changeset=None):
                 reason=ScoreEvent.Reason.ACCURACY_BONUS,
                 accuracy_delta=bonus,
             )
-        return _recalculate_tier(profile)
+        return _recalculate_tier(profile, acted_at)
 
 
 def penalize(user, reason, amount, changeset=None):
@@ -120,12 +127,13 @@ def penalize(user, reason, amount, changeset=None):
     """
     with transaction.atomic():
         profile = _locked_profile(user)
+        acted_at = compute_tier(profile.points, profile.accuracy)
         profile.accuracy -= amount
         profile.save(update_fields=["accuracy", "modified"])
         ScoreEvent.objects.create(
             user=user, changeset=changeset, reason=reason, accuracy_delta=-amount
         )
-        return _recalculate_tier(profile)
+        return _recalculate_tier(profile, acted_at)
 
 
 def reverse_penalties(user, changeset, reasons):
@@ -140,6 +148,7 @@ def reverse_penalties(user, changeset, reasons):
     """
     with transaction.atomic():
         profile = _locked_profile(user)
+        acted_at = compute_tier(profile.points, profile.accuracy)
         events = ScoreEvent.objects.filter(user=user, changeset=changeset)
         lost = -sum(
             events.filter(reason__in=reasons).values_list("accuracy_delta", flat=True), start=0
@@ -161,4 +170,4 @@ def reverse_penalties(user, changeset, reasons):
             reason=ScoreEvent.Reason.PENALTY_REVERSED,
             accuracy_delta=amount,
         )
-        return _recalculate_tier(profile)
+        return _recalculate_tier(profile, acted_at)

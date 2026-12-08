@@ -82,6 +82,18 @@ def message(notification):
         Kind.CHANGE_FLAGGED: _("Your change to %(object)s was flagged as wrong."),
         Kind.DECISION_FLAGGED: _("Your review of %(object)s was flagged as wrong."),
     }
+    # A flag's outcome goes to whoever it reported: the contributor (their change) or
+    # the reviewer (their decision).
+    on_review = (
+        notification.changeset is not None
+        and notification.recipient_id != notification.changeset.contributor_id
+    )
+    if on_review:
+        texts[Kind.FLAG_UPHELD] = _("The flag on your review of %(object)s was upheld.")
+        texts[Kind.FLAG_DISMISSED] = _("The flag on your review of %(object)s was dismissed.")
+    else:
+        texts[Kind.FLAG_UPHELD] = _("The flag on your change to %(object)s was upheld.")
+        texts[Kind.FLAG_DISMISSED] = _("The flag on your change to %(object)s was dismissed.")
     text = texts.get(kind, _("Something happened to %(object)s in review."))
     return text % values
 

@@ -52,18 +52,21 @@ def _claim(user, now):
     """Claim ``user``'s digest for this run: mark their pending notifications emailed and
     the digest sent, in a short transaction of its own.
 
-    Rows another run has locked are skipped, and the user must still be due once locked,
-    so two overlapping runs can't both send it. Nothing is held locked while the email
-    goes out.
+    The user's row is locked (waiting for a moment if something else, e.g. a login,
+    holds it), and they must still be due once it is, so two overlapping runs can't both
+    send it. Notifications another run has locked are skipped. Nothing is held locked
+    while the email goes out.
 
     Returns:
         The claimed notifications' pks and the user's previous ``review_digest_sent_at``,
         or ``None`` if there is nothing to send.
     """
     with transaction.atomic():
-        # Evaluated, so the lock is taken: exists() would drop FOR UPDATE.
+        # Evaluated, so the lock is taken: exists() would drop FOR UPDATE. Not skip_locked:
+        # a row held by an unrelated save (a login's last_login) would lose the user
+        # their digest for the day.
         locked = list(
-            CustomUser.objects.select_for_update(skip_locked=True)
+            CustomUser.objects.select_for_update()
             .filter(_due(now), pk=user.pk)
             .values_list("review_digest_sent_at", flat=True)
         )
@@ -133,6 +136,10 @@ def send_digest(user, now, base_url):
         .select_related("actor", "changeset__content_type")
         .order_by("created_on", "pk")
     )
+    if not items:
+        # Deleted since they were claimed (e.g. with their changeset): nothing to send.
+        _release(user, pks, now, previous)
+        return 0
     try:
         _email(user, items, base_url).send()
     except BaseException:

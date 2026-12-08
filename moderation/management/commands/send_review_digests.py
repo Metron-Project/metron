@@ -2,6 +2,7 @@
 
 import logging
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
@@ -19,8 +20,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             "--base-url",
-            default="https://metron.cloud",
-            help="Site URL the emailed links start with (default: %(default)s).",
+            default=settings.SITE_URL,
+            help="Site URL the emailed links start with (default: settings.SITE_URL, %(default)s).",
         )
         parser.add_argument(
             "--dry-run",

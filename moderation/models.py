@@ -351,6 +351,8 @@ class Notification(models.Model):
         DEMOTED = "demoted", _("Demoted")
         CHANGE_FLAGGED = "change_flagged", _("Change flagged")
         DECISION_FLAGGED = "decision_flagged", _("Review decision flagged")
+        FLAG_UPHELD = "flag_upheld", _("Flag upheld")
+        FLAG_DISMISSED = "flag_dismissed", _("Flag dismissed")
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="review_notifications"

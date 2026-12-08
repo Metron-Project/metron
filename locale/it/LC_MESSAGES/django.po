@@ -8886,3 +8886,31 @@ msgid ""
 msgstr ""
 "Ricevi un'email con le tue notifiche di revisione non lette: cosa è successo "
 "alle tue modifiche e al tuo livello."
+
+#: moderation/models.py
+msgid "Flag upheld"
+msgstr "Segnalazione accolta"
+
+#: moderation/models.py
+msgid "Flag dismissed"
+msgstr "Segnalazione respinta"
+
+#: moderation/notifications.py
+#, python-format
+msgid "The flag on your review of %(object)s was upheld."
+msgstr "La segnalazione sulla tua revisione di %(object)s è stata accolta."
+
+#: moderation/notifications.py
+#, python-format
+msgid "The flag on your review of %(object)s was dismissed."
+msgstr "La segnalazione sulla tua revisione di %(object)s è stata respinta."
+
+#: moderation/notifications.py
+#, python-format
+msgid "The flag on your change to %(object)s was upheld."
+msgstr "La segnalazione sulla tua modifica a %(object)s è stata accolta."
+
+#: moderation/notifications.py
+#, python-format
+msgid "The flag on your change to %(object)s was dismissed."
+msgstr "La segnalazione sulla tua modifica a %(object)s è stata respinta."

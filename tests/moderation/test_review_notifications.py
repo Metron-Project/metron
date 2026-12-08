@@ -7,6 +7,7 @@ import pytest
 from moderation import files
 from moderation.flags import file_flag, resolve
 from moderation.models import Flag, Notification, ScoreEvent, Tier
+from moderation.notifications import message
 from moderation.review import add_comment, approve, reject, revert_changeset
 from moderation.scoring import award_points, penalize
 from moderation.services import get_profile
@@ -111,6 +112,7 @@ def test_upholding_with_revert_tells_the_contributor_and_demotes(approved_change
     assert set(sent()) == {
         (contributor, Kind.REVERTED, resolver.pk),
         (contributor, Kind.DEMOTED, None),
+        (contributor, Kind.FLAG_UPHELD, resolver.pk),
     }
     assert Notification.objects.get(kind=Kind.DEMOTED).tier == Tier.T0
 
@@ -146,5 +148,43 @@ def test_nothing_is_sent_while_moderation_is_off(settings, live_change, reviewer
     settings.MODERATION_ENABLED = False
 
     add_comment(live_change, reviewer, "Hello")
+
+    assert not Notification.objects.exists()
+
+
+@pytest.mark.parametrize(
+    ("target", "upheld", "expected"),
+    [
+        (Flag.Target.CHANGE, True, "The flag on your change to {object} was upheld."),
+        (Flag.Target.CHANGE, False, "The flag on your change to {object} was dismissed."),
+        (Flag.Target.DECISION, True, "The flag on your review of {object} was upheld."),
+        (Flag.Target.DECISION, False, "The flag on your review of {object} was dismissed."),
+    ],
+)
+def test_the_flagged_party_is_told_how_the_flag_ended(
+    approved_change, reviewer, user_at, issue, target, upheld, expected
+):
+    contributor = approved_change.contributor
+    flag = file_flag(approved_change, user_at(Tier.T1), target, "Wrong")
+    resolver = user_at(Tier.T3)
+    Notification.objects.all().delete()
+
+    resolve(flag, resolver, upheld=upheld)
+
+    flagged = contributor if target == Flag.Target.CHANGE else reviewer
+    kind = Kind.FLAG_UPHELD if upheld else Kind.FLAG_DISMISSED
+    [notification] = Notification.objects.filter(kind=kind)
+    assert (notification.recipient, notification.actor) == (flagged, resolver)
+    assert message(notification) == expected.format(object=issue)
+
+
+def test_tier_notices_follow_the_tier_acted_at(moderation_on, create_user, settings):
+    user = create_user()
+    award_points(user, 1_000)
+    Notification.objects.all().delete()
+    # The thresholds drop: the stored tier (T1) lags behind the one they act at (T2).
+    settings.MODERATION = {"TIERS": ((1, 500, 90), (2, 1_000, 95), (3, 50_000, 95))}
+
+    award_points(user, 1)
 
     assert not Notification.objects.exists()

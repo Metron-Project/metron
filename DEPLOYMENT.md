@@ -673,11 +673,12 @@ Users can ask for a daily or weekly email listing their unread review notificati
 are due: at most one email per user per day or week, and only when there is something new.
 Each notification is emailed once. Run it once a day. A run up to 12 hours early still
 counts as a day later, so after a late catch-up run (the timer's `Persistent=true`, after
-downtime) the next on-time run still sends; two runs on the same day can't both send. Runs
-that overlap don't send twice either.
+downtime) the next on-time run still sends. Two runs within 12 hours of each other can't
+both send a user's daily digest, and runs that overlap don't send it twice.
 
 It sends nothing while `MODERATION_ENABLED` is off. Links in the email start with
-`https://metron.cloud`; pass `--base-url` to change that. `--dry-run` lists who would get a
+`SITE_URL` from the environment file (default `https://metron.cloud`); `--base-url`
+overrides it for one run. `--dry-run` lists who would get a
 digest without sending anything.
 
 Create the service unit at `~/.config/systemd/user/metron-review-digests.service`:

@@ -7,6 +7,8 @@ from unittest.mock import patch
 import pytest
 from django.core.mail import EmailMultiAlternatives
 from django.core.management import call_command
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -78,7 +80,8 @@ def test_inactive_users_and_those_without_email_are_not_due(moderation_on, creat
 # Sending.
 
 
-def test_a_digest_lists_the_unread_notifications(subscriber, mailoutbox):
+def test_a_digest_lists_the_unread_notifications(subscriber, mailoutbox, settings):
+    settings.SITE_URL = "https://metron.example"
     user = subscriber()
     notify(user, Kind.DEMOTED, tier=Tier.T0)
 
@@ -89,8 +92,9 @@ def test_a_digest_lists_the_unread_notifications(subscriber, mailoutbox):
     assert email.subject == "Your Metron review notifications"
     assert "You have been promoted to T1: edits reviewed after going live." in email.body
     assert "You have been moved down to T0: edits held for review." in email.body
-    assert "https://metron.cloud" + reverse("moderation:mine") in email.body
-    assert "https://metron.cloud" + reverse("change_profile") in email.body
+    # Links start with settings.SITE_URL.
+    assert "https://metron.example" + reverse("moderation:mine") in email.body
+    assert "https://metron.example" + reverse("change_profile") in email.body
     [(html, mimetype)] = email.alternatives
     assert mimetype == "text/html"
     assert "You have been promoted to" in html
@@ -234,7 +238,7 @@ def test_overlapping_runs_send_one_digest(subscriber, mailoutbox):
     run()
 
     assert not mailoutbox
-    assert digests.send_digest(user, now, "https://metron.cloud") == 0
+    assert digests.send_digest(user, now, "https://metron.example") == 0
 
 
 def test_the_digest_is_claimed_before_it_is_sent(subscriber):
@@ -251,3 +255,39 @@ def test_the_digest_is_claimed_before_it_is_sent(subscriber):
         run()
 
     assert marked_when_sent == [True]
+
+
+def test_notifications_deleted_after_the_claim_send_nothing(subscriber, mailoutbox, monkeypatch):
+    user = subscriber()
+    claim = digests._claim
+
+    def claim_then_delete(*args):
+        claimed = claim(*args)
+        Notification.objects.filter(recipient=user).delete()
+        return claimed
+
+    monkeypatch.setattr(digests, "_claim", claim_then_delete)
+
+    output = run()
+
+    assert not mailoutbox
+    assert "Sent 0 review digest(s)" in output
+    user.refresh_from_db()
+    # Released: the next digest isn't held back a period.
+    assert user.review_digest_sent_at is None
+
+
+def test_a_user_row_held_elsewhere_is_waited_for_not_skipped(subscriber):
+    user = subscriber()
+
+    with CaptureQueriesContext(connection) as queries:
+        run()
+
+    [user_lock] = [
+        q["sql"]
+        for q in queries.captured_queries
+        if "FOR UPDATE" in q["sql"] and '"users_customuser"' in q["sql"].split("FROM")[1][:40]
+    ]
+    assert "SKIP LOCKED" not in user_lock
+    user.refresh_from_db()
+    assert user.review_digest_sent_at is not None

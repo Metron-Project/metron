@@ -87,6 +87,13 @@ def refusal(user, changeset):
     return _("You can't flag this.")
 
 
+def _flagged_party(flag, changeset):
+    """Whom ``flag`` reports on: the changeset's contributor (a change flag) or its
+    reviewer (a decision flag).
+    """
+    return changeset.contributor if flag.target == Flag.Target.CHANGE else changeset.reviewer
+
+
 def file_flag(changeset, reporter, target, reason):
     """Flag ``changeset``'s change or decision (``target``) as wrong.
 
@@ -110,11 +117,14 @@ def file_flag(changeset, reporter, target, reason):
                 changeset=locked, target=target, reporter=reporter, reason=reason
             )
             # Tell whoever it reports on: the contributor, or the reviewer.
-            if target == Flag.Target.CHANGE:
-                recipient, kind = locked.contributor, notifications.Kind.CHANGE_FLAGGED
-            else:
-                recipient, kind = locked.reviewer, notifications.Kind.DECISION_FLAGGED
-            notifications.notify(recipient, kind, changeset=locked, actor=reporter)
+            kind = (
+                notifications.Kind.CHANGE_FLAGGED
+                if target == Flag.Target.CHANGE
+                else notifications.Kind.DECISION_FLAGGED
+            )
+            notifications.notify(
+                _flagged_party(flag, locked), kind, changeset=locked, actor=reporter
+            )
             return flag
     except IntegrityError as exc:
         if UNIQUE_FLAG not in str(exc):
@@ -312,6 +322,13 @@ def resolve(flag, resolver, *, upheld, note="", revert=False):
             if upheld:
                 _apply_penalties(locked, changeset)
             _comment(locked, resolver, upheld, revert, note)
+            # Tell whoever it reported how it ended, as they were told it was filed.
+            notifications.notify(
+                _flagged_party(locked, changeset),
+                notifications.Kind.FLAG_UPHELD if upheld else notifications.Kind.FLAG_DISMISSED,
+                changeset=changeset,
+                actor=resolver,
+            )
     except review.ReviewError as exc:
         raise FlagError(str(exc)) from exc
     flag.refresh_from_db()
