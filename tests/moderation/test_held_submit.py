@@ -15,7 +15,7 @@ from moderation import held
 from moderation.mixins import EDITED_SINCE_MESSAGE, ModerationMixin
 from moderation.models import ChangeSet, Tier
 from tests.moderation.conftest import issue_form_data, loaded_base
-from tests.moderation.helpers import client_for, credit_fields, held_changeset
+from tests.moderation.helpers import client_for, credit_fields, held_changeset, png
 
 PUBLISHER_CREATE_PREFIX = "comicsdb-attribution-content_type-object_id"
 
@@ -314,3 +314,22 @@ def test_a_live_edit_is_checked_with_the_object_locked(moderation_on, issue, use
     lock = next(i for i, s in enumerate(sql) if "FOR UPDATE" in s and '"comicsdb_issue"' in s)
     update = next(i for i, s in enumerate(sql) if s.startswith('UPDATE "comicsdb_issue"'))
     assert lock < update
+
+
+def test_a_create_with_other_uploads_isnt_a_duplicate(moderation_on, media, t0_client):
+    def create(cover):
+        return t0_client.post(
+            reverse("publisher:create"),
+            data={
+                "name": "Image Comics",
+                "country": "US",
+                "image": cover,
+                f"{PUBLISHER_CREATE_PREFIX}-TOTAL_FORMS": 0,
+                f"{PUBLISHER_CREATE_PREFIX}-INITIAL_FORMS": 0,
+            },
+        )
+
+    create(png("logo-a.png"))
+    create(png("logo-b.png"))
+
+    assert ChangeSet.objects.filter(mode=ChangeSet.Mode.HELD).count() == 2

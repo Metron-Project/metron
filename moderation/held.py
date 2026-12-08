@@ -298,7 +298,7 @@ def submit(view, form, formsets):
     try:
         with transaction.atomic():
             if instance is None:
-                _refuse_duplicate_create(contributor, key, payload)
+                _refuse_duplicate_create(contributor, key, payload, uploads)
             changeset = ChangeSet.objects.create(
                 contributor=contributor,
                 content_type=ContentType.objects.get_for_model(model),
@@ -323,25 +323,43 @@ def submit(view, form, formsets):
     return changeset
 
 
-def _refuse_duplicate_create(contributor, key, payload):
+def _refuse_duplicate_create(contributor, key, payload, uploads):
     """Raise ``DuplicateChangeError`` if ``contributor`` has a held create of ``key``
-    with the same ``payload`` waiting.
+    waiting with the same ``payload`` and the same ``uploads`` (by name and size: the
+    payload leaves them out), e.g. from a double-clicked Save.
 
     ``one_pending_held_change_per_object`` can't catch it: a create has no object yet.
     The contributor's row is locked first, so two of their submissions are checked one
     after the other.
     """
     list(contributor._meta.model._base_manager.select_for_update().filter(pk=contributor.pk))
-    duplicate = ChangeSet.objects.filter(
+    candidates = ChangeSet.objects.filter(
         contributor=contributor,
         mode=ChangeSet.Mode.HELD,
         status=ChangeSet.Status.PENDING,
         object_id__isnull=True,
         handler_key=key,
         payload=payload,
-    ).first()
-    if duplicate is not None:
-        raise DuplicateChangeError(duplicate)
+    )
+    submitted = {
+        name: (PurePosixPath(upload.name).name, upload.size) for name, upload in uploads.items()
+    }
+    for candidate in candidates:
+        if _stored_uploads(candidate) == submitted:
+            raise DuplicateChangeError(candidate)
+
+
+def _stored_uploads(changeset):
+    """``{data name: (file name, size)}`` of the change's stored uploads."""
+    storage = pending_storage()
+    stored = {}
+    for name, path in changeset.files.items():
+        try:
+            size = storage.size(path)
+        except FileNotFoundError:
+            size = None
+        stored[name] = (PurePosixPath(path).name, size)
+    return stored
 
 
 def _violated_constraint(exc):
@@ -384,7 +402,8 @@ def load_files(changeset, contents=True):
     files = MultiValueDict()
     for name, path in changeset.files.items():
         if not contents:
-            if not storage.exists(path):
+            # A decided change's files have been deleted: only their names are shown.
+            if changeset.status == ChangeSet.Status.PENDING and not storage.exists(path):
                 raise missing
             content = _placeholder_image()
         else:
@@ -757,8 +776,6 @@ def _form_changes(form, creating, skipped=frozenset()):
     for name in form.fields:
         if name in skipped:
             continue
-        if not creating and name not in form.changed_data:
-            continue
         if name not in model_fields:
             continue  # A form-only flag, e.g. the issue form's desc_solicitation_kept.
         new = _new(form, name)
@@ -766,6 +783,10 @@ def _form_changes(form, creating, skipped=frozenset()):
         if creating and (not new or getattr(form, "cleaned_data", {}).get(name) is False):
             continue
         old = "" if creating else _old(form, name)
+        # Compared for every field, not only changed_data, which compares the submitted
+        # data with the initial: a form's clean() can change a value too (the issue form
+        # unsets desc_is_solicitation when the description changes), and approving saves
+        # what it cleaned.
         if old != new:
             changes.append(FieldChange(_label(form, name), old, new))
     return changes
@@ -806,16 +827,22 @@ def _formset_changes(formset):
 def describe(changeset):
     """Return a ``HeldDiff`` of what ``changeset`` would change if approved now.
 
-    Its uploads aren't downloaded (see ``load_files``): only ``apply`` reads them.
+    Its uploads aren't downloaded (see ``load_files``): only ``apply`` reads them. A
+    rejected or withdrawn change is described too, against the object's current values,
+    so its contributor can see what they proposed; it has no problems.
     """
+    pending = changeset.status == ChangeSet.Status.PENDING
     try:
         view, form, formsets = bind(changeset, contents=False)
     except HeldChangeError as exc:
-        return HeldDiff(problems=[str(exc)])
+        return HeldDiff(problems=[str(exc)] if pending else [])
     problems = []
-    if (problem := stale_problem(changeset)) is not None:
+    if pending and (problem := stale_problem(changeset)) is not None:
         problems.append(problem)
-    problems += validate(view, form, formsets)
+    # Validated either way: the diff shows the cleaned values.
+    errors = validate(view, form, formsets)
+    if pending:
+        problems += errors
     creating = changeset.object_id is None
     return HeldDiff(
         fields=_form_changes(form, creating),

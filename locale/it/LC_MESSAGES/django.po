@@ -8071,6 +8071,10 @@ msgid "Held for approval: nothing of this has been saved yet."
 msgstr "In attesa di approvazione: nulla di tutto ciò è stato ancora salvato."
 
 #: moderation/templates/moderation/changeset_detail.html
+msgid "This held change was not applied. What it proposed, compared with the current values:"
+msgstr "Questa modifica in attesa non è stata applicata. Ecco cosa proponeva, rispetto ai valori attuali:"
+
+#: moderation/templates/moderation/changeset_detail.html
 msgid "Added"
 msgstr "Aggiunto"
 

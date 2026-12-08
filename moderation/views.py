@@ -170,7 +170,12 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
             # A held change, once approved, has the history records its replay wrote.
             objects = diff.object_changes(changeset)
             context["records"], context["hidden_records"] = diff.describe(changeset, objects)
-        elif model_exists and changeset.status == ChangeSet.Status.PENDING:
+        elif (
+            model_exists
+            and changeset.mode == ChangeSet.Mode.HELD
+            and changeset.status != ChangeSet.Status.APPROVED
+        ):
+            # Waiting, or rejected or withdrawn: what it proposes, or proposed.
             held_diff = context["held_diff"] = held.describe(changeset)
         context.update(review_panel_context(changeset, user, objects, held_diff))
         context.update(comments_context(changeset, user))

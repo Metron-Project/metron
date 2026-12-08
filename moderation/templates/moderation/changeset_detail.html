@@ -83,7 +83,11 @@
                         </p>
                     {% endif %}
                 {% elif held_diff %}
-                    <p class="block is-size-7">{% trans "Held for approval: nothing of this has been saved yet." %}</p>
+                    {% if changeset.status == "pending" %}
+                        <p class="block is-size-7">{% trans "Held for approval: nothing of this has been saved yet." %}</p>
+                    {% else %}
+                        <p class="block is-size-7">{% trans "This held change was not applied. What it proposed, compared with the current values:" %}</p>
+                    {% endif %}
                     {% if held_diff.fields %}
                         <div class="table-container">
                             <table class="table is-fullwidth is-narrow">
@@ -146,7 +150,7 @@
                     {% if held_diff.empty and not held_diff.problems %}
                         <p>{% trans "No changes to show." %}</p>
                     {% endif %}
-                    {% if held_diff.problems and not can_review %}
+                    {% if held_diff.problems and not can_review and changeset.status == "pending" %}
                         <div class="notification is-warning">
                             <ul>
                                 {% for problem in held_diff.problems %}<li>{{ problem }}</li>{% endfor %}

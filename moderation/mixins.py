@@ -46,6 +46,9 @@ class ModerationMixin:
                 return super().post(request, *args, **kwargs)
             except held.EditedSinceLoadedError:
                 # Raised by save_forms, inside the view's transaction: nothing was saved.
+                # The form shown again keeps its old base on purpose, so saving it again
+                # is refused too: it still holds the values from before the other edit,
+                # which it would undo. The user has to open the form again to see them.
                 form = self.get_form()
                 form.is_valid()
                 form.add_error(None, str(EDITED_SINCE_MESSAGE))

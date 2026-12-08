@@ -7,6 +7,7 @@ from django.urls import reverse
 from comicsdb.models import Issue
 from moderation import held
 from moderation.models import Tier
+from moderation.review import reject
 from tests.moderation.conftest import issue_form_data
 from tests.moderation.helpers import client_for, credit_fields, held_changeset
 
@@ -85,3 +86,30 @@ def test_form_only_flags_arent_shown(submit_issue_edit, issue):
     diff = held.describe(held_changeset())
 
     assert [change.label for change in diff.fields] == ["Description"]
+
+
+def test_a_value_the_form_changes_in_clean_is_shown(submit_issue_edit, issue):
+    """The issue form unsets desc_is_solicitation when the description changes."""
+    Issue.objects.filter(pk=issue.pk).update(desc="Solicited text", desc_is_solicitation=True)
+    issue.refresh_from_db()
+
+    submit_issue_edit(issue, desc="A new description", desc_is_solicitation="on")
+    diff = held.describe(held_changeset())
+
+    assert sorted(change.label for change in diff.fields) == sorted(
+        ["Description", str(Issue._meta.get_field("desc_is_solicitation").verbose_name)]
+    )
+
+
+def test_a_rejected_change_still_shows_what_it_proposed(
+    submit_issue_edit, t0_client, issue, user_at
+):
+    submit_issue_edit(issue, desc="A new description")
+    changeset = held_changeset()
+    reject(changeset, user_at(Tier.T2), "Wrong cover date.")
+
+    page = t0_client.get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert page.context["held_diff"].fields
+    assert "A new description" in page.content.decode()
+    assert not page.context["held_diff"].problems
