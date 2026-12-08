@@ -8629,6 +8629,27 @@ msgid "reverted after a flag"
 msgstr "annullata dopo una segnalazione"
 
 #: moderation/models.py
+msgid "T0: edits held for review"
+msgstr "T0: modifiche in attesa di revisione"
+
+#: moderation/models.py
+msgid "T1: edits reviewed after going live"
+msgstr "T1: modifiche revisionate dopo la pubblicazione"
+
+#: moderation/models.py
+msgid "T2: reviewer"
+msgstr "T2: revisore"
+
+#: moderation/models.py
+msgid "T3: senior reviewer"
+msgstr "T3: revisore senior"
+
+#: moderation/templates/moderation/notifications.html
+msgctxt "notification"
+msgid "New"
+msgstr "Nuova"
+
+#: moderation/models.py
 msgid "Change approved"
 msgstr "Modifica approvata"
 
@@ -8676,6 +8697,11 @@ msgstr "un nuovo oggetto (%(model)s)"
 #: moderation/notifications.py
 msgid "a change"
 msgstr "una modifica"
+
+#: moderation/notifications.py
+#, python-format
+msgid "Something happened to %(object)s in review."
+msgstr "Qualcosa è successo a %(object)s in revisione."
 
 #: moderation/notifications.py
 msgid "Someone"

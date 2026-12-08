@@ -33,10 +33,13 @@ def notify(recipient, kind, *, changeset=None, actor=None, tier=None):
         The ``Notification``, or ``None`` if none was sent.
 
     Raises:
-        ValueError: A tier kind without ``tier``, or another kind without ``changeset``.
+        ValueError: An unknown ``kind``, a tier kind without a valid ``tier``, or
+            another kind without ``changeset``.
     """
-    if kind in TIER_KINDS and tier is None:
-        raise ValueError(f"A {kind} notification needs the new tier.")
+    if kind not in Kind.values:
+        raise ValueError(f"Unknown notification kind: {kind!r}.")
+    if kind in TIER_KINDS and tier not in Tier.values:
+        raise ValueError(f"A {kind} notification needs the new tier, not {tier!r}.")
     if kind not in TIER_KINDS and changeset is None:
         raise ValueError(f"A {kind} notification needs its changeset.")
     if not conf.enabled() or recipient is None:
@@ -63,7 +66,8 @@ def message(notification):
     # Fallbacks for rows notify() wouldn't write, so one can't break the page.
     values = {
         "actor": notification.actor.username if notification.actor else _("Someone"),
-        "tier": Tier(notification.tier).name if notification.tier is not None else "?",
+        # The tier's label ("T2: reviewer"), which says what it allows.
+        "tier": Tier(notification.tier).label if notification.tier in Tier.values else "?",
         "object": _("a change"),
     }
     if notification.changeset is not None:
@@ -78,7 +82,8 @@ def message(notification):
         Kind.CHANGE_FLAGGED: _("Your change to %(object)s was flagged as wrong."),
         Kind.DECISION_FLAGGED: _("Your review of %(object)s was flagged as wrong."),
     }
-    return texts[kind] % values
+    text = texts.get(kind, _("Something happened to %(object)s in review."))
+    return text % values
 
 
 def url(notification):

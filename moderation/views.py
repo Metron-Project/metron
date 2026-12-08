@@ -192,7 +192,16 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
     context_object_name = "changeset"
 
     def get_object(self, queryset=None):
-        return self.get_changeset()
+        try:
+            return self.get_changeset()
+        except PermissionDenied:
+            # Someone who has lost access since (e.g. demoted below the tier that
+            # reviews it) still has their notifications about it marked read, or
+            # nothing would ever clear them but "Mark all as read".
+            changeset = ChangeSet.objects.filter(pk=self.kwargs["pk"]).first()
+            if changeset is not None:
+                notifications.mark_read_on(self.request.user, changeset)
+            raise
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

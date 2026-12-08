@@ -31,7 +31,7 @@
                     </div>
                     <div class="media-content">
                         <p>
-                            {% if not notification.is_read %}<span class="tag is-link mr-1">{% trans "New" %}</span>{% endif %}
+                            {% if not notification.is_read %}<span class="tag is-link mr-1">{% translate "New" context "notification" %}</span>{% endif %}
                             <a href="{{ notification.link }}">
                                 {% if notification.is_read %}
                                     {{ notification.message }}

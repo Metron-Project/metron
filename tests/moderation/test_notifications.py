@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from moderation.models import ChangeSet, Notification, Tier
 from moderation.notifications import mark_read, message, notify, unread, url
+from moderation.services import get_profile
 from tests.moderation.helpers import changeset_for, client_for
 
 Kind = Notification.Kind
@@ -56,13 +57,24 @@ def test_tier_kinds_need_a_tier(moderation_on, create_user, kind):
         notify(create_user(), kind)
 
 
+def test_unknown_kinds_and_tiers_are_refused(moderation_on, changeset, contributor):
+    with pytest.raises(ValueError, match="Unknown"):
+        notify(contributor, "aproved", changeset=changeset)
+    with pytest.raises(ValueError, match="tier"):
+        notify(contributor, Kind.PROMOTED, tier=4)
+
+
 def test_a_malformed_row_still_has_a_message(moderation_on, create_user):
     user = create_user()
     reverted = Notification.objects.create(recipient=user, kind=Kind.REVERTED)
     promoted = Notification.objects.create(recipient=user, kind=Kind.PROMOTED)
+    bad_tier = Notification.objects.create(recipient=user, kind=Kind.DEMOTED, tier=9)
+    unknown = Notification.objects.create(recipient=user, kind="aproved")
 
     assert message(reverted) == "Your change to a change was reverted."
     assert message(promoted) == "You have been promoted to ?."
+    assert message(bad_tier) == "You have been moved down to ?."
+    assert message(unknown) == "Something happened to a change in review."
     response = client_for(user).get(reverse("moderation:notifications"))
     assert response.status_code == HTTPStatus.OK
 
@@ -98,8 +110,8 @@ def test_changeset_messages(changeset, contributor, reviewer, kind, expected):
 @pytest.mark.parametrize(
     ("kind", "tier", "expected"),
     [
-        (Kind.PROMOTED, Tier.T2, "You have been promoted to T2."),
-        (Kind.DEMOTED, Tier.T0, "You have been moved down to T0."),
+        (Kind.PROMOTED, Tier.T2, "You have been promoted to T2: reviewer."),
+        (Kind.DEMOTED, Tier.T0, "You have been moved down to T0: edits held for review."),
     ],
 )
 def test_tier_messages(moderation_on, create_user, kind, tier, expected):
@@ -264,3 +276,33 @@ def test_navbar_has_no_link_for_anonymous_users(moderation_on, client):
     response = client.get("/")
 
     assert reverse("moderation:notifications") not in response.content.decode()
+
+
+def test_a_refused_changeset_page_still_marks_its_notifications_read(
+    changeset, contributor, reviewer, user_at
+):
+    # A reviewer told of a comment on a pending change, then demoted below the tier
+    # that reviews it, can no longer open it.
+    other_reviewer = user_at(Tier.T2)
+    notification = notify(other_reviewer, Kind.COMMENTED, changeset=changeset, actor=contributor)
+    profile = get_profile(other_reviewer)
+    profile.points, profile.accuracy = 0, 100
+    profile.save()
+
+    response = client_for(other_reviewer).get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    notification.refresh_from_db()
+    assert notification.is_read
+
+
+def test_a_refused_changeset_page_marks_only_the_users_own(
+    changeset, contributor, reviewer, user_at
+):
+    notification = notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
+
+    response = client_for(user_at(Tier.T0)).get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    notification.refresh_from_db()
+    assert not notification.is_read
