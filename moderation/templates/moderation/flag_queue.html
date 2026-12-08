@@ -1,0 +1,89 @@
+{% extends parent_template|default:"base.html" %}
+{% load i18n humanize %}
+{% block title %}
+    {% trans "Flags - Metron" %}
+{% endblock title %}
+{% block content %}
+    <header class="block">
+        <p class="mb-2">
+            <a href="{% url 'moderation:queue' %}">
+                <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
+                <span>{% trans "Review queue" %}</span>
+            </a>
+        </p>
+        <h1 class="title">{% trans "Flags" %}</h1>
+        <p class="subtitle is-6">
+            {% blocktrans count counter=paginator.count %}{{ counter }} open flag{% plural %}{{ counter }} open flags{% endblocktrans %}
+        </p>
+    </header>
+    {% if flags %}
+        <div class="box">
+            <div class="table-container">
+                <table class="table is-fullwidth is-hoverable">
+                    <thead>
+                        <tr>
+                            <th>{% trans "Change" %}</th>
+                            <th>{% trans "Flagged" %}</th>
+                            <th>{% trans "Contributor" %}</th>
+                            <th>{% trans "Reviewer" %}</th>
+                            <th>{% trans "Reporter" %}</th>
+                            <th>{% trans "Reason" %}</th>
+                            <th>{% trans "Filed" %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for flag in flags %}
+                            {% with changeset=flag.changeset %}
+                                <tr>
+                                    <td>
+                                        <a href="{% url 'moderation:detail' changeset.pk %}">
+                                            {% if changeset.target %}
+                                                {{ changeset.target }}
+                                            {% elif changeset.object_id %}
+                                                {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
+                                            {% else %}
+                                                {% trans "New object" %}
+                                            {% endif %}
+                                        </a>
+                                        <span class="tag ml-1">{{ changeset.get_status_display }}</span>
+                                    </td>
+                                    <td>{{ flag.get_target_display }}</td>
+                                    <td>
+                                        <a href="{% url 'user-detail' username=changeset.contributor.username %}">{{ changeset.contributor.username }}</a>
+                                    </td>
+                                    <td>
+                                        {% if changeset.reviewer %}
+                                            <a href="{% url 'user-detail' username=changeset.reviewer.username %}">{{ changeset.reviewer.username }}</a>
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if flag.reporter %}
+                                            <a href="{% url 'user-detail' username=flag.reporter.username %}">{{ flag.reporter.username }}</a>
+                                        {% else %}
+                                            {% trans "Deleted user" %}
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ flag.reason|truncatewords:20 }}</td>
+                                    <td>
+                                        <time datetime="{{ flag.created_on|date:'c' }}"
+                                              title="{{ flag.created_on }}">{{ flag.created_on|naturaltime }}</time>
+                                    </td>
+                                </tr>
+                            {% endwith %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    {% else %}
+        <div class="notification is-success">
+            <p>{% trans "No open flags." %}</p>
+        </div>
+    {% endif %}
+{% endblock content %}
+{% block pagination %}
+    {% load pagination_tags %}
+    {% include "comicsdb/partials/pagination.html" %}
+{% endblock %}

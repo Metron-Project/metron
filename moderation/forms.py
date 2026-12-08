@@ -3,7 +3,7 @@ from django.apps import apps
 from django.utils.text import capfirst
 from django.utils.translation import gettext_lazy as _
 
-from moderation.models import ChangeSet, GuidelineIssue, ReviewComment
+from moderation.models import ChangeSet, Flag, GuidelineIssue, ReviewComment
 from moderation.services import ROOT_MODELS
 
 #: The queue's age filter: changes at least this many days old.
@@ -55,3 +55,30 @@ class ReviewCommentForm(forms.ModelForm):
         if not (cleaned.get("body") or "").strip() and not cleaned.get("guideline"):
             raise forms.ValidationError(_("Write a comment or pick a guideline."))
         return cleaned
+
+
+class FlagForm(forms.Form):
+    target = forms.ChoiceField(label=_("What is wrong"), choices=Flag.Target.choices)
+    reason = forms.CharField(
+        label=_("Why"), max_length=2000, widget=forms.Textarea(attrs={"rows": 3})
+    )
+
+    def __init__(self, *args, targets=None, **kwargs):
+        """``targets``: the ``Flag.Target`` values the user may flag, if not all."""
+        super().__init__(*args, **kwargs)
+        if targets is not None:
+            self.fields["target"].choices = [
+                choice for choice in Flag.Target.choices if choice[0] in targets
+            ]
+
+
+class ResolveFlagForm(forms.Form):
+    #: The submit button pressed: "uphold" or "dismiss".
+    decision = forms.ChoiceField(choices=[("uphold", _("Uphold")), ("dismiss", _("Dismiss"))])
+    note = forms.CharField(
+        label=_("Note"),
+        required=False,
+        max_length=2000,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    revert = forms.BooleanField(label=_("Also revert the change"), required=False)

@@ -5,7 +5,11 @@ from moderation import views
 app_name = "moderation"
 urlpatterns = [
     path("", views.ReviewQueueView.as_view(), name="queue"),
+    path("mine/", views.MyContributionsView.as_view(), name="mine"),
+    path("flags/", views.FlagQueueView.as_view(), name="flags"),
+    path("flags/<int:pk>/resolve/", views.ResolveFlagView.as_view(), name="resolve_flag"),
     path("<int:pk>/", views.ChangeSetDetailView.as_view(), name="detail"),
+    path("<int:pk>/flag/", views.FlagView.as_view(), name="flag"),
     path("<int:pk>/approve/", views.ApproveView.as_view(), name="approve"),
     path("<int:pk>/revert/", views.RevertView.as_view(), name="revert"),
     path("<int:pk>/reject/", views.RejectView.as_view(), name="reject"),
