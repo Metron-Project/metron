@@ -24,6 +24,11 @@
                     {% include "moderation/partials/review_notes.html" %}
                 </article>
             {% endfor %}
+            {% if unapplied_hidden %}
+                <p class="is-size-7">
+                    {% blocktrans count counter=unapplied_hidden %}And {{ counter }} older change not applied.{% plural %}And {{ counter }} older changes not applied.{% endblocktrans %}
+                </p>
+            {% endif %}
         </section>
     {% endif %}
     {# History List #}
@@ -37,7 +42,7 @@
                             <th>{% trans "User" %}</th>
                             <th>{% trans "Item" %}</th>
                             <th>{% trans "Change Type" %}</th>
-                            {% if review_enabled %}<th>{% trans "Review" %}</th>{% endif %}
+                            {% if review_enabled %}<th>{% translate "Review" context "noun" %}</th>{% endif %}
                             <th>{% trans "Actions" %}</th>
                         </tr>
                     </thead>
@@ -66,9 +71,9 @@
                                 </td>
                                 {% if review_enabled %}
                                     <td>
-                                        {% if history.review %}
-                                            {% include "moderation/partials/review_status.html" with changeset=history.review %}
-                                        {% endif %}
+                                        {% for changeset in history.reviews %}
+                                            {% include "moderation/partials/review_status.html" %}
+                                        {% endfor %}
                                     </td>
                                 {% endif %}
                                 <td>
@@ -98,16 +103,18 @@
                                     </td>
                                 </tr>
                             {% endif %}
-                            {% if history.show_review_comments and history.review.comments.all %}
-                                <tr>
-                                    <td colspan="{% if review_enabled %}6{% else %}5{% endif %}">
-                                        <div class="content">
-                                            <h4 class="title is-6">{% trans "Review notes:" %}</h4>
-                                            {% include "moderation/partials/review_notes.html" with changeset=history.review %}
-                                        </div>
-                                    </td>
-                                </tr>
-                            {% endif %}
+                            {% for changeset in history.review_notes %}
+                                {% if changeset.comments.all %}
+                                    <tr>
+                                        <td colspan="{% if review_enabled %}6{% else %}5{% endif %}">
+                                            <div class="content">
+                                                <h4 class="title is-6">{% trans "Review notes:" %}</h4>
+                                                {% include "moderation/partials/review_notes.html" %}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                {% endif %}
+                            {% endfor %}
                         {% endfor %}
                     </tbody>
                 </table>

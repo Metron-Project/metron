@@ -671,8 +671,10 @@ systemctl --user list-timers metron-upload-cleanup.timer
 Users can ask for a daily or weekly email listing their unread review notifications
 (**Review notification emails** on their profile). `send_review_digests` sends the ones that
 are due: at most one email per user per day or week, and only when there is something new.
-Each notification is emailed once. Run it once a day; a run that starts up to an hour
-earlier than the day before still counts as a day later.
+Each notification is emailed once. Run it once a day. A run up to 12 hours early still
+counts as a day later, so after a late catch-up run (the timer's `Persistent=true`, after
+downtime) the next on-time run still sends; two runs on the same day can't both send. Runs
+that overlap don't send twice either.
 
 It sends nothing while `MODERATION_ENABLED` is off. Links in the email start with
 `https://metron.cloud`; pass `--base-url` to change that. `--dry-run` lists who would get a

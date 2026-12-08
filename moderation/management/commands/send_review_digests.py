@@ -36,21 +36,19 @@ class Command(BaseCommand):
         base_url = options["base_url"].rstrip("/")
         sent = failed = 0
         for user in digests.due_users(now):
-            items = list(digests.pending(user))
-            if not items:
-                # Nothing new: their period doesn't restart, so the next one is sent as
-                # soon as there is something to send.
-                continue
             if options["dry_run"]:
-                self.stdout.write(f"Would email {user.username}: {len(items)} notification(s)")
+                if count := digests.pending(user).count():
+                    self.stdout.write(f"Would email {user.username}: {count} notification(s)")
                 continue
             try:
-                digests.send_digest(user, items, now, base_url)
+                emailed = digests.send_digest(user, now, base_url)
             except Exception:
                 # One user's failure (a bad address, the mail server) mustn't stop the rest;
                 # their notifications stay unsent, for the next run.
                 LOGGER.exception("Sending the review digest to %s failed", user.username)
                 failed += 1
             else:
-                sent += 1
+                # 0: nothing new (their period doesn't restart, so the next digest goes as
+                # soon as there is something), or another run is sending it.
+                sent += bool(emailed)
         self.stdout.write(f"Sent {sent} review digest(s); {failed} failed.")

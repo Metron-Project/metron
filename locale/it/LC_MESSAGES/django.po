@@ -8787,6 +8787,18 @@ msgid "Submitted by %(contributor)s, %(created)s"
 msgstr "Inviata da %(contributor)s, %(created)s"
 
 #: comicsdb/templates/comicsdb/history_list.html
+msgctxt "noun"
+msgid "Review"
+msgstr "Revisione"
+
+#: comicsdb/templates/comicsdb/history_list.html
+#, python-format
+msgid "And %(counter)s older change not applied."
+msgid_plural "And %(counter)s older changes not applied."
+msgstr[0] "E %(counter)s modifica precedente non applicata."
+msgstr[1] "E altre %(counter)s modifiche precedenti non applicate."
+
+#: comicsdb/templates/comicsdb/history_list.html
 msgid "Review notes:"
 msgstr "Note di revisione:"
 

@@ -10,6 +10,7 @@ from django.core.management import call_command
 from django.urls import reverse
 from django.utils import timezone
 
+from moderation import digests
 from moderation.digests import due_users
 from moderation.models import Notification, Tier
 from moderation.notifications import notify
@@ -46,10 +47,12 @@ def run(*args):
     [
         (ReviewDigest.OFF, None, False),
         (ReviewDigest.DAILY, None, True),
-        (ReviewDigest.DAILY, timedelta(hours=23, minutes=30), True),
-        (ReviewDigest.DAILY, timedelta(hours=22), False),
+        # Up to 12 hours early still counts: e.g. the day after a late catch-up run.
+        (ReviewDigest.DAILY, timedelta(hours=19), True),
+        (ReviewDigest.DAILY, timedelta(hours=12), True),
+        (ReviewDigest.DAILY, timedelta(hours=11), False),
+        (ReviewDigest.WEEKLY, timedelta(days=6, hours=12), True),
         (ReviewDigest.WEEKLY, timedelta(days=6), False),
-        (ReviewDigest.WEEKLY, timedelta(days=7), True),
     ],
 )
 def test_who_is_due(moderation_on, create_user, digest, last_sent, due):
@@ -220,3 +223,31 @@ def test_leaving_the_setting_out_keeps_it(moderation_on, create_user):
     user.refresh_from_db()
     assert user.bio == "New bio"
     assert user.review_digest == ReviewDigest.DAILY
+
+
+def test_overlapping_runs_send_one_digest(subscriber, mailoutbox):
+    user = subscriber()
+    now = timezone.now()
+    # Another run has claimed this user's digest, and is sending it.
+    assert digests._claim(user, now) is not None
+
+    run()
+
+    assert not mailoutbox
+    assert digests.send_digest(user, now, "https://metron.cloud") == 0
+
+
+def test_the_digest_is_claimed_before_it_is_sent(subscriber):
+    user = subscriber()
+    marked_when_sent = []
+
+    def send(email, *args, **kwargs):
+        marked_when_sent.append(
+            not Notification.objects.filter(recipient=user, emailed_at__isnull=True).exists()
+        )
+        return 1
+
+    with patch.object(EmailMultiAlternatives, "send", send):
+        run()
+
+    assert marked_when_sent == [True]

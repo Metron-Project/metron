@@ -22,38 +22,77 @@ from users.models import CustomUser, ReviewDigest
 
 #: How long each digest setting waits between emails.
 PERIODS = {ReviewDigest.DAILY: timedelta(days=1), ReviewDigest.WEEKLY: timedelta(days=7)}
-#: Slack, so a daily job that starts a little earlier than the day before still sends.
-SLACK = timedelta(hours=1)
+#: Slack, so a run that comes early still counts: e.g. the day after a late catch-up run
+#: (a timer's ``Persistent=true`` after downtime), the on-time run still sends. Short of
+#: the shortest period, so two runs on one day can't both send.
+SLACK = timedelta(hours=12)
 
 
-def due_users(now):
-    """The active users with an email address whose digest is due at ``now``."""
+def _due(now):
     due = Q()
     for frequency, period in PERIODS.items():
         cutoff = now - period + SLACK
         due |= Q(review_digest=frequency) & (
             Q(review_digest_sent_at__isnull=True) | Q(review_digest_sent_at__lte=cutoff)
         )
-    return CustomUser.objects.filter(due, is_active=True).exclude(email="").order_by("pk")
+    return due
+
+
+def due_users(now):
+    """The active users with an email address whose digest is due at ``now``."""
+    return CustomUser.objects.filter(_due(now), is_active=True).exclude(email="").order_by("pk")
 
 
 def pending(user):
     """``user``'s notifications for a digest: unread, not yet emailed, and showable."""
-    return (
-        notifications.unread(user)
-        .filter(emailed_at__isnull=True)
-        .select_related("actor", "changeset__content_type")
-        .order_by("created_on", "pk")
-    )
+    return notifications.unread(user).filter(emailed_at__isnull=True).order_by("created_on", "pk")
 
 
-def send_digest(user, items, now, base_url):
-    """Email ``user`` the notifications ``items`` and mark them emailed.
+def _claim(user, now):
+    """Claim ``user``'s digest for this run: mark their pending notifications emailed and
+    the digest sent, in a short transaction of its own.
 
-    Worded in the site's language, as the site's other emails are. The notifications
-    are marked before sending, in one transaction with it, so a failed send leaves them
-    for the next digest.
+    Rows another run has locked are skipped, and the user must still be due once locked,
+    so two overlapping runs can't both send it. Nothing is held locked while the email
+    goes out.
+
+    Returns:
+        The claimed notifications' pks and the user's previous ``review_digest_sent_at``,
+        or ``None`` if there is nothing to send.
     """
+    with transaction.atomic():
+        # Evaluated, so the lock is taken: exists() would drop FOR UPDATE.
+        locked = list(
+            CustomUser.objects.select_for_update(skip_locked=True)
+            .filter(_due(now), pk=user.pk)
+            .values_list("review_digest_sent_at", flat=True)
+        )
+        if not locked:
+            return None
+        previous = locked[0]
+        pks = list(
+            pending(user)
+            .select_for_update(skip_locked=True, of=("self",))
+            .values_list("pk", flat=True)
+        )
+        if not pks:
+            return None
+        Notification.objects.filter(pk__in=pks).update(emailed_at=now)
+        CustomUser.objects.filter(pk=user.pk).update(review_digest_sent_at=now)
+    return pks, previous
+
+
+def _release(user, pks, now, previous):
+    """Undo ``_claim`` after a failed send, so the next run sends them."""
+    with transaction.atomic():
+        Notification.objects.filter(pk__in=pks, emailed_at=now).update(emailed_at=None)
+        CustomUser.objects.filter(pk=user.pk, review_digest_sent_at=now).update(
+            review_digest_sent_at=previous
+        )
+
+
+def _email(user, items, base_url):
+    """The digest email of ``items``, worded in the site's language as its other emails are."""
     with translation.override(settings.LANGUAGE_CODE):
         context = {
             "user": user,
@@ -72,7 +111,31 @@ def send_digest(user, items, now, base_url):
         html = render_to_string("moderation/emails/review_digest.html", context)
     email = EmailMultiAlternatives(subject=subject, body=text, to=[user.email])
     email.attach_alternative(html, "text/html")
-    with transaction.atomic():
-        Notification.objects.filter(pk__in=[item.pk for item in items]).update(emailed_at=now)
-        CustomUser.objects.filter(pk=user.pk).update(review_digest_sent_at=now)
-        email.send()
+    return email
+
+
+def send_digest(user, now, base_url):
+    """Email ``user`` their digest, if they still have one due.
+
+    Claimed first (``_claim``), then sent with no transaction open; a failed send
+    releases the claim and raises.
+
+    Returns:
+        How many notifications were emailed: 0 if there was nothing to send, or another
+        run is sending it.
+    """
+    claimed = _claim(user, now)
+    if claimed is None:
+        return 0
+    pks, previous = claimed
+    items = list(
+        Notification.objects.filter(pk__in=pks)
+        .select_related("actor", "changeset__content_type")
+        .order_by("created_on", "pk")
+    )
+    try:
+        _email(user, items, base_url).send()
+    except BaseException:
+        _release(user, pks, now, previous)
+        raise
+    return len(items)
