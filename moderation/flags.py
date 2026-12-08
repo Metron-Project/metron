@@ -11,7 +11,6 @@ wrong change that was approved can be reverted with it, or later on
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.utils import timezone, translation
 from django.utils.translation import gettext as _
 
@@ -34,8 +33,10 @@ def can_flag(user):
     return user.is_superuser or effective_tier(user) >= Tier.T1
 
 
-def flaggable_targets(user, changeset):
+def flaggable_targets(user, changeset, *, ignore_taken=False):
     """What of ``changeset`` ``user`` may flag as wrong now: a list of ``Flag.Target``.
+
+    ``ignore_taken``: as if nothing on it were flagged, to tell why there is nothing.
 
     - The change, once approved, unless it is the user's own.
     - The review decision, once made, unless the user made it or is the contributor of
@@ -48,10 +49,14 @@ def flaggable_targets(user, changeset):
     """
     if not can_flag(user) or changeset.content_type.model_class() is None:
         return []
-    taken = set(
-        Flag.objects.filter(changeset=changeset)
-        .exclude(upheld=False)
-        .values_list("target", flat=True)
+    taken = (
+        set()
+        if ignore_taken
+        else set(
+            Flag.objects.filter(changeset=changeset)
+            .exclude(upheld=False)
+            .values_list("target", flat=True)
+        )
     )
     targets = []
     is_contributor = user.pk == changeset.contributor_id
@@ -74,9 +79,10 @@ def flaggable_targets(user, changeset):
 
 
 def refusal(user, changeset):
-    """Why ``user`` can't flag ``changeset`` (``flaggable_targets`` is empty)."""
-    standing = changeset.flags.filter(Q(upheld__isnull=True) | Q(upheld=True))
-    if can_flag(user) and standing.exists():
+    """Why ``user`` can't flag ``changeset`` (``flaggable_targets`` is empty): what they
+    could flag is flagged already, or there is nothing they could flag.
+    """
+    if flaggable_targets(user, changeset, ignore_taken=True):
         return _("This has already been flagged.")
     return _("You can't flag this.")
 
@@ -121,6 +127,9 @@ def can_resolve(user, flag):
     if not conf.enabled() or not user.is_authenticated or not flag.is_open:
         return False
     changeset = flag.changeset
+    if changeset.content_type.model_class() is None:
+        # Its model is gone: nobody can see the change to judge it (resolvable_flags).
+        return False
     involved = {flag.reporter_id, changeset.contributor_id, changeset.reviewer_id}
     if user.pk in involved:
         return False
@@ -209,6 +218,8 @@ def _apply_penalties(flag, changeset):
             changeset,
         )
         return
+    # Two profiles change: lock them in one order (see scoring.lock_profiles).
+    scoring.lock_profiles(changeset.reviewer, changeset.contributor)
     if changeset.reviewer is not None:
         scoring.penalize(
             changeset.reviewer,
@@ -272,7 +283,14 @@ def resolve(flag, resolver, *, upheld, note="", revert=False):
             # on every path: the order a review locks them in, so two resolutions of
             # the same flag can't deadlock.
             if revert:
-                warnings = review.revert_approved(changeset, resolver)
+                try:
+                    warnings = review.revert_approved(changeset, resolver)
+                except review.ReviewError:
+                    # Another resolver may have upheld it, reverting the change, while
+                    # this one waited for the locks: say so, not why it can't revert.
+                    if not Flag.objects.get(pk=flag.pk).is_open:
+                        raise FlagError(_("This flag has already been resolved.")) from None
+                    raise
             ChangeSet.objects.select_for_update(of=("self",)).filter(pk=changeset.pk).first()
             locked = Flag.objects.select_for_update(of=("self",)).get(pk=flag.pk)
             if not locked.is_open:

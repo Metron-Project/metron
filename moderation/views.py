@@ -21,11 +21,10 @@ from django_htmx.http import HttpResponseClientRefresh
 from comicsdb.models import Issue
 from moderation import conf, diff, flags, held, review, scoring
 from moderation.forms import FlagForm, QueueFilterForm, ResolveFlagForm, ReviewCommentForm
-from moderation.models import ChangeSet, Flag, ReviewComment, ScoreEvent
+from moderation.models import ChangeSet, ContributorProfile, Flag, ReviewComment, ScoreEvent
 from moderation.services import (
     can_review,
     effective_tier,
-    get_profile,
     is_reviewer,
     reviewable_changesets,
     root_content_types,
@@ -487,7 +486,11 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
-        profile = get_profile(user)
+        # A read: don't create a profile for someone who has never been scored. One that
+        # doesn't exist yet scores like a new one.
+        profile = ContributorProfile.objects.filter(user=user).first() or ContributorProfile(
+            user=user
+        )
         tier = effective_tier(user)
         ledger = list(
             ScoreEvent.objects.filter(user=user)

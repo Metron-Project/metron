@@ -7,7 +7,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
 from moderation.flags import file_flag
-from moderation.models import ChangeSet, Flag, ReviewComment, ScoreEvent, Tier
+from moderation.models import ChangeSet, ContributorProfile, Flag, ReviewComment, ScoreEvent, Tier
 from moderation.review import add_comment, approve
 from moderation.services import get_profile
 from tests.moderation.helpers import changeset_for, client_for
@@ -350,3 +350,14 @@ def test_ledger_says_when_older_entries_are_hidden(moderation_on, create_user):
     assert len(over.context["ledger"]) == 50
     assert over.context["ledger_truncated"]
     assert "The newest 50 entries." in over.content.decode()
+
+
+def test_my_contributions_does_not_create_a_profile(moderation_on, create_user):
+    user = create_user()
+
+    response = client_for(user).get(reverse("moderation:mine"))
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["profile"].points == 0
+    assert response.context["tier"] == Tier.T0
+    assert not ContributorProfile.objects.filter(user=user).exists()

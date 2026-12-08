@@ -8338,7 +8338,12 @@ msgstr "La modifica era sbagliata"
 msgid "The review decision was wrong"
 msgstr "La decisione di revisione era sbagliata"
 
-#: moderation/models.py moderation/templates/moderation/partials/flags.html
+#: moderation/models.py
+msgid "Flag"
+msgstr "Segnalazione"
+
+#: moderation/templates/moderation/partials/flags.html
+msgctxt "verb"
 msgid "Flag"
 msgstr "Segnala"
 

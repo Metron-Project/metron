@@ -52,6 +52,15 @@ def _locked_profile(user):
     return ContributorProfile.objects.select_for_update().get(pk=profile.pk)
 
 
+def lock_profiles(*users):
+    """Lock the profiles of ``users`` (``None`` is skipped), by pk: a transaction that
+    changes more than one profile takes them in this order first, so two such
+    transactions can't deadlock taking them in opposite orders.
+    """
+    pks = [get_profile(user).pk for user in users if user is not None]
+    list(ContributorProfile.objects.select_for_update().filter(pk__in=pks).order_by("pk"))
+
+
 def award_points(user, points, changeset=None):
     """Give ``user`` ``points`` for an approved review, with the accuracy bonus they earn.
 

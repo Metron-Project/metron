@@ -8,11 +8,12 @@ import pytest
 from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import translation
 
 from comicsdb.models import Issue
-from moderation import conf, held
+from moderation import conf, held, review
 from moderation.flags import (
     UNIQUE_FLAG,
     FlagError,
@@ -20,6 +21,7 @@ from moderation.flags import (
     can_revert_flagged,
     file_flag,
     flaggable_targets,
+    refusal,
     resolvable_flags,
     resolve,
     revert_flagged,
@@ -526,3 +528,62 @@ def test_migration_dismisses_duplicate_flags(approved_change, reporter, user_at)
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     with connection.schema_editor() as editor:
         editor.add_constraint(Flag, constraint)
+
+
+def test_losing_a_race_to_resolve_with_revert_says_already_resolved(
+    approved_change, reporter, resolver, user_at
+):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    real_revert = review.revert_approved
+
+    def other_resolver_wins(changeset, user):
+        # Another resolver upholds it, reverting the change, while this one waits.
+        Flag.objects.filter(pk=flag.pk).update(upheld=True)
+        ChangeSet.objects.filter(pk=changeset.pk).update(status=ChangeSet.Status.REVERTED)
+        return real_revert(changeset, user)
+
+    with (
+        patch.object(review, "revert_approved", other_resolver_wins),
+        pytest.raises(FlagError, match="already been resolved"),
+    ):
+        resolve(flag, user_at(Tier.T3), upheld=True, revert=True)
+
+
+def test_flags_on_a_changeset_whose_model_is_gone_cannot_be_resolved(
+    approved_change, reporter, resolver
+):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    flag = Flag.objects.select_related("changeset__content_type").get(pk=flag.pk)
+
+    with patch.object(type(flag.changeset.content_type), "model_class", return_value=None):
+        assert not can_resolve(resolver, flag)
+
+
+def test_decision_penalties_lock_both_profiles_in_one_order(
+    approved_change, reporter, resolver, reviewer
+):
+    flag = file_flag(approved_change, reporter, DECISION, "Should not have been approved")
+
+    with CaptureQueriesContext(connection) as queries:
+        resolve(flag, resolver, upheld=True)
+
+    profile_locks = [
+        q["sql"]
+        for q in queries.captured_queries
+        if "moderation_contributorprofile" in q["sql"] and "FOR UPDATE" in q["sql"]
+    ]
+    # The first takes both, by pk, before either is changed.
+    assert " IN (" in profile_locks[0]
+    assert "ORDER BY" in profile_locks[0]
+
+
+def test_refusal_says_already_flagged_only_to_those_who_could_flag_it(
+    approved_change, reporter, user_at
+):
+    file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    file_flag(approved_change, reporter, DECISION, "Wrong decision")
+
+    assert refusal(user_at(Tier.T1), approved_change) == "This has already been flagged."
+    # The contributor could flag neither.
+    assert refusal(approved_change.contributor, approved_change) == "You can't flag this."
+    assert refusal(user_at(Tier.T0), approved_change) == "You can't flag this."
