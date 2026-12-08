@@ -1,8 +1,11 @@
 """Flagging approved changes and review decisions, and resolving the flags (#712)."""
 
 from http import HTTPStatus
+from unittest.mock import patch
 
 import pytest
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.urls import reverse
 
 from comicsdb.models import Issue
@@ -10,10 +13,12 @@ from moderation import conf, held
 from moderation.flags import (
     FlagError,
     can_resolve,
+    can_revert_flagged,
     file_flag,
     flaggable_targets,
     resolvable_flags,
     resolve,
+    revert_flagged,
 )
 from moderation.models import ChangeSet, Flag, ReviewComment, ScoreEvent, Tier
 from moderation.review import approve, reject, revert_changeset
@@ -322,17 +327,21 @@ def test_demoted_contributors_edits_are_held_again(approved_change, issue, repor
     assert held_change.status == ChangeSet.Status.PENDING
 
 
-def test_contributor_cannot_appeal_an_approval_reverted_by_a_flag(
-    approved_change, reporter, resolver, user_at
+def test_no_decision_flag_once_reverted_after_a_flag(
+    approved_change, reporter, resolver, reviewer, user_at
 ):
     flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
     resolve(flag, resolver, upheld=True, revert=True)
     approved_change.refresh_from_db()
     assert approved_change.status == ChangeSet.Status.REVERTED
+    # Who reverted it is recorded; the reviewer is still who approved it.
+    assert approved_change.reverted_by == resolver
+    assert approved_change.reverted_at is not None
+    assert approved_change.reviewer == reviewer
 
-    # The approval it was can still be flagged by others, but not by its contributor.
+    # Its status no longer says what the reviewer decided, so nobody flags the decision.
     assert flaggable_targets(approved_change.contributor, approved_change) == []
-    assert flaggable_targets(user_at(Tier.T1), approved_change) == [DECISION]
+    assert flaggable_targets(user_at(Tier.T1), approved_change) == []
 
 
 def test_contributor_can_appeal_a_reviewers_revert(issue, reviewer, website_request):
@@ -375,3 +384,85 @@ def test_a_decision_flag_cannot_revert(approved_change, issue, reporter, resolve
     assert flag.is_open
     issue.refresh_from_db()
     assert issue.desc == "Wrong description"
+
+
+# Reverting after a flag was upheld without a revert.
+
+
+def test_a_change_upheld_without_revert_can_be_reverted_later(
+    approved_change, issue, reporter, resolver, user_at
+):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    resolve(flag, resolver, upheld=True)
+    other_resolver = user_at(Tier.T3)
+    assert can_revert_flagged(other_resolver, approved_change)
+
+    revert_flagged(approved_change, other_resolver)
+
+    issue.refresh_from_db()
+    assert issue.desc == ""
+    assert approved_change.status == ChangeSet.Status.REVERTED
+    assert approved_change.reverted_by == other_resolver
+    # The flag carried the penalty: no more for the revert.
+    assert ScoreEvent.objects.filter(accuracy_delta__lt=0).count() == 1
+    assert not can_revert_flagged(other_resolver, approved_change)
+
+
+def test_reverting_later_needs_an_upheld_change_flag(
+    approved_change, reporter, resolver, reviewer, user_at
+):
+    assert not can_revert_flagged(resolver, approved_change)
+    with pytest.raises(FlagError):
+        revert_flagged(approved_change, resolver)
+    # A dismissed one doesn't count, nor an upheld decision flag.
+    resolve(file_flag(approved_change, reporter, CHANGE, "Wrong"), resolver, upheld=False)
+    resolve(file_flag(approved_change, reporter, DECISION, "Wrong"), resolver, upheld=True)
+    assert not can_revert_flagged(resolver, approved_change)
+
+
+def test_reverting_later_is_for_resolvers_not_party_to_it(
+    approved_change, reporter, resolver, reviewer, user_at
+):
+    resolve(file_flag(approved_change, reporter, CHANGE, "Wrong"), resolver, upheld=True)
+
+    assert not can_revert_flagged(user_at(Tier.T2), approved_change)
+    for party in (reviewer, approved_change.contributor):
+        profile = get_profile(party)
+        profile.points, profile.accuracy = 50_000, 100
+        profile.save()
+        assert not can_revert_flagged(party, approved_change)
+
+
+# Edge cases.
+
+
+def test_resolving_a_resolved_flag_says_so(approved_change, reporter, resolver, user_at):
+    flag = file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    stale = Flag.objects.get(pk=flag.pk)
+    resolve(flag, resolver, upheld=False)
+
+    with pytest.raises(FlagError, match="already been resolved"):
+        resolve(stale, user_at(Tier.T3), upheld=True, revert=True)
+
+
+def test_nothing_to_flag_when_the_model_is_gone(approved_change, reporter):
+    with patch.object(type(approved_change.content_type), "model_class", return_value=None):
+        assert flaggable_targets(reporter, approved_change) == []
+
+
+def test_clean_refuses_a_second_open_flag(approved_change, reporter, user_at):
+    file_flag(approved_change, reporter, CHANGE, "Wrong description")
+    second = Flag(
+        changeset=approved_change, target=CHANGE, reporter=user_at(Tier.T1), reason="Again"
+    )
+
+    with pytest.raises(ValidationError, match="already flagged"):
+        second.full_clean()
+
+
+def test_other_integrity_errors_are_not_reported_as_duplicates(approved_change, reporter):
+    with (
+        patch.object(Flag.objects, "create", side_effect=IntegrityError("fk violation")),
+        pytest.raises(IntegrityError),
+    ):
+        file_flag(approved_change, reporter, CHANGE, "Wrong description")

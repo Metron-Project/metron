@@ -11,8 +11,18 @@
         <p class="block">
             {% url 'user-detail' username=changeset.reviewer.username as reviewer_url %}
             {% blocktrans with reviewer=changeset.reviewer.username reviewed=changeset.reviewed_at|naturaltime %}Reviewed by <a href="{{ reviewer_url }}">{{ reviewer }}</a>, {{ reviewed }}{% endblocktrans %}
-            {% if changeset.status == "approved" %}
+            {% if changeset.status == "approved" or changeset.reverted_at %}
                 {% blocktrans count counter=changeset.points_awarded %}({{ counter }} point){% plural %}({{ counter }} points){% endblocktrans %}
+            {% endif %}
+        </p>
+    {% endif %}
+    {% if changeset.reverted_at %}
+        <p class="block">
+            {% if changeset.reverted_by %}
+                {% url 'user-detail' username=changeset.reverted_by.username as reverter_url %}
+                {% blocktrans with reverter=changeset.reverted_by.username reverted=changeset.reverted_at|naturaltime %}Approved, then reverted by <a href="{{ reverter_url }}">{{ reverter }}</a> after a flag was upheld, {{ reverted }}{% endblocktrans %}
+            {% else %}
+                {% blocktrans with reverted=changeset.reverted_at|naturaltime %}Approved, then reverted after a flag was upheld, {{ reverted }}{% endblocktrans %}
             {% endif %}
         </p>
     {% endif %}

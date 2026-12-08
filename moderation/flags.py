@@ -5,7 +5,8 @@ T1 contributors and up may flag; T3 contributors and site admins resolve flags. 
 upheld flag costs accuracy: the contributor's (``PENALTY_FLAGGED_CHANGE``) for a wrong
 change, the reviewer's (``PENALTY_FLAGGED_DECISION``) for a wrong decision. A wrong
 rejection or revert also gives the contributor back the accuracy it cost them, and a
-wrong change that was approved can be reverted with it.
+wrong change that was approved can be reverted with it, or later on
+(``revert_flagged``).
 """
 
 from django.db import IntegrityError, transaction
@@ -15,6 +16,9 @@ from django.utils.translation import gettext as _
 from moderation import conf, review, scoring
 from moderation.models import REVIEWED_STATUSES, ChangeSet, Flag, ReviewComment, ScoreEvent, Tier
 from moderation.services import effective_tier, root_content_types
+
+#: The constraint a flag on something already flagged breaks.
+UNIQUE_FLAG = "one_open_or_upheld_flag_per_target"
 
 
 class FlagError(Exception):
@@ -33,27 +37,22 @@ def flaggable_targets(user, changeset):
 
     - The change, once approved, unless it is the user's own.
     - The review decision, once made, unless the user made it or is the contributor of
-      an approved change (who has nothing to appeal). A change reverted by an upheld
-      flag was still approved: its reviewer's decision was to approve it, so its
-      contributor can't appeal that either.
+      an approved change (who has nothing to appeal). Not once an approved change has
+      been reverted after a flag (``reverted_at``): its status no longer says what its
+      reviewer decided, and the revert was a resolver's, not the reviewer's.
 
-    Neither while a flag on it is open, or once one has been upheld.
+    Neither while a flag on it is open, or once one has been upheld, nor on a changeset
+    whose model no longer exists, which no resolver would be shown.
     """
-    if not can_flag(user):
+    if not can_flag(user) or changeset.content_type.model_class() is None:
         return []
-    standing = set(
+    taken = set(
         Flag.objects.filter(changeset=changeset)
         .exclude(upheld=False)
-        .values_list("target", "upheld")
+        .values_list("target", flat=True)
     )
-    taken = {target for target, _upheld in standing}
     targets = []
     is_contributor = user.pk == changeset.contributor_id
-    # A change flag can only be filed on an approved change, so one upheld on a reverted
-    # changeset means it was approved, then reverted with the flag.
-    was_approved = changeset.status == ChangeSet.Status.APPROVED or (
-        changeset.status == ChangeSet.Status.REVERTED and (Flag.Target.CHANGE, True) in standing
-    )
     if (
         changeset.status == ChangeSet.Status.APPROVED
         and not is_contributor
@@ -63,8 +62,9 @@ def flaggable_targets(user, changeset):
     if (
         changeset.status in REVIEWED_STATUSES
         and changeset.reviewer_id is not None
+        and changeset.reverted_at is None
         and user.pk != changeset.reviewer_id
-        and not (is_contributor and was_approved)
+        and not (is_contributor and changeset.status == ChangeSet.Status.APPROVED)
         and Flag.Target.DECISION not in taken
     ):
         targets.append(Flag.Target.DECISION)
@@ -83,13 +83,19 @@ def file_flag(changeset, reporter, target, reason):
     try:
         with transaction.atomic():
             # Locked, so its status can't change between the check and the flag.
-            locked = ChangeSet.objects.select_for_update(of=("self",)).get(pk=changeset.pk)
+            locked = (
+                ChangeSet.objects.select_for_update(of=("self",))
+                .select_related("content_type")
+                .get(pk=changeset.pk)
+            )
             if target not in flaggable_targets(reporter, locked):
                 raise FlagError(_("You can't flag this."))
             return Flag.objects.create(
                 changeset=locked, target=target, reporter=reporter, reason=reason
             )
     except IntegrityError as exc:
+        if UNIQUE_FLAG not in str(exc):
+            raise
         # Someone else flagged the same thing at the same moment.
         raise FlagError(_("This has already been flagged.")) from exc
 
@@ -137,6 +143,43 @@ def can_revert(flag):
     it is still approved.
     """
     return flag.target == Flag.Target.CHANGE and review.can_revert_approved(flag.changeset)
+
+
+def can_revert_flagged(user, changeset):
+    """Whether ``user`` may revert ``changeset`` now, after a flag on the change was
+    upheld without reverting it: resolvers, except its contributor and reviewer.
+    """
+    if not can_resolve_any(user) or not review.can_revert_approved(changeset):
+        return False
+    if user.pk in {changeset.contributor_id, changeset.reviewer_id}:
+        return False
+    return changeset.flags.filter(target=Flag.Target.CHANGE, upheld=True).exists()
+
+
+def revert_flagged(changeset, user):
+    """Revert an approved change a flag was upheld on, which wasn't reverted then (the
+    resolver left it, or the revert was refused at the time). Costs nothing more: the
+    flag carried the penalty.
+
+    Returns:
+        Warnings from the revert about anything that couldn't be put back exactly.
+
+    Raises:
+        FlagError: ``user`` can't revert it, or the revert was refused.
+    """
+    try:
+        with review.lock_conflicts_reported(), transaction.atomic():
+            current = ChangeSet.objects.select_related("content_type").get(pk=changeset.pk)
+            if not can_revert_flagged(user, current):
+                raise FlagError(_("You can't revert this change."))
+            warnings = review.revert_approved(current, user)
+            ReviewComment.objects.create(
+                changeset=current, author=user, body=_("The change has been reverted.")
+            )
+    except review.ReviewError as exc:
+        raise FlagError(str(exc)) from exc
+    changeset.refresh_from_db()
+    return warnings
 
 
 def _apply_penalties(flag, changeset):
@@ -199,12 +242,17 @@ def resolve(flag, resolver, *, upheld, note="", revert=False):
     try:
         with review.lock_conflicts_reported(), transaction.atomic():
             current = Flag.objects.select_related("changeset__content_type").get(pk=flag.pk)
+            if not current.is_open:
+                raise FlagError(_("This flag has already been resolved."))
             if not can_resolve(resolver, current):
                 raise FlagError(_("You can't resolve this flag."))
             changeset = current.changeset
+            # The changed objects (when reverting), then the changeset, then the flag,
+            # on every path: the order a review locks them in, so two resolutions of
+            # the same flag can't deadlock.
             if revert:
-                # Objects and changeset first, in the order a review locks them.
                 warnings = review.revert_approved(changeset, resolver)
+            ChangeSet.objects.select_for_update(of=("self",)).filter(pk=changeset.pk).first()
             locked = Flag.objects.select_for_update(of=("self",)).get(pk=flag.pk)
             if not locked.is_open:
                 raise FlagError(_("This flag has already been resolved."))

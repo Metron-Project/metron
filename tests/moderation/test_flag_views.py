@@ -273,3 +273,49 @@ def test_pages_skip_changesets_whose_model_is_gone(moderation_on, stale_changese
     assert flag_queue.status_code == HTTPStatus.OK
     assert not flag_queue.context["flags"]
     assert queue.context["open_flags"] == 0
+
+
+def test_admin_refuses_a_second_open_flag(approved_change, user_at, create_user):
+    file_flag(approved_change, user_at(Tier.T1), Flag.Target.CHANGE, "Wrong")
+    admin = create_user(is_superuser=True, is_staff=True)
+
+    response = client_for(admin).post(
+        reverse("admin:moderation_flag_add"),
+        {"changeset": approved_change.pk, "target": Flag.Target.CHANGE, "reason": "Again"},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert "already flagged" in response.content.decode()
+    assert Flag.objects.count() == 1
+
+
+def test_revert_later_through_the_page(approved_change, issue, user_at):
+    flag = file_flag(approved_change, user_at(Tier.T1), Flag.Target.CHANGE, "Wrong")
+    resolver = user_at(Tier.T3)
+    client = client_for(resolver)
+    client.post(reverse("moderation:resolve_flag", args=[flag.pk]), {"decision": "uphold"})
+    page = client.get(reverse("moderation:detail", args=[approved_change.pk]))
+    assert page.context["can_revert_flagged"]
+
+    client.post(reverse("moderation:revert_flagged", args=[approved_change.pk]))
+
+    approved_change.refresh_from_db()
+    assert approved_change.status == ChangeSet.Status.REVERTED
+    page = client.get(reverse("moderation:detail", args=[approved_change.pk]))
+    content = page.content.decode()
+    assert "Approved, then reverted by" in content
+    assert resolver.username in content
+
+
+def test_revert_later_refused_for_others(approved_change, user_at):
+    flag = file_flag(approved_change, user_at(Tier.T1), Flag.Target.CHANGE, "Wrong")
+    client_for(user_at(Tier.T3)).post(
+        reverse("moderation:resolve_flag", args=[flag.pk]), {"decision": "uphold"}
+    )
+
+    client_for(user_at(Tier.T2)).post(
+        reverse("moderation:revert_flagged", args=[approved_change.pk])
+    )
+
+    approved_change.refresh_from_db()
+    assert approved_change.status == ChangeSet.Status.APPROVED

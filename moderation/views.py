@@ -107,13 +107,17 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
 
 
 class ChangeSetMixin(ModerationEnabledMixin, LoginRequiredMixin):
-    """Loads the changeset; only its contributor and those who may review its model can
-    see it.
+    """Loads the changeset, for those who may see it (``review.can_view``): its
+    contributor and reviewer, those who may review its model, and, once it has been
+    reviewed, anyone who may flag it. Views that act on it check their own permission
+    as well (e.g. ``review.can_comment``, ``can_review``).
     """
 
     def get_changeset(self):
         changeset = get_object_or_404(
-            ChangeSet.objects.select_related("contributor", "content_type", "reviewer"),
+            ChangeSet.objects.select_related(
+                "contributor", "content_type", "reviewer", "reverted_by"
+            ),
             pk=self.kwargs["pk"],
         )
         if not review.can_view(self.request.user, changeset):
@@ -172,6 +176,7 @@ def flags_context(changeset, user, flag_form=None):
     return {
         "flags": changeset_flags,
         "flag_form": flag_form or (FlagForm(targets=targets) if targets else None),
+        "can_revert_flagged": flags.can_revert_flagged(user, changeset),
     }
 
 
@@ -405,6 +410,22 @@ class ResolveFlagView(ModerationEnabledMixin, LoginRequiredMixin, View):
         return redirect("moderation:detail", pk=flag.changeset_id)
 
 
+class RevertFlaggedView(ChangeSetMixin, View):
+    """POST: revert an approved change a flag was upheld on, which wasn't reverted then."""
+
+    def post(self, request, pk):
+        changeset = self.get_changeset()
+        try:
+            warnings = flags.revert_flagged(changeset, request.user)
+        except flags.FlagError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, _("Reverted."))
+            for warning in warnings:
+                messages.warning(request, warning)
+        return redirect("moderation:detail", pk=changeset.pk)
+
+
 class FlagQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTestMixin, ListView):
     """Open flags the user may resolve, oldest first."""
 
@@ -449,7 +470,7 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
             ChangeSet.objects.filter(
                 contributor=self.request.user, content_type__in=root_content_types()
             )
-            .select_related("content_type", "reviewer")
+            .select_related("content_type", "reviewer", "reverted_by")
             .prefetch_related(
                 TARGET_PREFETCH,
                 Prefetch(

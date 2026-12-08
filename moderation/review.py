@@ -270,7 +270,7 @@ def revert_approved(changeset, user):
     """Undo an approved change (see ``moderation.revert``), live or held, e.g. once a
     flag on it is upheld. Costs nothing here: the flag carries the penalty. The
     changeset keeps its reviewer, who approved it, and its points, which are never
-    taken away.
+    taken away; ``user`` is recorded as ``reverted_by``.
 
     Must run inside the caller's transaction, which it locks the changed objects and the
     changeset in, in the order a review does.
@@ -302,7 +302,9 @@ def revert_approved(changeset, user):
     # about that); those it uploaded are now unused.
     files.cleanup(objects, approved=False)
     locked.status = ChangeSet.Status.REVERTED
-    locked.save(update_fields=["status", "modified"])
+    locked.reverted_by = user
+    locked.reverted_at = timezone.now()
+    locked.save(update_fields=["status", "reverted_by", "reverted_at", "modified"])
     changeset.refresh_from_db()
     return warnings
 

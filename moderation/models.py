@@ -96,6 +96,16 @@ class ChangeSet(models.Model):
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
     points_awarded = models.PositiveIntegerField(default=0)
+    #: Who reverted the change after it was approved (an upheld flag), and when. The
+    #: ``reviewer`` is still the one who approved it.
+    reverted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reverted_changesets",
+    )
+    reverted_at = models.DateTimeField(null=True, blank=True)
 
     # Held changes.
     #: ``moderation.handlers`` key of the form to replay, e.g. "issue.update".
@@ -269,6 +279,13 @@ class Flag(models.Model):
         super().clean()
         if not self._state.adding or self.changeset_id is None:
             return
+        # The admin can't validate one_open_or_upheld_flag_per_target itself: its
+        # condition is on ``upheld``, which the admin form doesn't include.
+        standing = Flag.objects.filter(changeset_id=self.changeset_id, target=self.target)
+        if standing.filter(Q(upheld__isnull=True) | Q(upheld=True)).exists():
+            raise ValidationError(
+                {"target": _("This is already flagged, or a flag on it has been upheld.")}
+            )
         status = self.changeset.status
         if self.target == self.Target.CHANGE and status != ChangeSet.Status.APPROVED:
             raise ValidationError(

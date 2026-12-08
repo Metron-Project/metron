@@ -1,5 +1,5 @@
 {% load i18n humanize %}
-{% if flags or flag_form %}
+{% if flags or flag_form or can_revert_flagged %}
     <section id="review-flags" class="box">
         <h3 class="title is-5">{% trans "Flags" %}</h3>
         {% for flag in flags %}
@@ -47,7 +47,7 @@
                         {% if flag.revertible %}
                             <div class="field">
                                 <label class="checkbox">
-                                    <input type="checkbox" name="revert">
+                                    <input type="checkbox" name="revert" checked>
                                     {% trans "Also revert the change, if upheld" %}
                                 </label>
                             </div>
@@ -73,6 +73,20 @@
                 {% endif %}
             </article>
         {% endfor %}
+        {% if can_revert_flagged %}
+            <form method="post"
+                  action="{% url 'moderation:revert_flagged' changeset.pk %}"
+                  class="block">
+                {% csrf_token %}
+                <p class="help mb-2">{% trans "A flag on this change was upheld, but the change wasn't reverted." %}</p>
+                <button class="button is-danger"
+                        type="submit"
+                        onclick="return confirm('{% trans "Revert every change in this changeset?" %}')">
+                    <span class="icon" aria-hidden="true"><i class="fas fa-undo"></i></span>
+                    <span>{% trans "Revert the change" %}</span>
+                </button>
+            </form>
+        {% endif %}
         {% if flag_form %}
             <form method="post" action="{% url 'moderation:flag' changeset.pk %}">
                 {% csrf_token %}

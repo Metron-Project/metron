@@ -8579,3 +8579,46 @@ msgstr "Segnalazione respinta."
 #: users/templates/users/customuser_detail.html
 msgid "Your tier, points, accuracy and changes"
 msgstr "Il tuo livello, punti, precisione e modifiche"
+
+#: moderation/models.py
+msgid "This is already flagged, or a flag on it has been upheld."
+msgstr "È già stato segnalato, oppure una segnalazione su di esso è stata accolta."
+
+#: moderation/flags.py
+msgid "You can't revert this change."
+msgstr "Non puoi annullare questa modifica."
+
+#: moderation/templates/moderation/partials/flags.html
+msgid "A flag on this change was upheld, but the change wasn't reverted."
+msgstr ""
+"Una segnalazione su questa modifica è stata accolta, ma la modifica non è "
+"stata annullata."
+
+#: moderation/templates/moderation/partials/flags.html
+msgid "Revert the change"
+msgstr "Annulla la modifica"
+
+#: moderation/templates/moderation/partials/review_panel.html
+#, python-format
+msgid ""
+"Approved, then reverted by <a href=\"%(reverter_url)s\">%(reverter)s</a> "
+"after a flag was upheld, %(reverted)s"
+msgstr ""
+"Approvata, poi annullata da <a href=\"%(reverter_url)s\">%(reverter)s</a> "
+"dopo che una segnalazione è stata accolta, %(reverted)s"
+
+#: moderation/templates/moderation/partials/review_panel.html
+#, python-format
+msgid "Approved, then reverted after a flag was upheld, %(reverted)s"
+msgstr ""
+"Approvata, poi annullata dopo che una segnalazione è stata accolta, "
+"%(reverted)s"
+
+#: moderation/templates/moderation/mine.html
+#, python-format
+msgid "reverted after a flag by %(reverter)s"
+msgstr "annullata dopo una segnalazione da %(reverter)s"
+
+#: moderation/templates/moderation/mine.html
+msgid "reverted after a flag"
+msgstr "annullata dopo una segnalazione"

@@ -97,6 +97,14 @@
                                 {% if changeset.reviewer %}
                                     · {% blocktrans with reviewer=changeset.reviewer.username %}reviewed by {{ reviewer }}{% endblocktrans %}
                                 {% endif %}
+                                {% if changeset.reverted_at %}
+                                    ·
+                                    {% if changeset.reverted_by %}
+                                        {% blocktrans with reverter=changeset.reverted_by.username %}reverted after a flag by {{ reverter }}{% endblocktrans %}
+                                    {% else %}
+                                        {% trans "reverted after a flag" %}
+                                    {% endif %}
+                                {% endif %}
                             </p>
                             {% for comment in changeset.comments.all %}
                                 <div class="ml-4 mt-2">
