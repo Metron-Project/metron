@@ -87,7 +87,7 @@ def message(notification):
 
 
 def url(notification):
-    """Where ``notification`` leads: its changeset, or My contributions. Opening that
+    """Where ``notification`` leads: its changeset, or My contributions. Viewing that
     page marks it read (``mark_read_on``).
     """
     if notification.changeset_id is not None:
@@ -109,14 +109,32 @@ def unread(user):
     return visible(user).filter(read_at__isnull=True)
 
 
-def mark_read_on(user, changeset=None):
-    """Mark the notifications ``user`` has now seen read: those on ``changeset``, whose
-    page they opened, or, without one, their tier changes (on My contributions).
+#: Request headers a browser sends with a speculative fetch (a prefetch or prerender),
+#: which nobody has looked at yet.
+PREFETCH_HEADERS = ("Sec-Purpose", "Purpose", "X-Purpose", "X-Moz")
 
-    Read on seeing what they are about, not on following a link, so nothing that only
-    fetches a link (a browser's prefetch, a mail scanner) marks one read.
+
+def is_prefetch(request):
+    """Whether ``request`` is a browser's prefetch or prerender, not a visit."""
+    return any(
+        "prefetch" in request.headers.get(header, "").lower()
+        or "preview" in request.headers.get(header, "").lower()
+        for header in PREFETCH_HEADERS
+    )
+
+
+def mark_read_on(request, changeset=None):
+    """Mark the notifications the request's user has now seen read: those on
+    ``changeset``, whose page they opened or acted on, or, without one, their tier
+    changes (on My contributions).
+
+    Read on seeing what they are about, not on following a link from the list, and not
+    on a browser's prefetch or prerender of that page (``is_prefetch``). Someone who
+    already has the page open when a notification arrives sees it read on their next
+    visit to the page, or when they act on it there.
     """
-    if not user.is_authenticated:
+    user = request.user
+    if not user.is_authenticated or is_prefetch(request):
         return 0
     if changeset is None:
         return mark_read(user, Notification.objects.filter(kind__in=TIER_KINDS))

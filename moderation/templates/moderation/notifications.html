@@ -7,10 +7,11 @@
     <header class="block">
         <h1 class="title">{% trans "Notifications" %}</h1>
         <p class="subtitle is-6">
-            {% blocktrans count counter=unread_count %}{{ counter }} unread{% plural %}{{ counter }} unread{% endblocktrans %}
+            {% blocktrans count counter=review_notifications.count %}{{ counter }} unread{% plural %}{{ counter }} unread{% endblocktrans %}
         </p>
     </header>
-    {% if unread_count %}
+    {% comment %}The navbar's count (moderation.context_processors.notifications): one query for both.{% endcomment %}
+    {% if review_notifications.count %}
         <form method="post" action="{% url 'moderation:notifications_read' %}" class="block">
             {% csrf_token %}
             <button class="button is-link" type="submit">

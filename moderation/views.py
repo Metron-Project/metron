@@ -200,7 +200,7 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
             # nothing would ever clear them but "Mark all as read".
             changeset = ChangeSet.objects.filter(pk=self.kwargs["pk"]).first()
             if changeset is not None:
-                notifications.mark_read_on(self.request.user, changeset)
+                notifications.mark_read_on(self.request, changeset)
             raise
 
     def get_context_data(self, **kwargs):
@@ -227,7 +227,7 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
         context.update(flags_context(changeset, user))
         context["is_reviewer"] = is_reviewer(user)
         # Seen now. Before the page renders, so the navbar's unread count includes it.
-        notifications.mark_read_on(user, changeset)
+        notifications.mark_read_on(self.request, changeset)
         return context
 
 
@@ -240,6 +240,8 @@ class ReviewActionView(ChangeSetMixin, View):
 
     def post(self, request, pk):
         changeset = self.get_changeset()
+        # Acting on the page: its notifications have been seen.
+        notifications.mark_read_on(request, changeset)
         try:
             seen_refs = int(request.POST["seen_refs"])
         except KeyError, ValueError:
@@ -348,6 +350,8 @@ class CommentView(ChangeSetMixin, View):
         changeset = self.get_changeset()
         if not review.can_comment(request.user, changeset):
             raise PermissionDenied
+        # Commenting on the page: its notifications have been seen.
+        notifications.mark_read_on(request, changeset)
         form = ReviewCommentForm(request.POST)
         if form.is_valid():
             review.add_comment(
@@ -527,7 +531,7 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
             }
         )
         # The tier changes are shown here, so they are seen now.
-        notifications.mark_read_on(user)
+        notifications.mark_read_on(self.request)
         return context
 
 
@@ -559,7 +563,6 @@ class NotificationListView(ModerationEnabledMixin, LoginRequiredMixin, ListView)
         for notification in context["notifications"]:
             notification.message = notifications.message(notification)
             notification.link = notifications.url(notification)
-        context["unread_count"] = notifications.unread(self.request.user).count()
         return context
 
 

@@ -3,11 +3,12 @@
 from http import HTTPStatus
 
 import pytest
-from django.contrib.contenttypes.models import ContentType
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from moderation.models import ChangeSet, Notification, Tier
+from moderation.models import Notification, Tier
 from moderation.notifications import mark_read, message, notify, unread, url
 from moderation.services import get_profile
 from tests.moderation.helpers import changeset_for, client_for
@@ -64,12 +65,12 @@ def test_unknown_kinds_and_tiers_are_refused(moderation_on, changeset, contribut
         notify(contributor, Kind.PROMOTED, tier=4)
 
 
-def test_a_malformed_row_still_has_a_message(moderation_on, create_user):
+def test_a_malformed_row_still_has_a_message(moderation_on, create_user, make_raw_notification):
     user = create_user()
-    reverted = Notification.objects.create(recipient=user, kind=Kind.REVERTED)
-    promoted = Notification.objects.create(recipient=user, kind=Kind.PROMOTED)
-    bad_tier = Notification.objects.create(recipient=user, kind=Kind.DEMOTED, tier=9)
-    unknown = Notification.objects.create(recipient=user, kind="aproved")
+    reverted = make_raw_notification(recipient=user, kind=Kind.REVERTED)
+    promoted = make_raw_notification(recipient=user, kind=Kind.PROMOTED)
+    bad_tier = make_raw_notification(recipient=user, kind=Kind.DEMOTED, tier=9)
+    unknown = make_raw_notification(recipient=user, kind="aproved")
 
     assert message(reverted) == "Your change to a change was reverted."
     assert message(promoted) == "You have been promoted to ?."
@@ -169,17 +170,16 @@ def test_list_shows_only_my_notifications(changeset, contributor, reviewer, crea
     response = client_for(contributor).get(reverse("moderation:notifications"))
 
     assert list(response.context["notifications"]) == [mine]
-    assert response.context["unread_count"] == 1
+    assert response.context["review_notifications"].count == 1
     content = response.content.decode()
     assert "Your change to Final Crisis (2008) #1 was approved." in content
 
 
-def test_list_skips_changesets_whose_model_is_gone(moderation_on, create_user):
+def test_list_skips_changesets_whose_model_is_gone(
+    moderation_on, create_user, make_stale_changeset
+):
     user = create_user()
-    gone = ContentType.objects.create(app_label="comicsdb", model="gonemodel")
-    stale = ChangeSet.objects.create(
-        contributor=user, content_type=gone, object_id=1, mode=ChangeSet.Mode.LIVE
-    )
+    stale = make_stale_changeset(contributor=user)
     notify(user, Kind.APPROVED, changeset=stale)
     promoted = notify(user, Kind.PROMOTED, tier=Tier.T1)
 
@@ -188,7 +188,7 @@ def test_list_skips_changesets_whose_model_is_gone(moderation_on, create_user):
     assert response.status_code == HTTPStatus.OK
     assert list(response.context["notifications"]) == [promoted]
     # The counts match the list: the hidden one isn't counted.
-    assert response.context["unread_count"] == 1
+    assert response.context["review_notifications"].count == 1
     assert response.context["review_notifications"].count == 1
 
 
@@ -306,3 +306,64 @@ def test_a_refused_changeset_page_marks_only_the_users_own(
     assert response.status_code == HTTPStatus.FORBIDDEN
     notification.refresh_from_db()
     assert not notification.is_read
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"HTTP_SEC_PURPOSE": "prefetch"},
+        {"HTTP_SEC_PURPOSE": "prefetch;prerender"},
+        {"HTTP_PURPOSE": "prefetch"},
+        {"HTTP_X_PURPOSE": "preview"},
+        {"HTTP_X_MOZ": "prefetch"},
+    ],
+)
+def test_a_prefetch_marks_nothing_read(changeset, contributor, reviewer, headers):
+    approved = notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
+    promoted = notify(contributor, Kind.PROMOTED, tier=Tier.T2)
+    client = client_for(contributor)
+
+    client.get(reverse("moderation:detail", args=[changeset.pk]), **headers)
+    client.get(reverse("moderation:mine"), **headers)
+
+    approved.refresh_from_db()
+    promoted.refresh_from_db()
+    assert not approved.is_read
+    assert not promoted.is_read
+
+
+def test_commenting_marks_the_changesets_notifications_read(changeset, contributor, reviewer):
+    notification = notify(contributor, Kind.COMMENTED, changeset=changeset, actor=reviewer)
+
+    client_for(contributor).post(
+        reverse("moderation:comment", args=[changeset.pk]), {"body": "Thanks!"}
+    )
+
+    notification.refresh_from_db()
+    assert notification.is_read
+
+
+def test_a_review_action_marks_the_changesets_notifications_read(changeset, contributor, reviewer):
+    notification = notify(reviewer, Kind.COMMENTED, changeset=changeset, actor=contributor)
+
+    client_for(reviewer).post(
+        reverse("moderation:approve", args=[changeset.pk]),
+        {"seen_refs": len(changeset.history_refs)},
+    )
+
+    notification.refresh_from_db()
+    assert notification.is_read
+
+
+def test_the_list_counts_unread_once(changeset, contributor, reviewer):
+    notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
+
+    with CaptureQueriesContext(connection) as queries:
+        client_for(contributor).get(reverse("moderation:notifications"))
+
+    counts = [
+        q["sql"]
+        for q in queries.captured_queries
+        if "COUNT(" in q["sql"] and "moderation_notification" in q["sql"] and "read_at" in q["sql"]
+    ]
+    assert len(counts) == 1
