@@ -5,6 +5,7 @@ from moderation.models import (
     ContributorProfile,
     Flag,
     GuidelineIssue,
+    Notification,
     ReviewComment,
     ScoreEvent,
 )
@@ -150,4 +151,24 @@ class ScoreEventAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    """View only: notifications are sent by the review code."""
+
+    list_display = ("recipient", "kind", "changeset", "actor", "created_on", "read_at")
+    list_filter = ("kind",)
+    list_select_related = ("recipient", "actor", "changeset__content_type")
+    search_fields = ("recipient__username",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        # Deleting a user deletes their notifications.
         return request.user.is_superuser
