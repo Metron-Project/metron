@@ -8,6 +8,8 @@
 
 ## Quick Start
 
+This needs Podman and [uv](https://docs.astral.sh/uv/getting-started/installation/); uv installs the required Python.
+
 `scripts/dev.sh` does every step below for you:
 
 ```bash
@@ -16,6 +18,8 @@ scripts/dev.sh setup --restore /path/to/dump.pgdump  # restore a production dump
 scripts/dev.sh reset [--restore PATH] [-y]           # delete the database and Redis then set up again
 scripts/dev.sh start                                 # start the containers and the server, open the browser
 scripts/dev.sh stop                                  # stop the server and the containers
+scripts/dev.sh test [PYTEST ARGS...]                 # start the containers and run the tests
+scripts/dev.sh lint                                  # fix lint errors and format the code with ruff
 ```
 
 `setup` creates the environment.
@@ -24,7 +28,9 @@ scripts/dev.sh stop                                  # stop the server and the c
 
 `stop` stops the server and the containers.
 
-It needs Podman and [uv](https://docs.astral.sh/uv/getting-started/installation/); uv installs the required Python.
+`test` starts the containers, compiles the translations, then runs `pytest`. Arguments after `test` go to pytest, for example `scripts/dev.sh test tests/reading_lists -k detail`. After you change a migration add `--create-db` once to rebuild the test database. On Windows, pass the pytest arguments as one quoted string: `scripts\dev.cmd test -PytestArgs "tests/reading_lists -k detail"`.
+
+`lint` runs `ruff check . --fix` and then `ruff format .`. It stops if ruff finds an error it cannot fix.
 
 On Windows use `scripts\dev.cmd`. Start the Podman machine first (`podman machine start`).
 
@@ -34,6 +40,8 @@ scripts\dev.cmd setup -Restore C:\path\to\dump.pgdump
 scripts\dev.cmd reset [-Restore PATH] [-Yes]
 scripts\dev.cmd start
 scripts\dev.cmd stop
+scripts\dev.cmd test
+scripts\dev.cmd lint
 ```
 
 The sections below describe the same steps done by hand.

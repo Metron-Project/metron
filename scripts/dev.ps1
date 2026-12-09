@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Set up, reset, start or stop the local Metron development environment (Windows version of dev.sh).
+Set up, reset, start, stop, test or lint the local Metron development environment (Windows version of dev.sh).
 
 .DESCRIPTION
     scripts\dev.cmd setup [-Restore PATH]          Create containers, .env, venv, and migrate.
@@ -8,6 +8,9 @@ Set up, reset, start or stop the local Metron development environment (Windows v
     scripts\dev.cmd start                          Start the containers and the dev server, and
                                                    open it in the browser.
     scripts\dev.cmd stop                           Stop the dev server and the containers.
+    scripts\dev.cmd test [-PytestArgs "ARGS"]      Start the containers and run pytest. Pass
+                                                   pytest arguments as one quoted string.
+    scripts\dev.cmd lint                           Fix lint errors and format the code with ruff.
 
 setup is safe to run again: it reuses what already exists and only fills in what is missing.
 reset keeps .env and .venv; it throws away the containers and the database volume.
@@ -20,11 +23,14 @@ dev.cmd runs this script with the execution policy bypassed. To run it directly:
 
 .EXAMPLE
 scripts\dev.cmd setup -Restore C:\dumps\metron.pgdump
+
+.EXAMPLE
+scripts\dev.cmd test -PytestArgs "tests/reading_lists -k 'detail and not url'"
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('setup', 'reset', 'start', 'stop', 'help')]
+    [ValidateSet('setup', 'reset', 'start', 'stop', 'test', 'lint', 'help')]
     [string]$Command = 'help',
 
     # A pg_dump custom-format file to restore into the empty database.
@@ -32,7 +38,11 @@ param(
 
     # reset only: skip the confirmation prompt.
     [Alias('y')]
-    [switch]$Yes
+    [switch]$Yes,
+
+    # test only: arguments for pytest, as one string. pytest reads them from PYTEST_ADDOPTS,
+    # so PowerShell never parses them (it would read -v as -Verbose).
+    [string]$PytestArgs
 )
 
 Set-StrictMode -Version Latest
@@ -459,6 +469,49 @@ function Invoke-Stop {
     }
 }
 
+function Invoke-Test {
+    Assert-Prereqs
+    if (-not (Test-Path $EnvFile) -or -not (Test-Path (Join-Path $Root '.venv')) -or
+        -not (Test-ContainerExists $PgContainer) -or -not (Test-ContainerExists $RedisContainer)) {
+        Stop-WithError 'Setup has not been run yet. Run: scripts\dev.cmd setup'
+    }
+
+    Start-Postgres
+    Start-Redis
+
+    # .mo files are not committed; CI compiles them before testing, so do the same.
+    if (Get-Command msgfmt -ErrorAction SilentlyContinue) {
+        Write-Info 'Compiling translations'
+        $code = Invoke-Native { uv run python manage.py compilemessages } -Quiet
+        if ($code -ne 0) { Stop-WithError "Compiling translations failed (exit code $code)." }
+    } else {
+        Write-Warn 'msgfmt not found (install gettext); translations are not compiled.'
+    }
+
+    Write-Info 'Running pytest'
+    if ($PytestArgs) { $env:PYTEST_ADDOPTS = $PytestArgs }
+    # Called directly, not through Invoke-Native, so pytest keeps its console (and colours).
+    $ErrorActionPreference = 'Continue'
+    try {
+        uv run pytest
+        $code = $LASTEXITCODE
+    } finally {
+        Remove-Item Env:PYTEST_ADDOPTS -ErrorAction SilentlyContinue
+    }
+    exit $code
+}
+
+function Invoke-Lint {
+    Assert-Prereqs
+    if (-not (Test-Path (Join-Path $Root '.venv'))) {
+        Stop-WithError 'Setup has not been run yet. Run: scripts\dev.cmd setup'
+    }
+    Write-Info 'Fixing lint errors (ruff check --fix)'
+    Assert-Native { uv run ruff check . --fix } 'ruff check'
+    Write-Info 'Formatting (ruff format)'
+    Assert-Native { uv run ruff format . } 'ruff format'
+}
+
 function Invoke-Reset {
     Assert-Prereqs
     if (-not $Yes) {
@@ -477,9 +530,12 @@ function Invoke-Reset {
 switch ($Command) {
     { $_ -ne 'reset' -and $Yes } { Stop-WithError '-Yes only applies to reset.' }
     { $_ -notin 'setup', 'reset' -and $Restore } { Stop-WithError '-Restore only applies to setup and reset.' }
+    { $_ -ne 'test' -and $PytestArgs } { Stop-WithError '-PytestArgs only applies to test.' }
     'setup' { Invoke-Setup }
     'reset' { Invoke-Reset }
     'start' { Invoke-Start }
     'stop' { Invoke-Stop }
+    'test' { Invoke-Test }
+    'lint' { Invoke-Lint }
     default { Show-Usage }
 }

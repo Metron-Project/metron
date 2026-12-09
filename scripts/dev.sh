@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Set up, reset, start or stop the local Metron development environment.
+# Set up, reset, start, stop, test or lint the local Metron development environment.
 #
 #   scripts/dev.sh setup [--restore PATH]       Create containers, .env, venv, and migrate.
 #   scripts/dev.sh reset [--restore PATH] [-y]  Delete the database and Redis, then set up again.
 #   scripts/dev.sh start                        Start the containers and the dev server, and
 #                                               open it in the browser.
 #   scripts/dev.sh stop                         Stop the dev server and the containers.
+#   scripts/dev.sh test [PYTEST ARGS...]        Start the containers and run pytest; any
+#                                               arguments are passed on to pytest.
+#   scripts/dev.sh lint                         Fix lint errors and format the code with ruff.
 #
 # setup is safe to run again: it reuses what already exists and only fills in what is missing.
 # reset keeps .env and .venv; it throws away the containers and the database volume.
@@ -349,6 +352,38 @@ cmd_stop() {
     fi
 }
 
+cmd_test() {
+    check_prereqs
+    if [[ ! -f "$ENV_FILE" || ! -d "$ROOT/.venv" ]] ||
+        ! container_exists "$PG_CONTAINER" || ! container_exists "$REDIS_CONTAINER"; then
+        die "Setup has not been run yet. Run: scripts/dev.sh setup"
+    fi
+
+    ensure_postgres
+    ensure_redis
+
+    # .mo files are not committed; CI compiles them before testing, so do the same.
+    if command -v msgfmt >/dev/null; then
+        info "Compiling translations"
+        uv run python manage.py compilemessages >/dev/null
+    else
+        warn "msgfmt not found (install gettext); translations are not compiled."
+    fi
+
+    info "Running pytest"
+    exec uv run pytest "$@"
+}
+
+cmd_lint() {
+    [[ $# -eq 0 ]] || die "lint takes no options."
+    check_prereqs
+    [[ -d "$ROOT/.venv" ]] || die "Setup has not been run yet. Run: scripts/dev.sh setup"
+    info "Fixing lint errors (ruff check --fix)"
+    uv run ruff check . --fix
+    info "Formatting (ruff format)"
+    uv run ruff format .
+}
+
 cmd_reset() {
     local yes=false args=()
     while [[ $# -gt 0 ]]; do
@@ -379,6 +414,8 @@ case "${1:-}" in
     reset) shift; cmd_reset "$@" ;;
     start) shift; cmd_start "$@" ;;
     stop) shift; cmd_stop "$@" ;;
+    test) shift; cmd_test "$@" ;;
+    lint) shift; cmd_lint "$@" ;;
     -h | --help | help) usage ;;
     *) usage 1 ;;
 esac
