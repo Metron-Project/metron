@@ -244,10 +244,36 @@ function Start-Postgres {
     # and it restarts once init finishes.
     Write-Info 'Waiting for PostgreSQL to accept connections'
     for ($i = 0; $i -lt 60; $i++) {
-        if ((Invoke-Native { podman exec $PgContainer pg_isready -h 127.0.0.1 -q } -Quiet) -eq 0) { return }
+        if ((Invoke-Native { podman exec $PgContainer pg_isready -h 127.0.0.1 -q } -Quiet) -eq 0) {
+            Assert-DbPassword
+            return
+        }
         Start-Sleep -Seconds 1
     }
     Stop-WithError "PostgreSQL did not become ready. Check: podman logs $PgContainer"
+}
+
+# Check that PostgreSQL accepts the DB_* credentials in .env. The database volume keeps the
+# password it was first created with, so a regenerated .env no longer matches it. Connections
+# from 127.0.0.1 inside the container are trusted without a password, so connect through the
+# container's own address, which needs the password like Django's connections do.
+function Assert-DbPassword {
+    $password = Get-EnvValue 'DB_PASSWORD'
+    $user = Get-EnvValue 'DB_USER'
+    $db = Get-EnvValue 'DB_NAME'
+    # No double quotes in the script: Windows PowerShell 5.1 strips them from native arguments.
+    $script = 'h=$(hostname -i); psql -h ${h%% *} -U $1 -d $2 -tAc ''SELECT 1'''
+    $code = Invoke-Native {
+        podman exec -e "PGPASSWORD=$password" $PgContainer sh -c $script sh $user $db
+    } -Quiet
+    if ($code -ne 0) {
+        Stop-WithError @"
+PostgreSQL rejected the database password in .env (DB_PASSWORD).
+       The $PgVolume volume keeps the password it was first created with. Either:
+         - put that password back in .env as DB_PASSWORD and POSTGRES_PASSWORD, or
+         - run: scripts\dev.cmd reset   (deletes the local database and starts over)
+"@
+    }
 }
 
 function Start-Redis {
@@ -521,9 +547,18 @@ function Invoke-Reset {
     }
 
     Write-Info 'Removing containers and database volume'
+    # The containers go first: a volume still in use cannot be removed. If the old volume
+    # survived, setup would reuse it with its old password, so make sure it is gone.
     Invoke-Native { podman rm -f $PgContainer $RedisContainer } -Quiet | Out-Null
     Invoke-Native { podman volume rm -f $PgVolume } -Quiet | Out-Null
+    if ((Test-ContainerExists $PgContainer) -or (Test-ContainerExists $RedisContainer)) {
+        Stop-WithError 'Could not remove the containers. Check: podman ps -a'
+    }
+    if ((Invoke-Native { podman volume exists $PgVolume } -Quiet) -eq 0) {
+        Stop-WithError "Could not remove the $PgVolume volume. Check: podman volume inspect $PgVolume"
+    }
 
+    # setup then creates the new container from the credentials in .env, so they match.
     Invoke-Setup
 }
 

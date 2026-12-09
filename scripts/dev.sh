@@ -154,11 +154,27 @@ ensure_postgres() {
     local i
     for i in $(seq 1 60); do
         if podman exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -q 2>/dev/null; then
+            check_db_password
             return
         fi
         sleep 1
     done
     die "PostgreSQL did not become ready. Check: podman logs $PG_CONTAINER"
+}
+
+# Check that PostgreSQL accepts the DB_* credentials in .env. The database volume keeps the
+# password it was first created with, so a regenerated .env no longer matches it. Connections
+# from 127.0.0.1 inside the container are trusted without a password, so connect through the
+# container's own address, which needs the password like Django's connections do.
+check_db_password() {
+    if ! podman exec -e PGPASSWORD="$(env_get DB_PASSWORD)" "$PG_CONTAINER" \
+        sh -c 'psql -h "$(hostname -i | cut -d " " -f 1)" -U "$1" -d "$2" -tAc "SELECT 1"' \
+        sh "$(env_get DB_USER)" "$(env_get DB_NAME)" >/dev/null 2>&1; then
+        die "PostgreSQL rejected the database password in .env (DB_PASSWORD).
+       The $PG_VOLUME volume keeps the password it was first created with. Either:
+         - put that password back in .env as DB_PASSWORD and POSTGRES_PASSWORD, or
+         - run: scripts/dev.sh reset   (deletes the local database and starts over)"
+    fi
 }
 
 ensure_redis() {
@@ -403,9 +419,16 @@ cmd_reset() {
     fi
 
     info "Removing containers and database volume"
+    # The containers go first: a volume still in use cannot be removed. If the old volume
+    # survived, setup would reuse it with its old password, so make sure it is gone.
     podman rm -f "$PG_CONTAINER" "$REDIS_CONTAINER" >/dev/null 2>&1 || true
     podman volume rm -f "$PG_VOLUME" >/dev/null 2>&1 || true
+    ! container_exists "$PG_CONTAINER" && ! container_exists "$REDIS_CONTAINER" ||
+        die "Could not remove the containers. Check: podman ps -a"
+    ! podman volume exists "$PG_VOLUME" ||
+        die "Could not remove the $PG_VOLUME volume. Check: podman volume inspect $PG_VOLUME"
 
+    # setup then creates the new container from the credentials in .env, so they match.
     cmd_setup "${args[@]+"${args[@]}"}"
 }
 
