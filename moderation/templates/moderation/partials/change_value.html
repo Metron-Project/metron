@@ -1,0 +1,7 @@
+{% load i18n %}
+{% if url %}
+    <a href="{{ url }}" target="_blank" rel="noopener" title="{% trans 'Open the image' %}">
+        <img class="moderation-preview" src="{{ url }}" alt="{{ value }}" loading="lazy">
+    </a>
+{% endif %}
+{{ value|default:"&lt;empty&gt;" }}
