@@ -30,6 +30,7 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Model
 from django.db.models.fields.files import FieldFile
 from django.http import QueryDict
+from django.urls import reverse
 from django.utils.datastructures import MultiValueDict
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _, gettext_lazy
@@ -694,6 +695,10 @@ class FieldChange:
     label: str
     old: str
     new: str
+    #: Where to see the image the field has now, or the one the change uploads; empty
+    #: for a field that isn't a file, or a file that can't be shown.
+    old_url: str = ""
+    new_url: str = ""
 
 
 @dataclass
@@ -781,8 +786,31 @@ def _label(form, name):
 _ROW_BOOKKEEPING = frozenset({"id", "DELETE", "ORDER"})
 
 
-def _form_changes(form, creating, skipped=frozenset()):
-    """The fields ``form`` sets (``creating``) or changes, as ``FieldChange``s."""
+def upload_url(changeset, data_name):
+    """Where the stored upload of ``data_name`` is shown (``views.PendingFileView``), or
+    "" if there is none: a decided change's uploads have been deleted.
+    """
+    if changeset.status != ChangeSet.Status.PENDING or data_name not in changeset.files:
+        return ""
+    return reverse("moderation:file", args=[changeset.pk, data_name])
+
+
+def _file_urls(form, name, uploads):
+    """``(old_url, new_url)`` of file field ``name``: the URL of the file it has now, and
+    the one ``uploads`` (``data name -> URL``) gives for what the change uploads.
+    """
+    if not isinstance(form.fields[name], forms.FileField):
+        return "", ""
+    initial = form.get_initial_for_field(form.fields[name], name)
+    old_url = initial.url if isinstance(initial, FieldFile) and initial else ""
+    return old_url, uploads(form.add_prefix(name)) if uploads else ""
+
+
+def _form_changes(form, creating, skipped=frozenset(), uploads=None):
+    """The fields ``form`` sets (``creating``) or changes, as ``FieldChange``s.
+
+    ``uploads`` maps the data name of a stored upload to the URL that shows it.
+    """
     model_fields = {f.name for f in form._meta.model._meta.get_fields()}
     changes = []
     for name in form.fields:
@@ -800,7 +828,16 @@ def _form_changes(form, creating, skipped=frozenset()):
         # unsets desc_is_solicitation when the description changes), and approving saves
         # what it cleaned.
         if old != new:
-            changes.append(FieldChange(_label(form, name), old, new))
+            old_url, new_url = _file_urls(form, name, uploads)
+            changes.append(
+                FieldChange(
+                    _label(form, name),
+                    old,
+                    new,
+                    old_url="" if creating else old_url,
+                    new_url=new_url if new else "",
+                )
+            )
     return changes
 
 
@@ -815,7 +852,7 @@ def _row_label(formset, row):
     return str(row.instance) if row.instance.pk is not None else ""
 
 
-def _formset_changes(formset):
+def _formset_changes(formset, uploads=None):
     result = FormsetChanges(capfirst(formset.model._meta.verbose_name_plural))
     # An inline formset's foreign key to the object isn't data.
     fk = getattr(formset, "fk", None)
@@ -829,9 +866,13 @@ def _formset_changes(formset):
             result.rows.append(RowChange("-", _row_label(formset, row)))
         elif not existing and row.has_changed():
             result.rows.append(
-                RowChange("+", _row_label(formset, row), _form_changes(row, True, skipped))
+                RowChange("+", _row_label(formset, row), _form_changes(row, True, skipped, uploads))
             )
-        elif existing and row.has_changed() and (changes := _form_changes(row, False, skipped)):
+        elif (
+            existing
+            and row.has_changed()
+            and (changes := _form_changes(row, False, skipped, uploads))
+        ):
             result.rows.append(RowChange("~", _row_label(formset, row), changes))
     return result
 
@@ -856,8 +897,9 @@ def describe(changeset):
     if pending:
         problems += errors
     creating = changeset.object_id is None
+    uploads = partial(upload_url, changeset)
     return HeldDiff(
-        fields=_form_changes(form, creating),
-        formsets=[_formset_changes(formset) for formset in formsets.values()],
+        fields=_form_changes(form, creating, uploads=uploads),
+        formsets=[_formset_changes(formset, uploads) for formset in formsets.values()],
         problems=problems,
     )

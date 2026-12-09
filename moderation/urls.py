@@ -15,6 +15,7 @@ urlpatterns = [
     ),
     path("flags/<int:pk>/resolve/", views.ResolveFlagView.as_view(), name="resolve_flag"),
     path("<int:pk>/", views.ChangeSetDetailView.as_view(), name="detail"),
+    path("<int:pk>/file/<str:name>/", views.PendingFileView.as_view(), name="file"),
     path("<int:pk>/flag/", views.FlagView.as_view(), name="flag"),
     path("<int:pk>/revert-flagged/", views.RevertFlaggedView.as_view(), name="revert_flagged"),
     path("<int:pk>/approve/", views.ApproveView.as_view(), name="approve"),

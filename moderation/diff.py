@@ -12,7 +12,8 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 from django.apps import apps
-from django.db.models import ManyToManyField, Q
+from django.core.exceptions import FieldDoesNotExist
+from django.db.models import FileField, ManyToManyField, Q
 from django.forms.models import model_to_dict
 from django.utils.text import capfirst
 from simple_history import utils as history_utils
@@ -20,6 +21,7 @@ from simple_history.models import ModelChange, ModelDelta
 
 from comicsdb import history_diff
 from moderation import live
+from moderation.models import ChangeSet
 
 #: Bookkeeping fields every edit changes; left out of diffs and scoring.
 EXCLUDED_FIELDS = frozenset({"modified", "created_on", "created_by", "edited_by", "cover_hash"})
@@ -376,6 +378,42 @@ def net_changes(changes):
     return [change for change in own if change is not None]
 
 
+@dataclass(frozen=True)
+class FileChange(ModelChange):
+    """A file field's change, with the URLs that show its files (empty if none)."""
+
+    old_url: str = ""
+    new_url: str = ""
+
+
+def _file_url(field, value):
+    name = getattr(value, "name", value)
+    return field.storage.url(name) if name else ""
+
+
+def _with_file_urls(record):
+    """``record``'s delta, its file fields' changes made ``FileChange``s."""
+    changes = []
+    for change in record.delta.changes:
+        try:
+            model_field = record.instance_type._meta.get_field(change.field)
+        except FieldDoesNotExist:
+            model_field = None
+        if isinstance(model_field, FileField):
+            changes.append(
+                FileChange(
+                    change.field,
+                    change.old,
+                    change.new,
+                    old_url=_file_url(model_field, change.old),
+                    new_url=_file_url(model_field, change.new),
+                )
+            )
+        else:
+            changes.append(change)
+    return replace(record.delta, changes=changes)
+
+
 #: Secondary objects shown on a changeset page at most; deleting a character can unlink
 #: it from thousands of issues.
 MAX_SECONDARY_SHOWN = 50
@@ -422,4 +460,10 @@ def describe(changeset, objects=None):
         pk = getattr(record, root_model._meta.pk.attname)
         record.history_target = f"{verbose_name}: {name or f'#{pk}'}"
     history_diff.resolve_deltas(records)
+    # While it waits, the files it replaced and uploaded are both kept (``files``); once
+    # decided, one of them is deleted.
+    if changeset.status == ChangeSet.Status.PENDING:
+        for record in records:
+            if record.delta.changes:
+                record.delta = _with_file_urls(record)
     return records, hidden

@@ -320,3 +320,13 @@ button[hx-get].htmx-request {
     opacity: 0.7;
     cursor: wait;
 }
+
+/* An image a change replaces or uploads, on its review page; tall covers keep their shape */
+.moderation-preview {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 8rem;
+    max-height: 12rem;
+    margin-bottom: 0.25rem;
+}

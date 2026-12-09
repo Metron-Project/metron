@@ -8185,6 +8185,10 @@ msgstr "Modifiche"
 msgid "No net change."
 msgstr "Nessuna modifica effettiva."
 
+#: moderation/templates/moderation/partials/change_value.html:3
+msgid "Open the image"
+msgstr "Apri l'immagine"
+
 #: moderation/templates/moderation/changeset_detail.html:88
 msgid "No changes to show."
 msgstr "Nessuna modifica da mostrare."

@@ -72,8 +72,12 @@
                                                     <td>
                                                         <strong>{{ change.field }}</strong>
                                                     </td>
-                                                    <td class="has-text-danger">{{ change.old|default:"&lt;empty&gt;" }}</td>
-                                                    <td class="has-text-success">{{ change.new|default:"&lt;empty&gt;" }}</td>
+                                                    <td class="has-text-danger">
+                                                        {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url only %}
+                                                    </td>
+                                                    <td class="has-text-success">
+                                                        {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url only %}
+                                                    </td>
                                                 </tr>
                                             {% endfor %}
                                         </tbody>
@@ -111,8 +115,12 @@
                                             <td>
                                                 <strong>{{ change.label }}</strong>
                                             </td>
-                                            <td class="has-text-danger">{{ change.old|default:"&lt;empty&gt;" }}</td>
-                                            <td class="has-text-success">{{ change.new|default:"&lt;empty&gt;" }}</td>
+                                            <td class="has-text-danger">
+                                                {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url only %}
+                                            </td>
+                                            <td class="has-text-success">
+                                                {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url only %}
+                                            </td>
                                         </tr>
                                     {% endfor %}
                                 </tbody>
@@ -142,9 +150,13 @@
                                                             <strong>{{ change.label }}</strong>
                                                         </td>
                                                         {% if row.kind == "~" %}
-                                                            <td class="has-text-danger">{{ change.old|default:"&lt;empty&gt;" }}</td>
+                                                            <td class="has-text-danger">
+                                                                {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url only %}
+                                                            </td>
                                                         {% endif %}
-                                                        <td class="has-text-success">{{ change.new|default:"&lt;empty&gt;" }}</td>
+                                                        <td class="has-text-success">
+                                                            {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url only %}
+                                                        </td>
                                                     </tr>
                                                 {% endfor %}
                                             </tbody>
