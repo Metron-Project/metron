@@ -6,9 +6,15 @@ import pytest
 
 from moderation import files
 from moderation.flags import file_flag, resolve
-from moderation.models import Flag, Notification, ScoreEvent, Tier
+from moderation.models import ChangeSet, Flag, Notification, ScoreEvent, Tier
 from moderation.notifications import message
-from moderation.review import add_comment, approve, reject, revert_changeset
+from moderation.review import (
+    _comment_recipients,
+    add_comment,
+    approve,
+    reject,
+    revert_changeset,
+)
 from moderation.scoring import award_points, penalize
 from moderation.services import get_profile
 from tests.moderation.helpers import changeset_for, held_changeset
@@ -118,6 +124,61 @@ def test_a_reviewer_who_can_no_longer_view_it_is_not_told(live_change, reviewer)
     add_comment(live_change, live_change.contributor, "The solicitation.")
 
     assert sent() == []
+
+
+def test_a_comment_on_a_change_reverted_by_a_flag_tells_who_reverted_it(
+    live_change, reviewer, user_at
+):
+    approve(live_change, reviewer)
+    flag = file_flag(live_change, user_at(Tier.T1), Flag.Target.CHANGE, "Wrong")
+    resolver = user_at(Tier.T3)
+    resolve(flag, resolver, upheld=True, revert=True)
+    Notification.objects.all().delete()
+    live_change.refresh_from_db()
+
+    add_comment(live_change, live_change.contributor, "Why was this reverted?")
+
+    assert set(sent()) == {
+        (reviewer.pk, Kind.COMMENTED, live_change.contributor_id),
+        (resolver.pk, Kind.COMMENTED, live_change.contributor_id),
+    }
+
+
+def test_a_comment_on_a_stale_changeset_still_tells_who_decided_it(live_change, reviewer):
+    stale = ChangeSet.objects.get(pk=live_change.pk)
+    approve(live_change, reviewer)
+    Notification.objects.all().delete()
+
+    # Loaded before the decision: its reviewer isn't set on this instance.
+    add_comment(stale, stale.contributor, "Thanks!")
+
+    assert sent() == [(reviewer.pk, Kind.COMMENTED, stale.contributor_id)]
+
+
+def test_an_inactive_account_is_not_told(live_change, reviewer):
+    add_comment(live_change, reviewer, "Where is this from?")
+    Notification.objects.all().delete()
+    reviewer.is_active = False
+    reviewer.save()
+
+    add_comment(live_change, live_change.contributor, "The solicitation.")
+
+    assert sent() == []
+
+
+def test_finding_recipients_takes_the_same_queries_however_many(
+    live_change, reviewer, user_at, django_assert_max_num_queries
+):
+    for _ in range(3):
+        add_comment(live_change, user_at(Tier.T2), "Looks fine.")
+    add_comment(live_change, reviewer, "Agreed.")
+    contributor = live_change.contributor
+
+    # The changeset's ids, its commenters, and the users with their scores.
+    with django_assert_max_num_queries(3):
+        recipients = _comment_recipients(live_change, contributor)
+
+    assert len(recipients) == 4
 
 
 def test_a_rejection_with_a_discussion_sends_only_the_rejection(

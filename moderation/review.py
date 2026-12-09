@@ -6,12 +6,18 @@ from contextlib import contextmanager
 
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
+from django.db.models import F
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from moderation import conf, diff, files, held, live, notifications, revert, scoring
 from moderation.models import REVIEWED_STATUSES, ChangeSet, ReviewComment, ScoreEvent, Tier
-from moderation.services import can_review, can_review_model, effective_tier
+from moderation.services import (
+    can_review,
+    can_review_model,
+    effective_tier,
+    tier_from_scores,
+)
 
 
 class ReviewError(Exception):
@@ -426,18 +432,38 @@ def can_view(user, changeset, tier=None):
 
 def _comment_recipients(changeset, author):
     """Who to tell about ``author``'s comment on ``changeset``: everyone in its
-    discussion, i.e. its contributor, its reviewer once decided, and whoever has
-    commented on it, except ``author`` and anyone who can no longer open it
-    (``can_view``), e.g. a reviewer since demoted below the tier that reviews it.
+    discussion, i.e. its contributor, whoever decided it (its reviewer) or reverted it,
+    and whoever has commented on it.
+
+    Leaves out ``author``, inactive accounts, and anyone who can no longer open it
+    (``can_view``), e.g. a reviewer since demoted below the tier that reviews it. Who
+    decided or reverted it is read from the database, so a ``changeset`` loaded before
+    it was decided still reaches them.
     """
-    pks = {changeset.contributor_id, changeset.reviewer_id}
+    pks = set(
+        ChangeSet.objects.filter(pk=changeset.pk)
+        .values_list("contributor", "reviewer", "reverted_by")
+        .get()
+    )
     pks.update(changeset.comments.values_list("author", flat=True))
     pks.discard(None)
     pks.discard(author.pk)
+    users = (
+        get_user_model()
+        .objects.filter(pk__in=pks, is_active=True)
+        .annotate(
+            review_points=F("contributor_profile__points"),
+            review_accuracy=F("contributor_profile__accuracy"),
+        )
+        .order_by("pk")
+    )
+    # Each one's tier from the scores fetched with them: no query per user.
     return [
         user
-        for user in get_user_model().objects.filter(pk__in=pks).order_by("pk")
-        if can_view(user, changeset)
+        for user in users
+        if can_view(
+            user, changeset, tier_from_scores(user, user.review_points, user.review_accuracy)
+        )
     ]
 
 

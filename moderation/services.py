@@ -78,9 +78,19 @@ def effective_tier(user):
     if user.is_superuser:
         return Tier.T3
     # A read, so look the profile up without creating one: permission checks run on
-    # every page that lists changesets. No profile scores like a new one.
+    # every page that lists changesets.
     scores = ContributorProfile.objects.filter(user=user).values_list("points", "accuracy").first()
-    points, accuracy = scores or (0, conf.get("ACCURACY_START"))
+    return tier_from_scores(user, *(scores or (None, None)))
+
+
+def tier_from_scores(user, points, accuracy):
+    """``user``'s ``effective_tier``, given their profile's ``points`` and ``accuracy``
+    (``None`` if they have no profile), e.g. fetched with many users in one query.
+    """
+    if user.is_superuser:
+        return Tier.T3
+    if points is None:  # No profile scores like a new one.
+        return compute_tier(0, conf.get("ACCURACY_START"))
     return compute_tier(points, accuracy)
 
 
