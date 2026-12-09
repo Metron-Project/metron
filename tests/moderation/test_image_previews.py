@@ -1,5 +1,6 @@
 """Image changes on a changeset's page: previews of the files it replaces and uploads."""
 
+from django.core.files.base import ContentFile
 from django.urls import reverse
 
 from moderation import diff, held
@@ -30,8 +31,34 @@ def test_a_held_upload_is_served_to_its_reviewer(held_with_image, user_at):
     assert response.status_code == 200
     assert response["Content-Type"] == "image/png"
     assert response["X-Content-Type-Options"] == "nosniff"
+    assert response["Cache-Control"] == "private, no-cache"
     with held.pending_storage().open(pending, "rb") as stored:
-        assert b"".join(response.streaming_content) == stored.read()
+        assert response.content == stored.read()
+
+
+def test_a_held_upload_is_served_as_the_type_pillow_detects(held_with_image, user_at):
+    changeset, pending = held_with_image
+    storage = held.pending_storage()
+    with storage.open(pending, "rb") as stored:
+        renamed = storage.save(f"{pending}.qoi", ContentFile(stored.read()))
+    changeset.files["variants-0-image"] = renamed
+    changeset.save(update_fields=["files"])
+    url = reverse("moderation:file", args=[changeset.pk, "variants-0-image"])
+
+    response = client_for(user_at(Tier.T2)).get(url)
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == "image/png"
+
+
+def test_a_held_file_that_isnt_an_image_isnt_served(held_with_image, user_at):
+    changeset, pending = held_with_image
+    storage = held.pending_storage()
+    storage.delete(pending)
+    storage.save(pending, ContentFile(b"<svg></svg>"))
+    url = reverse("moderation:file", args=[changeset.pk, "variants-0-image"])
+
+    assert client_for(user_at(Tier.T2)).get(url).status_code == 404
 
 
 def test_a_held_upload_is_served_to_its_contributor(held_with_image, t0_client):
@@ -91,6 +118,20 @@ def test_a_live_image_change_links_to_both_files(
     change = _image_change(changeset)
 
     assert (change.old_url, change.new_url) == (good.url, arc.image.url)
+
+
+def test_a_deleted_file_has_no_preview(
+    arc_with_image, django_capture_on_commit_callbacks, website_request
+):
+    arc = arc_with_image
+    good = arc.image
+    changeset = replace_image(arc, django_capture_on_commit_callbacks)
+    arc.refresh_from_db()
+    arc.image.storage.delete(arc.image.name)
+
+    change = _image_change(changeset)
+
+    assert (change.old_url, change.new_url) == (good.url, "")
 
 
 def test_a_decided_live_image_change_has_no_previews(

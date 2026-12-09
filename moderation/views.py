@@ -1,8 +1,8 @@
 """The review queue, changeset pages and review actions."""
 
-import mimetypes
 from dataclasses import dataclass
 from datetime import timedelta
+from io import BytesIO
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -10,7 +10,7 @@ from django.contrib.contenttypes.prefetch import GenericPrefetch
 from django.contrib.messages.constants import DEFAULT_TAGS
 from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied
 from django.db.models import Case, Prefetch, When
-from django.http import FileResponse, Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -18,6 +18,7 @@ from django.utils.translation import gettext as _, ngettext
 from django.views import View
 from django.views.generic import DetailView, ListView
 from django_htmx.http import HttpResponseClientRefresh
+from PIL import Image
 
 from comicsdb.models import Issue
 from moderation import conf, diff, flags, held, notifications, review, scoring
@@ -242,22 +243,27 @@ class PendingFileView(ChangeSetMixin, View):
         path = changeset.files.get(name)
         if changeset.status != ChangeSet.Status.PENDING or path is None:
             raise Http404
-        content_type = mimetypes.guess_type(path)[0] or ""
-        # Every upload was validated as an image; serve nothing else, as heggra's preview.
-        if not content_type.startswith("image/") or content_type == "image/svg+xml":
-            raise Http404
-        storage = held.pending_storage()
-        # Object storages open files lazily, so a missing one would only fail once streaming.
-        if not storage.exists(path):
-            raise Http404
+        # Read whole (uploads are size-limited), so a decision deleting the file can't
+        # break the response halfway, as an object storage's lazy streaming would.
         try:
-            content = storage.open(path, "rb")
+            with held.pending_storage().open(path, "rb") as stored:
+                content = stored.read()
         except FileNotFoundError:
             raise Http404 from None
-        response = FileResponse(content, content_type=content_type)
+        # Served as the type Pillow detects, not the one the name suggests: every upload
+        # was validated as an image, under any extension Pillow knows.
+        try:
+            with Image.open(BytesIO(content)) as image:
+                content_type = Image.MIME.get(image.format)
+        except OSError, ValueError:
+            content_type = None
+        if content_type is None:
+            raise Http404
+        response = HttpResponse(content, content_type=content_type)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
-        response.headers["Cache-Control"] = "private, max-age=3600"
+        # Revalidated each time: once the change is decided, the file is gone.
+        response.headers["Cache-Control"] = "private, no-cache"
         return response
 
 

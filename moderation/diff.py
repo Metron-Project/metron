@@ -387,8 +387,13 @@ class FileChange(ModelChange):
 
 
 def _file_url(field, value):
+    """The URL of the file ``value`` names, or "" if there is none: a file an edit that
+    isn't reviewed replaced, or another changeset's decision, has been deleted.
+    """
     name = getattr(value, "name", value)
-    return field.storage.url(name) if name else ""
+    if not name or not field.storage.exists(name):
+        return ""
+    return field.storage.url(name)
 
 
 def _with_file_urls(record):
