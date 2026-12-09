@@ -4,6 +4,7 @@ and comment; and reverting an approved change once a flag on it is upheld.
 
 from contextlib import contextmanager
 
+from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -423,9 +424,26 @@ def can_view(user, changeset, tier=None):
     return (effective_tier(user) if tier is None else tier) >= Tier.T1
 
 
+def _comment_recipients(changeset, author):
+    """Who to tell about ``author``'s comment on ``changeset``: everyone in its
+    discussion, i.e. its contributor, its reviewer once decided, and whoever has
+    commented on it, except ``author`` and anyone who can no longer open it
+    (``can_view``), e.g. a reviewer since demoted below the tier that reviews it.
+    """
+    pks = {changeset.contributor_id, changeset.reviewer_id}
+    pks.update(changeset.comments.values_list("author", flat=True))
+    pks.discard(None)
+    pks.discard(author.pk)
+    return [
+        user
+        for user in get_user_model().objects.filter(pk__in=pks).order_by("pk")
+        if can_view(user, changeset)
+    ]
+
+
 def add_comment(changeset, author, body, guideline=None, *, notify=True):
-    """Add a review comment to ``changeset``, telling its contributor (unless they wrote
-    it, or ``notify`` is false).
+    """Add a review comment to ``changeset``, telling everyone else in its discussion
+    (``_comment_recipients``), unless ``notify`` is false.
     """
     if not body.strip() and guideline is None:
         raise ReviewError(_("Write a comment or pick a guideline."))
@@ -433,10 +451,11 @@ def add_comment(changeset, author, body, guideline=None, *, notify=True):
         changeset=changeset, author=author, body=body.strip(), guideline=guideline
     )
     if notify:
-        notifications.notify(
-            changeset.contributor,
-            notifications.Kind.COMMENTED,
-            changeset=changeset,
-            actor=author,
-        )
+        for recipient in _comment_recipients(changeset, author):
+            notifications.notify(
+                recipient,
+                notifications.Kind.COMMENTED,
+                changeset=changeset,
+                actor=author,
+            )
     return comment

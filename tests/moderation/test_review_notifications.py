@@ -59,10 +59,78 @@ def test_reverting_tells_the_contributor(live_change, reviewer):
 
 def test_a_comment_tells_the_contributor(live_change, reviewer):
     add_comment(live_change, reviewer, "Where is this from?")
+
+    assert sent() == [(live_change.contributor_id, Kind.COMMENTED, reviewer.pk)]
+
+
+def test_a_reply_tells_the_reviewer_who_commented(live_change, reviewer):
+    contributor = live_change.contributor
+    add_comment(live_change, reviewer, "Where is this from?")
+    Notification.objects.all().delete()
+
+    add_comment(live_change, contributor, "The solicitation.")
+
+    # Not the contributor: it is their own reply.
+    assert sent() == [(reviewer.pk, Kind.COMMENTED, contributor.pk)]
+
+
+def test_a_first_comment_by_the_contributor_tells_nobody(live_change):
+    add_comment(live_change, live_change.contributor, "Source: the solicitation.")
+
+    assert sent() == []
+
+
+def test_a_comment_on_a_decided_change_tells_its_reviewer(live_change, reviewer):
+    approve(live_change, reviewer)
+    Notification.objects.all().delete()
+    live_change.refresh_from_db()
+
+    # The reviewer never commented, but decided it.
+    add_comment(live_change, live_change.contributor, "Thanks!")
+
+    assert sent() == [(reviewer.pk, Kind.COMMENTED, live_change.contributor_id)]
+
+
+def test_a_comment_tells_everyone_else_in_the_discussion_once(live_change, reviewer, user_at):
+    contributor = live_change.contributor
+    other_reviewer = user_at(Tier.T2)
+    add_comment(live_change, reviewer, "Where is this from?")
+    add_comment(live_change, reviewer, "And the date?")
+    add_comment(live_change, other_reviewer, "The date looks right to me.")
+    Notification.objects.all().delete()
+
+    add_comment(live_change, contributor, "The solicitation, for both.")
+
+    assert set(sent()) == {
+        (reviewer.pk, Kind.COMMENTED, contributor.pk),
+        (other_reviewer.pk, Kind.COMMENTED, contributor.pk),
+    }
+    assert len(sent()) == 2
+
+
+def test_a_reviewer_who_can_no_longer_view_it_is_not_told(live_change, reviewer):
+    add_comment(live_change, reviewer, "Where is this from?")
+    Notification.objects.all().delete()
+    profile = get_profile(reviewer)
+    profile.points, profile.accuracy = 0, 100
+    profile.save()
+
     add_comment(live_change, live_change.contributor, "The solicitation.")
 
-    # Not their own reply.
-    assert sent() == [(live_change.contributor_id, Kind.COMMENTED, reviewer.pk)]
+    assert sent() == []
+
+
+def test_a_rejection_with_a_discussion_sends_only_the_rejection(
+    submit_issue_edit, issue, t0_user, reviewer
+):
+    submit_issue_edit(issue, desc="Held description")
+    changeset = held_changeset()
+    add_comment(changeset, t0_user, "From the solicitation.")
+    Notification.objects.all().delete()
+
+    reject(changeset, reviewer, "Not what the publisher solicited.")
+
+    assert sent() == [(t0_user.pk, Kind.REJECTED, reviewer.pk)]
 
 
 def test_a_failed_decision_sends_nothing(live_change, reviewer):

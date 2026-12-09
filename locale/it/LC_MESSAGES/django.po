@@ -8733,6 +8733,11 @@ msgstr "%(actor)s ha commentato la tua modifica a %(object)s."
 
 #: moderation/notifications.py
 #, python-format
+msgid "%(actor)s commented on the change to %(object)s."
+msgstr "%(actor)s ha commentato la modifica a %(object)s."
+
+#: moderation/notifications.py
+#, python-format
 msgid "You have been promoted to %(tier)s."
 msgstr "Sei stato promosso a %(tier)s."
 
