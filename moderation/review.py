@@ -4,13 +4,20 @@ and comment; and reverting an approved change once a flag on it is upheld.
 
 from contextlib import contextmanager
 
+from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
+from django.db.models import F
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from moderation import conf, diff, files, held, live, notifications, revert, scoring
 from moderation.models import REVIEWED_STATUSES, ChangeSet, ReviewComment, ScoreEvent, Tier
-from moderation.services import can_review, can_review_model, effective_tier
+from moderation.services import (
+    can_review,
+    can_review_model,
+    effective_tier,
+    tier_from_scores,
+)
 
 
 class ReviewError(Exception):
@@ -423,9 +430,46 @@ def can_view(user, changeset, tier=None):
     return (effective_tier(user) if tier is None else tier) >= Tier.T1
 
 
+def _comment_recipients(changeset, author):
+    """Who to tell about ``author``'s comment on ``changeset``: everyone in its
+    discussion, i.e. its contributor, whoever decided it (its reviewer) or reverted it,
+    and whoever has commented on it.
+
+    Leaves out ``author``, inactive accounts, and anyone who can no longer open it
+    (``can_view``), e.g. a reviewer since demoted below the tier that reviews it. Who
+    decided or reverted it is read from the database, so a ``changeset`` loaded before
+    it was decided still reaches them.
+    """
+    pks = set(
+        ChangeSet.objects.filter(pk=changeset.pk)
+        .values_list("contributor", "reviewer", "reverted_by")
+        .get()
+    )
+    pks.update(changeset.comments.values_list("author", flat=True))
+    pks.discard(None)
+    pks.discard(author.pk)
+    users = (
+        get_user_model()
+        .objects.filter(pk__in=pks, is_active=True)
+        .annotate(
+            review_points=F("contributor_profile__points"),
+            review_accuracy=F("contributor_profile__accuracy"),
+        )
+        .order_by("pk")
+    )
+    # Each one's tier from the scores fetched with them: no query per user.
+    return [
+        user
+        for user in users
+        if can_view(
+            user, changeset, tier_from_scores(user, user.review_points, user.review_accuracy)
+        )
+    ]
+
+
 def add_comment(changeset, author, body, guideline=None, *, notify=True):
-    """Add a review comment to ``changeset``, telling its contributor (unless they wrote
-    it, or ``notify`` is false).
+    """Add a review comment to ``changeset``, telling everyone else in its discussion
+    (``_comment_recipients``), unless ``notify`` is false.
     """
     if not body.strip() and guideline is None:
         raise ReviewError(_("Write a comment or pick a guideline."))
@@ -433,10 +477,11 @@ def add_comment(changeset, author, body, guideline=None, *, notify=True):
         changeset=changeset, author=author, body=body.strip(), guideline=guideline
     )
     if notify:
-        notifications.notify(
-            changeset.contributor,
-            notifications.Kind.COMMENTED,
-            changeset=changeset,
-            actor=author,
-        )
+        for recipient in _comment_recipients(changeset, author):
+            notifications.notify(
+                recipient,
+                notifications.Kind.COMMENTED,
+                changeset=changeset,
+                actor=author,
+            )
     return comment

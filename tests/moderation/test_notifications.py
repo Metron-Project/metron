@@ -90,6 +90,14 @@ def test_nothing_is_sent_while_moderation_is_off(settings, create_user):
 # Wording and links.
 
 
+def test_a_comment_message_to_someone_else_in_the_discussion(changeset, contributor, reviewer):
+    notification = notify(reviewer, Kind.COMMENTED, changeset=changeset, actor=contributor)
+
+    assert message(notification) == (
+        f"{contributor.username} commented on the change to Final Crisis (2008) #1."
+    )
+
+
 @pytest.mark.parametrize(
     ("kind", "expected"),
     [
