@@ -14,7 +14,7 @@ from izaya import LookupWidget
 from comicsdb.lookups import ImprintLookup, PublisherLookup, SeriesLookup
 from comicsdb.models import Imprint, Publisher, Series, SeriesType
 
-# Series_Type objects id's
+# Series_Type object IDs.
 HC = 8
 OMNI = 15
 TPB = 10
