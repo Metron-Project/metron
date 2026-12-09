@@ -103,7 +103,7 @@ class IssueForm(SolicitationFlagFormMixin, ModelForm):
         }
         help_texts = {
             "alt_number": _("Primarily used for legacy numbering for DC and Marvel comics."),
-            "name": _("Separate multiple story titles by a semicolon"),
+            "name": _("Separate multiple story titles with a semicolon"),
             "title": _("Only used with Collected Editions like a Trade Paperback."),
             "price": _("USD for US publishers, GBP for UK publishers"),
             "reprints": _("Search using 'Series Name (Year) #Number' format."),

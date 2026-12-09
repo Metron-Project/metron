@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -261,6 +263,21 @@ def test_invalid_form_with_unsupported_language(dc_comics, single_issue_type):
     )
 
 
+def test_language_select_lists_supported_languages_first():
+    html = str(SeriesForm()["language"])
+    caption = html.index("Not yet supported")
+    assert html.index('<option value="en"') < html.index("<hr>") < caption
+    assert html.index('<option value="it"') < caption
+    assert re.search(r'<option value="en"(?![^>]*disabled)[^>]*>', html)
+    assert re.search(r'<option value="fr" disabled>', html)
+    assert html.index('<option value="fr"') > caption
+
+
+def test_language_select_keeps_selected_unsupported_language_enabled():
+    html = str(SeriesForm(initial={"language": "fr"})["language"])
+    assert '<option value="fr" selected>' in html
+
+
 def test_form_invalid(dc_comics, single_issue_type):
     form = SeriesForm(
         data={
@@ -278,11 +295,74 @@ def test_form_invalid(dc_comics, single_issue_type):
     assert form.is_valid() is False
 
 
+def _series_form_data(publisher, series_type, **overrides):
+    data = {
+        "name": "Batman",
+        "sort_name": "Batman",
+        "volume": 3,
+        "year_began": 2017,
+        "year_end": "",
+        "series_type": series_type,
+        "status": Series.Status.ONGOING,
+        "publisher": publisher,
+        "desc": "The Dark Knight.",
+    }
+    data.update(overrides)
+    return data
+
+
+@pytest.mark.parametrize(("year_began", "year_end"), [(2017, 2017), (2017, 2018), (1901, "")])
+def test_form_valid_years(dc_comics, single_issue_type, year_began, year_end):
+    form = SeriesForm(
+        data=_series_form_data(
+            dc_comics, single_issue_type, year_began=year_began, year_end=year_end
+        )
+    )
+    assert form.is_valid() is True
+
+
+def test_form_year_end_before_year_began(dc_comics, single_issue_type):
+    form = SeriesForm(
+        data=_series_form_data(dc_comics, single_issue_type, year_began=2017, year_end=2016)
+    )
+    assert form.is_valid() is False
+    assert form.errors["year_end"] == ["The ending year needs to be after the begin year."]
+    assert "year_began" not in form.errors
+
+
+@pytest.mark.parametrize("field", ["year_began", "year_end"])
+@pytest.mark.parametrize("year", [1900, 1850])
+def test_form_year_too_early(dc_comics, single_issue_type, field, year):
+    form = SeriesForm(data=_series_form_data(dc_comics, single_issue_type, **{field: year}))
+    assert form.is_valid() is False
+    assert form.errors[field] == ["This year is too far in the past. It must be a year after 1900."]
+
+
+@pytest.mark.parametrize(
+    ("pk", "name"), [(SeriesType.ONE_SHOT, "One-Shot"), (SeriesType.ANNUAL_SERIES, "Annual Series")]
+)
+@pytest.mark.parametrize("year_end", [2018, 2016, 1850])
+def test_form_no_year_end_types_blank_year_end(dc_comics, db, pk, name, year_end):
+    series_type, _ = SeriesType.objects.update_or_create(pk=pk, defaults={"name": name})
+    form = SeriesForm(
+        data=_series_form_data(dc_comics, series_type, year_began=2017, year_end=year_end)
+    )
+    assert form.is_valid() is True
+    assert form.cleaned_data["year_end"] is None
+
+
 def test_create_series_view(auto_login_user):
     client, _ = auto_login_user()
     response = client.get(reverse("series:create"))
     assert response.status_code == HTML_OK_CODE
     assertTemplateUsed(response, "comicsdb/model_with_attribution_form.html")
+    content = response.content.decode()
+    # Required fields are marked so the label shows an asterisk.
+    assert re.search(r'<label class="label required"\s+for="id_year_began">', content)
+    assert re.search(r'<label class="label"\s+for="id_year_end">', content)
+    assert "data-year-began" in content
+    assert "data-year-end" in content
+    assert 'data-no-year-end-types="5,6"' in content
 
 
 def test_create_series_validform_view(

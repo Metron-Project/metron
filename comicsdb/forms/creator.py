@@ -28,5 +28,5 @@ class CreatorForm(ModelForm):
             "image": ImageUploadWidget(),
         }
         help_texts = {
-            "alias": _("Separate multiple aliases by a comma"),
+            "alias": _("Separate multiple aliases with a comma"),
         }

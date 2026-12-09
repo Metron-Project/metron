@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
 class SeriesType(models.Model):
     # Primary keys of the series type rows loaded from comicsdb/fixtures/series_type.yaml.
+    ONE_SHOT = 5
+    ANNUAL_SERIES = 6
     HARDCOVER = 8
     GRAPHIC_NOVEL = 9
     TRADE_PAPERBACK = 10
