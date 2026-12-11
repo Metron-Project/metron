@@ -309,7 +309,7 @@
                         <dt class="has-text-weight-bold">{% trans "Comic Vine:" %}</dt>
                         <dd class="mb-2 is-flex is-align-items-center is-justify-content-space-between">
                             <a class="is-family-monospace"
-                               href="https://comicvine.gamespot.com/character/4005-{{ character.cv_id }}/"
+                               href="{{ character.cv_url }}"
                                target="_blank"
                                rel="noopener noreferrer">
                                 {{ character.cv_id }}
@@ -330,7 +330,7 @@
                         </dt>
                         <dd class="is-flex is-align-items-center is-justify-content-space-between">
                             <a class="is-family-monospace"
-                               href="https://www.comics.org/character/{{ character.gcd_id }}/"
+                               href="{{ character.gcd_url }}"
                                target="_blank"
                                rel="noopener noreferrer">
                                 {{ character.gcd_id }}

@@ -36,6 +36,7 @@ from django.utils.text import capfirst
 from django.utils.translation import gettext as _, gettext_lazy
 from PIL import Image
 
+from comicsdb.external_links import external_url
 from moderation import conf, handlers, live
 from moderation.context import suppress_changesets
 from moderation.models import ChangeSet
@@ -699,6 +700,9 @@ class FieldChange:
     #: for a field that isn't a file, or a file that can't be shown.
     old_url: str = ""
     new_url: str = ""
+    #: The Comic Vine or GCD page an external id names; empty for another field.
+    old_link: str = ""
+    new_link: str = ""
 
 
 @dataclass
@@ -829,6 +833,7 @@ def _form_changes(form, creating, skipped=frozenset(), uploads=None):
         # what it cleaned.
         if old != new:
             old_url, new_url = _file_urls(form, name, uploads)
+            model = form._meta.model
             changes.append(
                 FieldChange(
                     _label(form, name),
@@ -836,6 +841,8 @@ def _form_changes(form, creating, skipped=frozenset(), uploads=None):
                     new,
                     old_url="" if creating else old_url,
                     new_url=new_url if new else "",
+                    old_link=external_url(model, name, old),
+                    new_link=external_url(model, name, new),
                 )
             )
     return changes
