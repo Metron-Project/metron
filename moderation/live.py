@@ -21,7 +21,8 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
+from django.db.models import F, Func, JSONField, QuerySet, Value
+from django.utils import timezone
 from simple_history.models import HistoricalRecords
 
 from moderation import conf
@@ -291,9 +292,25 @@ def _history_user(instance, request):
         return getattr(request, "user", None)
 
 
+class _JSONBConcat(Func):
+    """``a || b`` on jsonb: the array ``a`` with the elements of the array ``b`` added."""
+
+    template = "%(expressions)s"
+    arg_joiner = " || "
+    output_field = JSONField()
+
+
 def _append(user, root_model, root_pk, base_date, refs):
     """Add ``refs`` to ``user``'s open live changeset for the root object, opening one if
     there is none.
+
+    Appended in the database, in one ``UPDATE`` that sends only the new refs: an edit
+    writes a record per object it saves, so reading and rewriting the whole list for
+    each would cost two queries and a growing write per record. The ``UPDATE`` locks the
+    row itself, so records written at the same time (or a review in progress) don't lose
+    each other's refs: under READ COMMITTED it waits for the other transaction and then
+    appends to the list it committed. If a review decided the changeset meanwhile, the
+    row no longer matches, and a new changeset is opened, as for a first edit.
     """
     lookup = {
         "contributor": user,
@@ -302,23 +319,26 @@ def _append(user, root_model, root_pk, base_date, refs):
         "mode": ChangeSet.Mode.LIVE,
         "status": ChangeSet.Status.PENDING,
     }
-    # A transaction of its own when the edit isn't in one (e.g. a lone m2m add): the row
-    # lock below needs one.
-    with transaction.atomic():
-        # Locked, so records written at the same time (or a review in progress) don't
-        # lose each other's updates.
-        changeset = ChangeSet.objects.select_for_update().filter(**lookup).first()
-        if changeset is None:
-            try:
-                with transaction.atomic():
-                    changeset = ChangeSet.objects.create(
-                        **lookup, high_impact=is_high_impact(root_model), base_date=base_date
-                    )
-            except IntegrityError:
-                # Another request opened it first (one_open_live_change_per_contributor_object).
-                changeset = ChangeSet.objects.select_for_update().get(**lookup)
-        changeset.history_refs.extend(refs)
-        changeset.save(update_fields=["history_refs", "modified"])
+    open_changeset = ChangeSet.objects.filter(**lookup)
+    append = {
+        "history_refs": _JSONBConcat(F("history_refs"), Value(refs, output_field=JSONField())),
+        # update() doesn't set auto_now fields.
+        "modified": timezone.now(),
+    }
+    if open_changeset.update(**append):
+        return
+    try:
+        # A savepoint, so a failed insert leaves the edit's transaction usable.
+        with transaction.atomic():
+            ChangeSet.objects.create(
+                **lookup,
+                high_impact=is_high_impact(root_model),
+                base_date=base_date,
+                history_refs=refs,
+            )
+    except IntegrityError:
+        # Another request opened it first (one_open_live_change_per_contributor_object).
+        open_changeset.update(**append)
 
 
 def _flush(state):

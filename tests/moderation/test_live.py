@@ -4,15 +4,18 @@ import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.sessions.models import Session
 from django.db import connection, transaction
+from django.db.models import QuerySet
 from django.db.models.deletion import Collector
 from django.db.models.signals import pre_delete
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from simple_history.models import HistoricalRecords
 
 from comicsdb.models import Character, Creator, Credits, Genre, Issue, Series
 from comicsdb.services import copy_credits
+from moderation import live
 from moderation.context import suppress_changesets
 from moderation.live import is_reviewed_edit
 from moderation.models import ChangeSet, Tier
@@ -440,3 +443,40 @@ def test_copied_credits_write_the_changeset_once(
     assert len(updates) == 2
     labels = [label for label, _id in _issue_changesets(target).get().history_refs]
     assert labels.count("comicsdb.historicalcredits") == len(sources)
+
+
+def test_refs_are_appended_in_order(issue, user_at):
+    user = user_at(Tier.T1)
+
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 1]])
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalcredits", 2]])
+
+    (changeset,) = _issue_changesets(issue)
+    assert changeset.history_refs == [
+        ["comicsdb.historicalissue", 1],
+        ["comicsdb.historicalcredits", 2],
+    ]
+
+
+def test_refs_go_to_a_changeset_another_request_opened_meanwhile(issue, user_at, monkeypatch):
+    """The changeset is opened by another request between this one finding none to
+    append to and opening its own: the refs are appended to that one.
+    """
+    user = user_at(Tier.T1)
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 1]])
+    update = QuerySet.update
+    calls = []
+
+    def first_finds_none(queryset, **kwargs):
+        calls.append(kwargs)
+        return 0 if len(calls) == 1 else update(queryset, **kwargs)
+
+    monkeypatch.setattr(QuerySet, "update", first_finds_none)
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 2]])
+
+    assert len(calls) == 2
+    (changeset,) = _issue_changesets(issue)
+    assert changeset.history_refs == [
+        ["comicsdb.historicalissue", 1],
+        ["comicsdb.historicalissue", 2],
+    ]
