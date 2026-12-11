@@ -25,7 +25,7 @@ from django.db.models import F, Func, JSONField, QuerySet, Value
 from django.utils import timezone
 from simple_history.models import HistoricalRecords
 
-from moderation import conf
+from moderation import conf, permissions
 from moderation.context import changesets_suppressed
 from moderation.models import ChangeSet
 from moderation.services import ROOT_MODELS, EditMode, edit_mode, is_high_impact
@@ -159,10 +159,16 @@ def _end_delete(state):
     state.parents.clear()
 
 
-def _edit_mode(state, user, model):
+def _edit_mode(request, user, model):
+    state = _state(request)
     key = (user.pk, model)
     if key not in state.modes:
-        state.modes[key] = edit_mode(user, model)
+        if user.pk == getattr(getattr(request, "user", None), "pk", None):
+            # The request's own user: their tier is shared with the rest of the request
+            # (e.g. the edit view's is_held check).
+            state.modes[key] = permissions.for_request(request).edit_mode(model)
+        else:
+            state.modes[key] = edit_mode(user, model)
     return state.modes[key]
 
 
@@ -183,7 +189,7 @@ def _is_queued(request, user, root_model):
     """Whether ``user``'s edits to ``root_model`` objects in ``request`` are queued."""
     if user is None or not user.is_authenticated:
         return False
-    return _edit_mode(_state(request), user, root_model) in QUEUED_MODES
+    return _edit_mode(request, user, root_model) in QUEUED_MODES
 
 
 def _target(record, root=None):

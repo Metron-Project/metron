@@ -61,11 +61,7 @@ def file_flag(changeset, reporter, target, reason):
     try:
         with transaction.atomic():
             # Locked, so its status can't change between the check and the flag.
-            locked = (
-                ChangeSet.objects.select_for_update(of=("self",))
-                .select_related("content_type")
-                .get(pk=changeset.pk)
-            )
+            locked = review.lock_changeset(changeset.pk)
             if target not in flaggable_targets(reporter, locked):
                 raise FlagError(_("You can't flag this."))
             flag = Flag.objects.create(
@@ -223,7 +219,7 @@ def resolve(flag, resolver, *, upheld, note="", revert=False):
                     if not Flag.objects.get(pk=flag.pk).is_open:
                         raise FlagError(_("This flag has already been resolved.")) from None
                     raise
-            ChangeSet.objects.select_for_update(of=("self",)).filter(pk=changeset.pk).first()
+            review.lock_changeset(changeset.pk)
             locked = Flag.objects.select_for_update(of=("self",)).get(pk=flag.pk)
             if not locked.is_open:
                 raise FlagError(_("This flag has already been resolved."))

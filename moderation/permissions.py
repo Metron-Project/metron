@@ -11,7 +11,7 @@ from django.utils.functional import cached_property
 
 from moderation import conf
 from moderation.models import REVIEWED_STATUSES, ChangeSet, Flag, Tier
-from moderation.services import effective_tier, is_high_impact
+from moderation.services import edit_mode, effective_tier, is_high_impact
 
 
 def _tier(user, tier):
@@ -214,6 +214,12 @@ class Permissions:
         superusers.
         """
         return effective_tier(self.user)
+
+    def edit_mode(self, model):
+        """``services.edit_mode``. The tier only while moderation is on: while it is
+        off, every edit is trusted, and no tier is needed or looked up.
+        """
+        return edit_mode(self.user, model, self.tier if conf.enabled() else None)
 
     def can_review_model(self, model):
         return can_review_model(self.user, model, self.tier)

@@ -40,7 +40,7 @@ from comicsdb.external_links import external_url
 from moderation import conf, handlers, live
 from moderation.context import suppress_changesets
 from moderation.models import ChangeSet
-from moderation.services import EditMode, edit_mode, is_high_impact
+from moderation.services import EditMode, is_high_impact
 
 #: Where a held change's uploaded files wait, in the pending storage: ``<dir>/<id>/``.
 PENDING_DIR = "moderation/pending"
@@ -104,9 +104,11 @@ def change_reason(changeset):
     return f"Approved in review #{changeset.pk}"
 
 
-def is_held(user, model):
-    """Whether ``user``'s creates and edits of ``model`` objects are held for approval."""
-    return edit_mode(user, model) == EditMode.HELD
+def is_held(user_permissions, model):
+    """Whether the creates and edits of ``model`` objects by the user of
+    ``user_permissions`` (a ``moderation.permissions.Permissions``) are held for approval.
+    """
+    return user_permissions.edit_mode(model) == EditMode.HELD
 
 
 def pending_change(obj):
@@ -138,9 +140,10 @@ def pending_change_for(permissions, obj):
 _UNKNOWN = object()
 
 
-def direct_edit_refusal(user, obj, pending=_UNKNOWN):
-    """Why ``user`` can't change ``obj`` outside its edit form (duplicating an issue's
-    credits, syncing it from its reprints), or ``None`` if they can.
+def direct_edit_refusal(user_permissions, obj, pending=_UNKNOWN):
+    """Why the user of ``user_permissions`` (a ``moderation.permissions.Permissions``)
+    can't change ``obj`` outside its edit form (duplicating an issue's credits, syncing
+    it from its reprints), or ``None`` if they can.
 
     Those shortcuts save at once, so they are refused for contributors whose edits are
     held, and for an object with a held change waiting, which approving it would
@@ -155,7 +158,7 @@ def direct_edit_refusal(user, obj, pending=_UNKNOWN):
         pending = pending_change(obj)
     if pending is not None:
         return _("This has a change waiting for review. Try again once it has been reviewed.")
-    if is_held(user, type(obj)):
+    if is_held(user_permissions, type(obj)):
         return _("Your edits are reviewed before they go live, so use the edit form instead.")
     return None
 
@@ -653,20 +656,22 @@ def _saved_uploads(changeset, form, formsets):
 def delete_saved_files(saved_files):
     """Delete uploads a replay stored (``apply``'s ``saved_files``), once what saved them
     has been rolled back. Each was stored under a name of its own (``avoid_overwrite``).
+
+    Not checked with ``exists()`` first: deleting a file that isn't there is no error
+    (in local and S3 storage alike), and the check would cost S3 a request per file.
     """
     for storage, name in saved_files:
-        if storage.exists(name):
-            storage.delete(name)
+        storage.delete(name)
 
 
 # Cleaning up.
 
 
 def _delete_paths(paths):
+    """Delete ``paths`` from the pending storage; one already gone is no error."""
     storage = pending_storage()
     for path in paths:
-        if storage.exists(path):
-            storage.delete(path)
+        storage.delete(path)
 
 
 def delete_files(changeset):

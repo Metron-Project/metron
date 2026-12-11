@@ -51,7 +51,7 @@ class ModerationMixin:
     def post(self, request, *args, **kwargs):
         if (response := self._refuse_pending_post()) is not None:
             return response
-        if not held.is_held(request.user, self.model):
+        if not held.is_held(permissions.for_request(request), self.model):
             try:
                 return super().post(request, *args, **kwargs)
             except held.EditedSinceLoadedError:

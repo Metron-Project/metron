@@ -19,6 +19,7 @@ from moderation.mixins import (
     ModerationMixin,
 )
 from moderation.models import ChangeSet, Tier
+from moderation.permissions import Permissions
 from tests.moderation.conftest import issue_form_data, loaded_base
 from tests.moderation.helpers import client_for, credit_fields, held_changeset, png
 
@@ -193,7 +194,7 @@ def test_shortcuts_arent_refused_when_moderation_is_off(
         reverse("issue:duplicate-credits", kwargs={"slug": issue.slug})
     )
 
-    assert held.direct_edit_refusal(user, issue) is None
+    assert held.direct_edit_refusal(Permissions(user), issue) is None
     sent = [str(message) for message in get_messages(response.wsgi_request)]
     assert not any("waiting for review" in message for message in sent)
 
@@ -412,3 +413,26 @@ def test_a_create_with_other_uploads_isnt_a_duplicate(moderation_on, media, t0_c
     create(png("logo-b.png"))
 
     assert ChangeSet.objects.filter(mode=ChangeSet.Mode.HELD).count() == 2
+
+
+def _tier_lookups(queries):
+    return sum('FROM "moderation_contributorprofile"' in query["sql"] for query in queries)
+
+
+def test_issue_page_looks_up_the_viewers_tier_once(moderation_on, issue, auto_login_user, user_at):
+    """The held-change link, the direct-edit shortcuts and the navbar share one lookup."""
+    client, _user = auto_login_user(user_at(Tier.T1))
+
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get(issue.get_absolute_url())
+
+    assert response.status_code == HTTPStatus.OK
+    assert _tier_lookups(queries) == 1
+
+
+def test_a_live_edit_looks_up_the_editors_tier_once(moderation_on, contributor, edit_issue, issue):
+    """The edit view's is_held check and the queueing of its history records share it."""
+    with CaptureQueriesContext(connection) as queries:
+        edit_issue(issue, desc="Changed")
+
+    assert _tier_lookups(queries) == 1

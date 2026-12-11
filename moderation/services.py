@@ -94,13 +94,17 @@ def tier_from_scores(user, points, accuracy):
     return compute_tier(points, accuracy)
 
 
-def edit_mode(user, model):
-    """Return how ``user``'s create or edit of a ``model`` object is handled."""
+def edit_mode(user, model, tier=None):
+    """Return how ``user``'s create or edit of a ``model`` object is handled.
+
+    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+    """
     if not conf.enabled() or is_exempt(user):
         return EditMode.LIVE_TRUSTED
     if is_high_impact(model):
         return EditMode.HELD
-    tier = effective_tier(user)
+    if tier is None:
+        tier = effective_tier(user)
     if tier == Tier.T0:
         return EditMode.HELD
     if tier == Tier.T1:

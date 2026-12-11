@@ -44,6 +44,18 @@ def _check_reviewable(changeset, reviewer, mode=None):
         raise ReviewError(_("Only held changes can be rejected."))
 
 
+def lock_changeset(pk):
+    """Lock the row of changeset ``pk`` until the transaction ends, and return the
+    changeset, with its content type.
+
+    ``of=("self",)``: only the changeset's row. Joined rows would be locked too, and the
+    content type row is shared by every changeset (and other rows) of the model.
+    """
+    return (
+        ChangeSet.objects.select_for_update(of=("self",)).select_related("content_type").get(pk=pk)
+    )
+
+
 def _lock_for_review(changeset, reviewer, seen_refs, mode=None):
     """Lock ``changeset`` and check ``reviewer`` may still decide it.
 
@@ -56,13 +68,7 @@ def _lock_for_review(changeset, reviewer, seen_refs, mode=None):
     model = changeset.content_type.model_class()
     if model is not None and changeset.object_id is not None:
         list(model._base_manager.select_for_update().filter(pk=changeset.object_id).values("pk"))
-    # of=("self",): only the changeset's row. Joined rows would be locked too, and the
-    # content type row is shared by every changeset (and other rows) of the model.
-    locked = (
-        ChangeSet.objects.select_for_update(of=("self",))
-        .select_related("content_type")
-        .get(pk=changeset.pk)
-    )
+    locked = lock_changeset(changeset.pk)
     _check_reviewable(locked, reviewer, mode)
     if (
         locked.mode == ChangeSet.Mode.LIVE
@@ -290,11 +296,7 @@ def revert_approved(changeset, user):
     if not can_revert_approved(current):
         raise ReviewError(_("Only an approved change can be reverted."))
     _lock_objects(current)
-    locked = (
-        ChangeSet.objects.select_for_update(of=("self",))
-        .select_related("content_type")
-        .get(pk=changeset.pk)
-    )
+    locked = lock_changeset(changeset.pk)
     if locked.status != ChangeSet.Status.APPROVED:
         raise ReviewError(_("Only an approved change can be reverted."))
     objects = diff.object_changes(locked)
@@ -359,7 +361,7 @@ def withdraw(changeset, user):
             for review.
     """
     with lock_conflicts_reported(), transaction.atomic():
-        locked = ChangeSet.objects.select_for_update(of=("self",)).get(pk=changeset.pk)
+        locked = lock_changeset(changeset.pk)
         if locked.status != ChangeSet.Status.PENDING:
             raise ReviewError(_("This change has already been reviewed."))
         if locked.mode != ChangeSet.Mode.HELD:
