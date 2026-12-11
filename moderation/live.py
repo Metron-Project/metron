@@ -398,6 +398,9 @@ def _deleted_root(record, state):
 
 def record_live_change(sender, instance, history_instance, **kwargs):
     """``post_create_historical_record`` receiver: queue the record for review."""
+    if not conf.enabled():
+        # Nothing is queued (see _queued_request): no need to track the request's deletes.
+        return
     root = None
     request = _current_request()
     deleting = request is not None and _deleting(state := _state(request))

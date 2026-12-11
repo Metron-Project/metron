@@ -127,8 +127,7 @@ def revert_flagged(changeset, user):
             if not can_revert_flagged(user, current):
                 raise FlagError(_("You can't revert this change."))
             warnings = review.revert_approved(current, user)
-            # Stored, so in the site's language rather than the user's (see _comment).
-            with translation.override(settings.LANGUAGE_CODE):
+            with _stored_text():
                 body = _("The change has been reverted.")
             ReviewComment.objects.create(changeset=current, author=user, body=body)
     except review.ReviewError as exc:
@@ -164,9 +163,15 @@ def _apply_penalties(flag, changeset):
     )
 
 
+def _stored_text():
+    """Word a review comment the system writes in the site's language, not the active
+    one: it is stored, and everyone reads it.
+    """
+    return translation.override(settings.LANGUAGE_CODE)
+
+
 def _comment(flag, resolver, upheld, reverted, note):
-    # Stored, so in the site's language rather than the resolver's: everyone reads it.
-    with translation.override(settings.LANGUAGE_CODE):
+    with _stored_text():
         target = flag.get_target_display().lower()
         if upheld:
             lines = [_("Flag upheld: %(target)s.") % {"target": target}]

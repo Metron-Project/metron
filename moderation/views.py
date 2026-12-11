@@ -22,7 +22,13 @@ from PIL import Image
 
 from comicsdb.models import Issue
 from moderation import conf, diff, flags, held, notifications, permissions, review, scoring
-from moderation.forms import FlagForm, QueueFilterForm, ResolveFlagForm, ReviewCommentForm
+from moderation.forms import (
+    FlagForm,
+    QueueFilterForm,
+    ResolveFlagForm,
+    ReviewCommentForm,
+    error_messages,
+)
 from moderation.models import (
     ChangeSet,
     ContributorProfile,
@@ -350,7 +356,7 @@ class RejectView(ReviewActionView):
                     _("Say why it is rejected: write a comment or pick a guideline.")
                 )
             # A field's error, e.g. a guideline deactivated since the page loaded.
-            raise review.ReviewError(" ".join(_form_error_messages(form)))
+            raise review.ReviewError(" ".join(error_messages(form)))
         review.reject(changeset, user, form.cleaned_data["body"], form.cleaned_data["guideline"])
         return [(messages.SUCCESS, _("Rejected."))]
 
@@ -368,15 +374,6 @@ class RevertView(ReviewActionView):
             (messages.SUCCESS, _("Reverted.")),
             *[(messages.WARNING, warning) for warning in warnings],
         ]
-
-
-def _form_error_messages(form):
-    """``form``'s errors as messages, each field's named by its label."""
-    return [
-        str(error) if name == NON_FIELD_ERRORS else f"{form.fields[name].label}: {error}"
-        for name, errors in form.errors.items()
-        for error in errors
-    ]
 
 
 class CommentView(ChangeSetMixin, View):
@@ -398,7 +395,7 @@ class CommentView(ChangeSetMixin, View):
         elif not request.htmx:
             # The redirect drops the form, so every error goes in a message: a field's
             # (e.g. a guideline deactivated since the page loaded) named by its label.
-            for error in _form_error_messages(form):
+            for error in error_messages(form):
                 messages.error(request, error)
         if request.htmx:
             return render(
@@ -420,7 +417,7 @@ class FlagView(ChangeSetMixin, View):
             # Not the form's "Select a valid choice": say why, as file_flag would.
             messages.error(request, flags.refusal(request.user, changeset))
         elif not form.is_valid():
-            for error in _form_error_messages(form):
+            for error in error_messages(form):
                 messages.error(request, error)
         else:
             try:
@@ -449,7 +446,7 @@ class ResolveFlagView(ModerationEnabledMixin, LoginRequiredMixin, View):
             return redirect("moderation:detail", pk=flag.changeset_id)
         form = ResolveFlagForm(request.POST)
         if not form.is_valid():
-            for error in _form_error_messages(form):
+            for error in error_messages(form):
                 messages.error(request, error)
             return redirect("moderation:detail", pk=flag.changeset_id)
         upheld = form.cleaned_data["decision"] == "uphold"

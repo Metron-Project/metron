@@ -2,12 +2,12 @@
 
 from collections.abc import Mapping
 
-from django.apps import apps
 from django.conf import settings
 from django.core.checks import Error, register
 
 from moderation import conf
 from moderation.models import Tier
+from moderation.services import model_for
 
 #: The largest accuracy the ``ContributorProfile.accuracy`` column (a SmallIntegerField)
 #: can store.
@@ -28,20 +28,11 @@ def _valid_tier_entry(entry):
     except TypeError, ValueError:
         return False
     return (
-        isinstance(tier, int)
-        and not isinstance(tier, bool)
+        _is_int(tier)
         and tier in Tier.values
         and _is_number(min_points)
         and _is_number(min_accuracy)
     )
-
-
-def _model_exists(label):
-    try:
-        apps.get_model(label)
-    except LookupError, ValueError:
-        return False
-    return True
 
 
 def _check_tiers():
@@ -83,7 +74,7 @@ def _check_high_impact_models():
             id="moderation.E002",
         )
         for label in labels
-        if not isinstance(label, str) or not _model_exists(label)
+        if not isinstance(label, str) or model_for(label) is None
     ]
 
 

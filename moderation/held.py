@@ -23,7 +23,6 @@ from django import forms
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core import signing
-from django.core.exceptions import NON_FIELD_ERRORS
 from django.core.files.storage import storages
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.db import IntegrityError, connection, transaction
@@ -39,6 +38,7 @@ from PIL import Image
 from comicsdb.external_links import external_url
 from moderation import conf, handlers, live
 from moderation.context import suppress_changesets
+from moderation.forms import error_messages
 from moderation.models import ChangeSet
 from moderation.services import EditMode, is_high_impact
 
@@ -459,24 +459,13 @@ def validate(view, form, formsets):
     valid = view.formsets_valid(form, formsets) and valid
     if valid:
         return []
-    errors = _form_errors(form)
+    errors = error_messages(form)
     for formset in formsets.values():
         title = capfirst(formset.model._meta.verbose_name_plural)
         errors += [f"{title}: {error}" for error in formset.non_form_errors()]
         for index, row in enumerate(formset.forms, start=1):
-            errors += [f"{title} #{index}: {error}" for error in _form_errors(row)]
+            errors += [f"{title} #{index}: {error}" for error in error_messages(row)]
     return errors
-
-
-def _form_errors(form):
-    messages = []
-    for name, errors in form.errors.items():
-        for error in errors:
-            if name == NON_FIELD_ERRORS or name not in form.fields:
-                messages.append(error)
-            else:
-                messages.append(f"{form.fields[name].label or capfirst(name)}: {error}")
-    return messages
 
 
 def child_lookups(model, pk):

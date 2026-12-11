@@ -29,7 +29,8 @@ def is_high_impact(model):
     """Whether changes to ``model`` are always held and need the top tier to review."""
     # Compared in lowercase, as model_key() is: labels are case-insensitive elsewhere in
     # Django (e.g. apps.get_model), so "comicsdb.Series" must match too.
-    return model_key(model) in {label.lower() for label in conf.get("HIGH_IMPACT_MODELS")}
+    key = model_key(model)
+    return any(label.lower() == key for label in conf.get("HIGH_IMPACT_MODELS"))
 
 
 def compute_tier(points, accuracy):
@@ -130,13 +131,18 @@ ROOT_MODELS = frozenset(
 )
 
 
+def model_for(label):
+    """The model ``label`` ("app_label.model_name") names, or ``None`` if none does, or
+    it isn't a label.
+    """
+    try:
+        return apps.get_model(label)
+    except LookupError, ValueError:
+        return None
+
+
 def _content_types(labels):
-    models = []
-    for label in labels:
-        try:
-            models.append(apps.get_model(label))
-        except LookupError, ValueError:
-            continue
+    models = [model for label in labels if (model := model_for(label)) is not None]
     return list(ContentType.objects.get_for_models(*models).values())
 
 
