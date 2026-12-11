@@ -20,6 +20,7 @@ from simple_history import utils as history_utils
 from simple_history.models import ModelChange, ModelDelta
 
 from comicsdb import history_diff
+from comicsdb.external_links import external_url
 from moderation import live
 from moderation.models import ChangeSet
 
@@ -419,6 +420,31 @@ def _with_file_urls(record):
     return replace(record.delta, changes=changes)
 
 
+@dataclass(frozen=True)
+class LinkChange(ModelChange):
+    """An external id's change, with the URLs of the pages its ids name (empty if none)."""
+
+    old_link: str = ""
+    new_link: str = ""
+
+
+def _with_external_links(record):
+    """``record``'s delta, its external ids' changes made ``LinkChange``s."""
+    changes = []
+    for change in record.delta.changes:
+        old_link = external_url(record.instance_type, change.field, change.old)
+        new_link = external_url(record.instance_type, change.field, change.new)
+        if old_link or new_link:
+            changes.append(
+                LinkChange(
+                    change.field, change.old, change.new, old_link=old_link, new_link=new_link
+                )
+            )
+        else:
+            changes.append(change)
+    return replace(record.delta, changes=changes)
+
+
 #: Secondary objects shown on a changeset page at most; deleting a character can unlink
 #: it from thousands of issues.
 MAX_SECONDARY_SHOWN = 50
@@ -465,6 +491,9 @@ def describe(changeset, objects=None):
         pk = getattr(record, root_model._meta.pk.attname)
         record.history_target = f"{verbose_name}: {name or f'#{pk}'}"
     history_diff.resolve_deltas(records)
+    for record in records:
+        if record.delta.changes:
+            record.delta = _with_external_links(record)
     # While it waits, the files it replaced and uploaded are both kept (``files``); once
     # decided, one of them is deleted.
     if changeset.status == ChangeSet.Status.PENDING:

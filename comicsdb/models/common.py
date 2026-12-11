@@ -5,6 +5,8 @@ from django.db.models.functions import Now
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
+from comicsdb.external_links import external_url
+
 MIN_RATING = 1
 MAX_RATING = 5
 RATING_CHOICES = [(i, str(i)) for i in range(MIN_RATING, MAX_RATING + 1)]
@@ -49,6 +51,16 @@ class CommonInfo(models.Model):
 
     class Meta:
         abstract = True
+
+    @property
+    def cv_url(self):
+        """The Comic Vine page ``cv_id`` names, or "" if there is none."""
+        return external_url(type(self), "cv_id", self.cv_id)
+
+    @property
+    def gcd_url(self):
+        """The GCD page ``gcd_id`` names, or "" if there is none."""
+        return external_url(type(self), "gcd_id", self.gcd_id)
 
 
 class AbstractRating(models.Model):

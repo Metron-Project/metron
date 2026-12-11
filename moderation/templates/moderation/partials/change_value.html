@@ -4,4 +4,8 @@
         <img class="moderation-preview" src="{{ url }}" alt="{{ value }}" loading="lazy">
     </a>
 {% endif %}
-{{ value|default:"&lt;empty&gt;" }}
+{% if link %}
+    <a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ value }} <span class="icon is-small"><i class="fas fa-external-link-alt" aria-hidden="true"></i></span></a>
+{% else %}
+    {{ value|default:"&lt;empty&gt;" }}
+{% endif %}
