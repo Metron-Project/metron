@@ -15,7 +15,7 @@ from simple_history.models import HistoricalRecords
 
 from comicsdb.models import Character, Creator, Credits, Genre, Issue, Series
 from comicsdb.services import copy_credits
-from moderation import live
+from moderation import live, permissions
 from moderation.context import suppress_changesets
 from moderation.live import is_reviewed_edit
 from moderation.models import ChangeSet, Tier
@@ -535,3 +535,15 @@ def test_jsonb_concat_is_parenthesized(db):
     sql = str(ChangeSet.objects.annotate(refs=concat).values("refs").query)
 
     assert '("moderation_changeset"."history_refs" || ' in sql
+
+
+def test_queueing_an_edit_reads_the_editors_tier_afresh(issue, website_request):
+    """Whether an edit is reviewed is decided with the tier its editor has when it is
+    saved, not one the request read earlier (e.g. before a flag demoted them).
+    """
+    permissions.for_request(website_request).set_tier(Tier.T2)  # Earlier, trusted.
+
+    issue.desc = "Changed"
+    issue.save()
+
+    assert _issue_changesets(issue).exists()

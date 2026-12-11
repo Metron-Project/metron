@@ -1,4 +1,6 @@
-"""Rules of the review system: tiers, how an edit is handled, and who may review it."""
+"""Rules of the review system: tiers, how an edit is handled, and which changesets a
+reviewer's queue holds. Who may do what is in ``moderation.permissions``.
+"""
 
 from enum import StrEnum
 

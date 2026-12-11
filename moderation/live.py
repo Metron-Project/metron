@@ -25,7 +25,7 @@ from django.db.models import F, Func, JSONField, QuerySet, Value
 from django.utils import timezone
 from simple_history.models import HistoricalRecords
 
-from moderation import conf, permissions
+from moderation import conf
 from moderation.context import changesets_suppressed
 from moderation.models import ChangeSet
 from moderation.services import ROOT_MODELS, EditMode, edit_mode, is_high_impact
@@ -160,15 +160,16 @@ def _end_delete(state):
 
 
 def _edit_mode(request, user, model):
+    """``edit_mode``, kept for the rest of the request once its first record is written.
+
+    Looked up afresh then, not taken from the request's ``Permissions``: whether an edit
+    is reviewed is a decision, made with the tier the editor has when it is saved, not
+    one read earlier in the request (e.g. before a flag demoted them).
+    """
     state = _state(request)
     key = (user.pk, model)
     if key not in state.modes:
-        if user.pk == getattr(getattr(request, "user", None), "pk", None):
-            # The request's own user: their tier is shared with the rest of the request
-            # (e.g. the edit view's is_held check).
-            state.modes[key] = permissions.for_request(request).edit_mode(model)
-        else:
-            state.modes[key] = edit_mode(user, model)
+        state.modes[key] = edit_mode(user, model)
     return state.modes[key]
 
 

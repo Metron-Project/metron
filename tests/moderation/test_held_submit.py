@@ -428,11 +428,3 @@ def test_issue_page_looks_up_the_viewers_tier_once(moderation_on, issue, auto_lo
 
     assert response.status_code == HTTPStatus.OK
     assert _tier_lookups(queries) == 1
-
-
-def test_a_live_edit_looks_up_the_editors_tier_once(moderation_on, contributor, edit_issue, issue):
-    """The edit view's is_held check and the queueing of its history records share it."""
-    with CaptureQueriesContext(connection) as queries:
-        edit_issue(issue, desc="Changed")
-
-    assert _tier_lookups(queries) == 1

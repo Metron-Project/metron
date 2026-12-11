@@ -15,10 +15,6 @@ from moderation.models import REVIEWED_STATUSES, ChangeSet, Flag, Tier
 from moderation.services import edit_mode, effective_tier, is_high_impact, resolve_tier
 
 
-def _tier(user, tier):
-    return resolve_tier(user, tier)
-
-
 def can_review_model(user, model, tier=None):
     """Whether ``user`` may review changes to ``model`` objects at all."""
     if not user.is_authenticated:
@@ -26,8 +22,8 @@ def can_review_model(user, model, tier=None):
     if user.is_superuser:
         return True
     if is_high_impact(model):
-        return _tier(user, tier) >= Tier.T3
-    return _tier(user, tier) >= Tier.T2
+        return resolve_tier(user, tier) >= Tier.T3
+    return resolve_tier(user, tier) >= Tier.T2
 
 
 def can_review(user, changeset, tier=None):
@@ -52,7 +48,7 @@ def is_reviewer(user, tier=None):
         return False
     if user.is_superuser:
         return True
-    return _tier(user, tier) >= Tier.T2
+    return resolve_tier(user, tier) >= Tier.T2
 
 
 def can_withdraw(user, changeset):
@@ -91,7 +87,7 @@ def can_view(user, changeset, tier=None):
         return True
     if changeset.status not in REVIEWED_STATUSES:
         return False
-    return _tier(user, tier) >= Tier.T1
+    return resolve_tier(user, tier) >= Tier.T1
 
 
 def can_revert_approved(changeset):
@@ -109,7 +105,7 @@ def can_flag(user, tier=None):
     """Whether ``user`` may flag changes at all: T1 and up, when moderation is on."""
     if not conf.enabled() or not user.is_authenticated:
         return False
-    return user.is_superuser or _tier(user, tier) >= Tier.T1
+    return user.is_superuser or resolve_tier(user, tier) >= Tier.T1
 
 
 def flaggable_targets(user, changeset, *, ignore_taken=False, tier=None):
@@ -161,7 +157,7 @@ def can_resolve_any(user, tier=None):
     """Whether ``user`` resolves flags, i.e. sees the flag queue."""
     if not conf.enabled() or not user.is_authenticated:
         return False
-    return user.is_superuser or _tier(user, tier) >= Tier.T3
+    return user.is_superuser or resolve_tier(user, tier) >= Tier.T3
 
 
 def can_resolve(user, flag, tier=None):
@@ -202,8 +198,10 @@ class Permissions:
     """``user``'s permissions, for one request: the rules above, with the user's tier
     looked up once, when a rule first needs it, rather than by each rule.
 
-    Not for a decision itself: ``moderation.review`` and ``moderation.flags`` check again
-    with a fresh tier once they hold the locks.
+    For what a page shows and whom it lets in, not for a decision itself: the review and
+    flag actions (``moderation.review``, ``moderation.flags``) check again with a fresh
+    tier once they hold the locks, and whether an edit is queued for review is decided
+    afresh when it is saved (``moderation.live``).
     """
 
     def __init__(self, user):
@@ -216,11 +214,16 @@ class Permissions:
         """
         return effective_tier(self.user)
 
+    #: Cached answers worked out from ``tier``: forgotten when it is set.
+    _FROM_TIER = ("is_reviewer", "can_resolve_any")
+
     def set_tier(self, tier):
         """Use ``tier``, the user's ``effective_tier`` a caller has computed already (e.g.
         from the profile it loaded), rather than looking it up again.
         """
         self.__dict__["tier"] = tier
+        for name in self._FROM_TIER:
+            self.__dict__.pop(name, None)
 
     def _get_tier(self):
         # Passed to the rules as their ``tier``: they call it only if they need it.

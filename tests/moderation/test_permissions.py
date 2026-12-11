@@ -67,3 +67,14 @@ def test_pending_change_tag_renders_for_a_request_without_a_user(moderation_on, 
     )
 
     assert template.render(Context({"request": rf.get("/"), "obj": issue})) == "[]"
+
+
+def test_set_tier_forgets_answers_worked_out_from_the_old_tier(moderation_on, user_at):
+    permissions = Permissions(user_at(Tier.T1))
+    assert not permissions.is_reviewer
+    assert not permissions.can_resolve_any
+
+    permissions.set_tier(Tier.T3)
+
+    assert permissions.is_reviewer
+    assert permissions.can_resolve_any
