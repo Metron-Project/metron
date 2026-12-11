@@ -84,6 +84,16 @@ def effective_tier(user):
     return tier_from_scores(user, *(scores or (None, None)))
 
 
+def resolve_tier(user, tier=None):
+    """``user``'s ``effective_tier``, given what a caller passed as ``tier``: the tier
+    itself, a function returning it (called only now, when it is needed, e.g. one that
+    looks it up once and keeps it), or ``None`` to look it up.
+    """
+    if tier is None:
+        return effective_tier(user)
+    return tier() if callable(tier) else tier
+
+
 def tier_from_scores(user, points, accuracy):
     """``user``'s ``effective_tier``, given their profile's ``points`` and ``accuracy``
     (``None`` if they have no profile), e.g. fetched with many users in one query.
@@ -98,14 +108,14 @@ def tier_from_scores(user, points, accuracy):
 def edit_mode(user, model, tier=None):
     """Return how ``user``'s create or edit of a ``model`` object is handled.
 
-    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+    ``tier`` is ``user``'s ``effective_tier``, or a function returning it, if the caller
+    has it (see ``resolve_tier``). It is used only if the mode depends on it.
     """
     if not conf.enabled() or is_exempt(user):
         return EditMode.LIVE_TRUSTED
     if is_high_impact(model):
         return EditMode.HELD
-    if tier is None:
-        tier = effective_tier(user)
+    tier = resolve_tier(user, tier)
     if tier == Tier.T0:
         return EditMode.HELD
     if tier == Tier.T1:
@@ -155,7 +165,8 @@ def reviewable_changesets(user, tier=None):
     """The pending changesets ``user`` may review (see ``can_review``), held and live.
 
     Changesets of the reviewed models only: one whose model no longer exists can't be
-    reviewed. ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+    reviewed. ``tier`` is ``user``'s ``effective_tier``, or a function returning it, if
+    the caller has it (see ``resolve_tier``).
     """
     pending = ChangeSet.objects.filter(
         status=ChangeSet.Status.PENDING,
@@ -165,8 +176,7 @@ def reviewable_changesets(user, tier=None):
         return pending.none()
     if user.is_superuser:
         return pending
-    if tier is None:
-        tier = effective_tier(user)
+    tier = resolve_tier(user, tier)
     if tier < Tier.T2:
         return pending.none()
     pending = pending.exclude(contributor=user)

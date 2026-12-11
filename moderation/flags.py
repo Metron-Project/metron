@@ -33,11 +33,13 @@ class FlagError(Exception):
     """The flag was refused; the message says why, for the user."""
 
 
-def refusal(user, changeset):
+def refusal(user, changeset, tier=None):
     """Why ``user`` can't flag ``changeset`` (``flaggable_targets`` is empty): what they
     could flag is flagged already, or there is nothing they could flag.
+
+    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
     """
-    if flaggable_targets(user, changeset, ignore_taken=True):
+    if flaggable_targets(user, changeset, ignore_taken=True, tier=tier):
         return _("This has already been flagged.")
     return _("You can't flag this.")
 

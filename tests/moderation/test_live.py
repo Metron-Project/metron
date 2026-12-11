@@ -3,8 +3,8 @@
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.sessions.models import Session
-from django.db import connection, transaction
-from django.db.models import QuerySet
+from django.db import IntegrityError, connection, transaction
+from django.db.models import F, JSONField, QuerySet, Value
 from django.db.models.deletion import Collector
 from django.db.models.signals import pre_delete
 from django.test.utils import CaptureQueriesContext
@@ -480,3 +480,58 @@ def test_refs_go_to_a_changeset_another_request_opened_meanwhile(issue, user_at,
         ["comicsdb.historicalissue", 1],
         ["comicsdb.historicalissue", 2],
     ]
+
+
+def test_refs_are_not_dropped_when_opening_a_changeset_fails(issue, user_at, monkeypatch):
+    """Only the open-changeset race is retried: any other integrity error is raised, so
+    the edit can't go live without being queued.
+    """
+    user = user_at(Tier.T1)
+
+    def failing_create(**kwargs):
+        raise IntegrityError("some other constraint")
+
+    monkeypatch.setattr(ChangeSet.objects, "create", failing_create)
+
+    with pytest.raises(IntegrityError):
+        live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 1]])
+
+
+def test_refs_go_to_a_new_changeset_if_the_one_opened_meanwhile_is_decided(
+    issue, user_at, monkeypatch
+):
+    """Another request opens the changeset, then a review decides it, both between this
+    one finding none and appending to it: a new changeset is opened for the refs.
+    """
+    user = user_at(Tier.T1)
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 1]])
+    opened = _issue_changesets(issue).get()
+    update = QuerySet.update
+    calls = []
+
+    def racing(queryset, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return 0  # Finds none, so opening one fails on the constraint.
+        if len(calls) == 2:
+            update(ChangeSet.objects.filter(pk=opened.pk), status=ChangeSet.Status.APPROVED)
+        return update(queryset, **kwargs)
+
+    monkeypatch.setattr(QuerySet, "update", racing)
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 2]])
+
+    opened.refresh_from_db()
+    assert opened.history_refs == [["comicsdb.historicalissue", 1]]
+    new = _issue_changesets(issue).get(status=ChangeSet.Status.PENDING)
+    assert new.history_refs == [["comicsdb.historicalissue", 2]]
+
+
+def test_jsonb_concat_is_parenthesized(db):
+    """So it keeps its meaning inside another expression's SQL: ``||`` has the same
+    precedence as ``@>``, ``->`` and the other jsonb operators.
+    """
+    concat = live._JSONBConcat(F("history_refs"), Value([], output_field=JSONField()))
+
+    sql = str(ChangeSet.objects.annotate(refs=concat).values("refs").query)
+
+    assert '("moderation_changeset"."history_refs" || ' in sql

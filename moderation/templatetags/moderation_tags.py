@@ -14,7 +14,9 @@ def pending_change(context, obj):
     show a link to the change in place of their Edit button, which would be refused.
     """
     request = context.get("request")
-    if request is not None:
+    # A request the authentication middleware hasn't seen (e.g. an error page's) has no
+    # user: then the template's, if any.
+    if getattr(request, "user", None) is not None:
         return held.pending_change_for(permissions.for_request(request), obj)
     user = context.get("user")
     return held.pending_change_for(permissions.Permissions(user) if user is not None else None, obj)

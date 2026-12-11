@@ -3,6 +3,8 @@
 from http import HTTPStatus
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from moderation.flags import file_flag
@@ -347,3 +349,32 @@ def test_my_contributions_does_not_create_a_profile(moderation_on, create_user):
     assert response.context["profile"].points == 0
     assert response.context["tier"] == Tier.T0
     assert not ContributorProfile.objects.filter(user=user).exists()
+
+
+def _tier_lookups(queries):
+    return sum('FROM "moderation_contributorprofile"' in query["sql"] for query in queries)
+
+
+def test_a_refused_flag_looks_up_the_tier_once(approved_change, user_at):
+    file_flag(approved_change, user_at(Tier.T1), Flag.Target.CHANGE, "Wrong")
+    file_flag(approved_change, user_at(Tier.T1), Flag.Target.DECISION, "Wrong")
+    client = client_for(user_at(Tier.T1))
+
+    with CaptureQueriesContext(connection) as queries:
+        client.post(
+            reverse("moderation:flag", args=[approved_change.pk]),
+            {"target": Flag.Target.CHANGE, "reason": "Also wrong"},
+        )
+
+    assert _tier_lookups(queries) == 1
+
+
+def test_my_contributions_reads_the_profile_once(approved_change):
+    """The page's tier comes from the profile it shows, and the navbar shares it."""
+    client = client_for(approved_change.contributor)
+
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get(reverse("moderation:mine"))
+
+    assert response.context["tier"] == Tier.T1
+    assert _tier_lookups(queries) == 1

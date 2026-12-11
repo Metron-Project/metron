@@ -299,11 +299,28 @@ def _history_user(instance, request):
 
 
 class _JSONBConcat(Func):
-    """``a || b`` on jsonb: the array ``a`` with the elements of the array ``b`` added."""
+    """``a || b`` on jsonb: the array ``a`` with the elements of the array ``b`` added.
 
-    template = "%(expressions)s"
+    Parenthesized, so it keeps its meaning inside a larger expression.
+    """
+
+    template = "(%(expressions)s)"
     arg_joiner = " || "
     output_field = JSONField()
+
+
+#: The constraint opening a second open live changeset for the same object fails.
+OPEN_LIVE_CONSTRAINT = "one_open_live_change_per_contributor_object"
+
+#: How many times ``_append`` tries to append, or open a changeset, when other requests
+#: keep opening and deciding it in between.
+_APPEND_ATTEMPTS = 3
+
+
+def violated_constraint(exc):
+    """The name of the constraint an ``IntegrityError`` reports, or ``None``."""
+    diag = getattr(exc.__cause__, "diag", None)
+    return getattr(diag, "constraint_name", None)
 
 
 def _append(user, root_model, root_pk, base_date, refs):
@@ -317,6 +334,16 @@ def _append(user, root_model, root_pk, base_date, refs):
     each other's refs: under READ COMMITTED it waits for the other transaction and then
     appends to the list it committed. If a review decided the changeset meanwhile, the
     row no longer matches, and a new changeset is opened, as for a first edit.
+
+    If another request opens the changeset between the ``UPDATE`` finding none and the
+    insert, the insert fails on ``OPEN_LIVE_CONSTRAINT`` and the ``UPDATE`` is tried
+    again; if a review decides it before that, a new one is opened again. Any other
+    integrity error is raised: the refs must never be dropped, or the edit would stay
+    live without ever being reviewed.
+
+    Raises:
+        IntegrityError: The changeset can't be opened, or other requests kept opening
+            and deciding it for ``_APPEND_ATTEMPTS`` tries.
     """
     lookup = {
         "contributor": user,
@@ -331,20 +358,24 @@ def _append(user, root_model, root_pk, base_date, refs):
         # update() doesn't set auto_now fields.
         "modified": timezone.now(),
     }
-    if open_changeset.update(**append):
+    for attempt in range(_APPEND_ATTEMPTS):
+        if open_changeset.update(**append):
+            return
+        try:
+            # A savepoint, so a failed insert leaves the edit's transaction usable.
+            with transaction.atomic():
+                ChangeSet.objects.create(
+                    **lookup,
+                    high_impact=is_high_impact(root_model),
+                    base_date=base_date,
+                    history_refs=refs,
+                )
+        except IntegrityError as exc:
+            if violated_constraint(exc) != OPEN_LIVE_CONSTRAINT or attempt == _APPEND_ATTEMPTS - 1:
+                raise
+            # Another request opened it first: append to that one.
+            continue
         return
-    try:
-        # A savepoint, so a failed insert leaves the edit's transaction usable.
-        with transaction.atomic():
-            ChangeSet.objects.create(
-                **lookup,
-                high_impact=is_high_impact(root_model),
-                base_date=base_date,
-                history_refs=refs,
-            )
-    except IntegrityError:
-        # Another request opened it first (one_open_live_change_per_contributor_object).
-        open_changeset.update(**append)
 
 
 def _flush(state):

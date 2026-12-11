@@ -326,7 +326,7 @@ def submit(view, form, formsets):
             changeset.save(update_fields=["files", "modified"])
     except BaseException as exc:
         _delete_paths(stored.values())
-        if isinstance(exc, IntegrityError) and _violated_constraint(exc) == (
+        if isinstance(exc, IntegrityError) and live.violated_constraint(exc) == (
             _ONE_PENDING_CONSTRAINT
         ):
             # Another submission got there first.
@@ -372,12 +372,6 @@ def _stored_uploads(changeset):
             size = None
         stored[name] = (PurePosixPath(path).name, size)
     return stored
-
-
-def _violated_constraint(exc):
-    """The name of the constraint an ``IntegrityError`` reports, or ``None``."""
-    diag = getattr(exc.__cause__, "diag", None)
-    return getattr(diag, "constraint_name", None)
 
 
 # Rebuilding the forms.

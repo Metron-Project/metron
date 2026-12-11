@@ -36,7 +36,12 @@ from moderation.models import (
     ReviewComment,
     ScoreEvent,
 )
-from moderation.services import reviewable_changesets, root_content_types, tier_progress
+from moderation.services import (
+    reviewable_changesets,
+    root_content_types,
+    tier_from_scores,
+    tier_progress,
+)
 
 #: Changeset targets are shown by name; issue names include their series.
 TARGET_PREFETCH = GenericPrefetch(
@@ -411,11 +416,12 @@ class FlagView(ChangeSetMixin, View):
 
     def post(self, request, pk):
         changeset = self.get_changeset()
-        targets = permissions.for_request(request).flaggable_targets(changeset)
+        user_permissions = permissions.for_request(request)
+        targets = user_permissions.flaggable_targets(changeset)
         form = FlagForm(request.POST, targets=targets)
         if not targets:
             # Not the form's "Select a valid choice": say why, as file_flag would.
-            messages.error(request, flags.refusal(request.user, changeset))
+            messages.error(request, flags.refusal(request.user, changeset, user_permissions.tier))
         elif not form.is_valid():
             for error in error_messages(form):
                 messages.error(request, error)
@@ -546,7 +552,10 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
         profile = ContributorProfile.objects.filter(user=user).first() or ContributorProfile(
             user=user
         )
-        tier = permissions.for_request(self.request).tier
+        # From the profile just loaded, and shared with the rest of the page (the navbar),
+        # so the tier isn't looked up again.
+        tier = tier_from_scores(user, profile.points, profile.accuracy)
+        permissions.for_request(self.request).set_tier(tier)
         ledger = list(
             ScoreEvent.objects.filter(user=user)
             .select_related("changeset")

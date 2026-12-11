@@ -2,20 +2,21 @@
 resolve flags on changesets.
 
 Each rule is a function of the user and what they act on. Those that depend on the user's
-tier take it as ``tier`` (their ``effective_tier``) if the caller has it already, and
-look it up otherwise. A page checks many of them, so it uses a ``Permissions`` instead
-(``for_request``), which looks the tier up once and passes it to each.
+tier take it as ``tier`` (their ``effective_tier``, or a function returning it: see
+``services.resolve_tier``) if the caller has it, and look it up otherwise. A page checks
+many of them, so it uses a ``Permissions`` instead (``for_request``), which looks the
+tier up once, when a rule first needs it, and shares it with the rest.
 """
 
 from django.utils.functional import cached_property
 
 from moderation import conf
 from moderation.models import REVIEWED_STATUSES, ChangeSet, Flag, Tier
-from moderation.services import edit_mode, effective_tier, is_high_impact
+from moderation.services import edit_mode, effective_tier, is_high_impact, resolve_tier
 
 
 def _tier(user, tier):
-    return effective_tier(user) if tier is None else tier
+    return resolve_tier(user, tier)
 
 
 def can_review_model(user, model, tier=None):
@@ -215,43 +216,52 @@ class Permissions:
         """
         return effective_tier(self.user)
 
-    def edit_mode(self, model):
-        """``services.edit_mode``. The tier only while moderation is on: while it is
-        off, every edit is trusted, and no tier is needed or looked up.
+    def set_tier(self, tier):
+        """Use ``tier``, the user's ``effective_tier`` a caller has computed already (e.g.
+        from the profile it loaded), rather than looking it up again.
         """
-        return edit_mode(self.user, model, self.tier if conf.enabled() else None)
+        self.__dict__["tier"] = tier
+
+    def _get_tier(self):
+        # Passed to the rules as their ``tier``: they call it only if they need it.
+        return self.tier
+
+    def edit_mode(self, model):
+        return edit_mode(self.user, model, self._get_tier)
 
     def can_review_model(self, model):
-        return can_review_model(self.user, model, self.tier)
+        return can_review_model(self.user, model, self._get_tier)
 
     def can_review(self, changeset):
-        return can_review(self.user, changeset, self.tier)
+        return can_review(self.user, changeset, self._get_tier)
 
     @cached_property
     def is_reviewer(self):
-        return is_reviewer(self.user, self.tier)
+        return is_reviewer(self.user, self._get_tier)
 
     def can_withdraw(self, changeset):
         return can_withdraw(self.user, changeset)
 
     def can_comment(self, changeset):
-        return can_comment(self.user, changeset, self.tier)
+        return can_comment(self.user, changeset, self._get_tier)
 
     def can_view(self, changeset):
-        return can_view(self.user, changeset, self.tier)
+        return can_view(self.user, changeset, self._get_tier)
 
     def flaggable_targets(self, changeset, *, ignore_taken=False):
-        return flaggable_targets(self.user, changeset, ignore_taken=ignore_taken, tier=self.tier)
+        return flaggable_targets(
+            self.user, changeset, ignore_taken=ignore_taken, tier=self._get_tier
+        )
 
     @cached_property
     def can_resolve_any(self):
-        return can_resolve_any(self.user, self.tier)
+        return can_resolve_any(self.user, self._get_tier)
 
     def can_resolve(self, flag):
-        return can_resolve(self.user, flag, self.tier)
+        return can_resolve(self.user, flag, self._get_tier)
 
     def can_revert_flagged(self, changeset):
-        return can_revert_flagged(self.user, changeset, self.tier)
+        return can_revert_flagged(self.user, changeset, self._get_tier)
 
 
 def for_request(request):
