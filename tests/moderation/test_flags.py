@@ -17,16 +17,14 @@ from moderation import conf, held, review
 from moderation.flags import (
     UNIQUE_FLAG,
     FlagError,
-    can_resolve,
-    can_revert_flagged,
     file_flag,
-    flaggable_targets,
     refusal,
     resolvable_flags,
     resolve,
     revert_flagged,
 )
 from moderation.models import ChangeSet, Flag, ReviewComment, ScoreEvent, Tier
+from moderation.permissions import can_resolve, can_revert_flagged, flaggable_targets
 from moderation.review import approve, reject, revert_changeset
 from moderation.services import EditMode, edit_mode, get_profile
 from tests.moderation.conftest import issue_form_data, loaded_base

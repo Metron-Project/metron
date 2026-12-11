@@ -3,16 +3,19 @@
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.sessions.models import Session
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
+from django.db.models import F, JSONField, QuerySet, Value
 from django.db.models.deletion import Collector
 from django.db.models.signals import pre_delete
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from simple_history.models import HistoricalRecords
 
 from comicsdb.models import Character, Creator, Credits, Genre, Issue, Series
 from comicsdb.services import copy_credits
+from moderation import live, permissions
 from moderation.context import suppress_changesets
 from moderation.live import is_reviewed_edit
 from moderation.models import ChangeSet, Tier
@@ -440,3 +443,107 @@ def test_copied_credits_write_the_changeset_once(
     assert len(updates) == 2
     labels = [label for label, _id in _issue_changesets(target).get().history_refs]
     assert labels.count("comicsdb.historicalcredits") == len(sources)
+
+
+def test_refs_are_appended_in_order(issue, user_at):
+    user = user_at(Tier.T1)
+
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 1]])
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalcredits", 2]])
+
+    (changeset,) = _issue_changesets(issue)
+    assert changeset.history_refs == [
+        ["comicsdb.historicalissue", 1],
+        ["comicsdb.historicalcredits", 2],
+    ]
+
+
+def test_refs_go_to_a_changeset_another_request_opened_meanwhile(issue, user_at, monkeypatch):
+    """The changeset is opened by another request between this one finding none to
+    append to and opening its own: the refs are appended to that one.
+    """
+    user = user_at(Tier.T1)
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 1]])
+    update = QuerySet.update
+    calls = []
+
+    def first_finds_none(queryset, **kwargs):
+        calls.append(kwargs)
+        return 0 if len(calls) == 1 else update(queryset, **kwargs)
+
+    monkeypatch.setattr(QuerySet, "update", first_finds_none)
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 2]])
+
+    assert len(calls) == 2
+    (changeset,) = _issue_changesets(issue)
+    assert changeset.history_refs == [
+        ["comicsdb.historicalissue", 1],
+        ["comicsdb.historicalissue", 2],
+    ]
+
+
+def test_refs_are_not_dropped_when_opening_a_changeset_fails(issue, user_at, monkeypatch):
+    """Only the open-changeset race is retried: any other integrity error is raised, so
+    the edit can't go live without being queued.
+    """
+    user = user_at(Tier.T1)
+
+    def failing_create(**kwargs):
+        raise IntegrityError("some other constraint")
+
+    monkeypatch.setattr(ChangeSet.objects, "create", failing_create)
+
+    with pytest.raises(IntegrityError):
+        live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 1]])
+
+
+def test_refs_go_to_a_new_changeset_if_the_one_opened_meanwhile_is_decided(
+    issue, user_at, monkeypatch
+):
+    """Another request opens the changeset, then a review decides it, both between this
+    one finding none and appending to it: a new changeset is opened for the refs.
+    """
+    user = user_at(Tier.T1)
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 1]])
+    opened = _issue_changesets(issue).get()
+    update = QuerySet.update
+    calls = []
+
+    def racing(queryset, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return 0  # Finds none, so opening one fails on the constraint.
+        if len(calls) == 2:
+            update(ChangeSet.objects.filter(pk=opened.pk), status=ChangeSet.Status.APPROVED)
+        return update(queryset, **kwargs)
+
+    monkeypatch.setattr(QuerySet, "update", racing)
+    live._append(user, Issue, issue.pk, timezone.now(), [["comicsdb.historicalissue", 2]])
+
+    opened.refresh_from_db()
+    assert opened.history_refs == [["comicsdb.historicalissue", 1]]
+    new = _issue_changesets(issue).get(status=ChangeSet.Status.PENDING)
+    assert new.history_refs == [["comicsdb.historicalissue", 2]]
+
+
+def test_jsonb_concat_is_parenthesized(db):
+    """So it keeps its meaning inside another expression's SQL: ``||`` has the same
+    precedence as ``@>``, ``->`` and the other jsonb operators.
+    """
+    concat = live._JSONBConcat(F("history_refs"), Value([], output_field=JSONField()))
+
+    sql = str(ChangeSet.objects.annotate(refs=concat).values("refs").query)
+
+    assert '("moderation_changeset"."history_refs" || ' in sql
+
+
+def test_queueing_an_edit_reads_the_editors_tier_afresh(issue, website_request):
+    """Whether an edit is reviewed is decided with the tier its editor has when it is
+    saved, not one the request read earlier (e.g. before a flag demoted them).
+    """
+    permissions.for_request(website_request).set_tier(Tier.T2)  # Earlier, trusted.
+
+    issue.desc = "Changed"
+    issue.save()
+
+    assert _issue_changesets(issue).exists()

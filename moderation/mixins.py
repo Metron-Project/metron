@@ -7,7 +7,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext as _, gettext_lazy
 
-from moderation import conf, held, review
+from moderation import conf, held, permissions
 
 #: Why a submitted edit form is refused when the object was edited after it was opened.
 EDITED_SINCE_MESSAGE = gettext_lazy(
@@ -51,7 +51,7 @@ class ModerationMixin:
     def post(self, request, *args, **kwargs):
         if (response := self._refuse_pending_post()) is not None:
             return response
-        if not held.is_held(request.user, self.model):
+        if not held.is_held(permissions.for_request(request), self.model):
             try:
                 return super().post(request, *args, **kwargs)
             except held.EditedSinceLoadedError:
@@ -131,7 +131,7 @@ class ModerationMixin:
             {
                 "object": obj,
                 "changeset": changeset,
-                "can_view_change": review.can_view(self.request.user, changeset),
+                "can_view_change": permissions.for_request(self.request).can_view(changeset),
             },
         )
 

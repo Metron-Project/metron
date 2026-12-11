@@ -1,6 +1,6 @@
 from django import template
 
-from moderation import conf, held
+from moderation import conf, held, permissions
 from moderation.services import effective_tier
 
 register = template.Library()
@@ -13,7 +13,13 @@ def pending_change(context, obj):
     Its ``viewable`` says whether the current user may open it. Detail pages use it to
     show a link to the change in place of their Edit button, which would be refused.
     """
-    return held.pending_change_for(context.get("user"), obj)
+    request = context.get("request")
+    # A request the authentication middleware hasn't seen (e.g. an error page's) has no
+    # user: then the template's, if any.
+    if getattr(request, "user", None) is not None:
+        return held.pending_change_for(permissions.for_request(request), obj)
+    user = context.get("user")
+    return held.pending_change_for(permissions.Permissions(user) if user is not None else None, obj)
 
 
 @register.simple_tag

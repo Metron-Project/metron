@@ -47,7 +47,7 @@ from comicsdb.views.mixins import (
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings
 from issue_ratings.models import IssueRating
-from moderation import held
+from moderation import held, permissions
 from moderation.mixins import ModerationMixin
 from wish_list.models import WishListItem
 
@@ -206,9 +206,10 @@ class IssueDetail(DetailView):
         direct_edits = False
         if self.request.user.is_authenticated:
             # Shown in place of the Edit button; looked up once for both.
-            context["held_change"] = held_change = held.pending_change_for(self.request.user, issue)
+            user_permissions = permissions.for_request(self.request)
+            context["held_change"] = held_change = held.pending_change_for(user_permissions, issue)
             direct_edits = (
-                held.direct_edit_refusal(self.request.user, issue, pending=held_change) is None
+                held.direct_edit_refusal(user_permissions, issue, pending=held_change) is None
             )
         context["show_duplicate_credits"] = direct_edits and supports_credit_duplication(issue)
         context["show_reprint_sync"] = direct_edits and supports_reprint_sync(issue)
@@ -428,7 +429,7 @@ class IssueDuplicateCreditsView(LoginRequiredMixin, View):
         issue = get_object_or_404(
             Issue.objects.select_related("series", "series__publisher"), slug=slug
         )
-        if refusal := held.direct_edit_refusal(request.user, issue):
+        if refusal := held.direct_edit_refusal(permissions.for_request(request), issue):
             messages.warning(request, refusal)
             return redirect
 
@@ -508,7 +509,7 @@ class IssueReprintSyncView(LoginRequiredMixin, View):
             ),
             slug=slug,
         )
-        if refusal := held.direct_edit_refusal(request.user, issue):
+        if refusal := held.direct_edit_refusal(permissions.for_request(request), issue):
             messages.warning(request, refusal)
             return redirect
 

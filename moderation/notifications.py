@@ -150,19 +150,18 @@ def mark_read_on(request, changeset=None):
     if not user.is_authenticated or is_prefetch(request):
         return 0
     if changeset is None:
-        return mark_read(user, Notification.objects.filter(kind__in=TIER_KINDS))
-    return mark_read(user, Notification.objects.filter(changeset=changeset))
+        return mark_read(user, kind__in=TIER_KINDS)
+    return mark_read(user, changeset=changeset)
 
 
-def mark_read(user, notifications=None):
-    """Mark ``user``'s ``notifications`` (a queryset; all of them by default) read.
+def mark_read(user, **filters):
+    """Mark ``user``'s unread notifications read: those matching ``filters`` (e.g.
+    ``changeset=``), or all of them.
 
     Returns:
         How many were marked.
     """
-    queryset = Notification.objects.filter(recipient=user, read_at__isnull=True)
-    if notifications is not None:
-        queryset = queryset.filter(pk__in=notifications.values("pk"))
+    queryset = Notification.objects.filter(recipient=user, read_at__isnull=True, **filters)
     return queryset.update(read_at=timezone.now())
 
 

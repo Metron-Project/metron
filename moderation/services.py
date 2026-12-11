@@ -1,4 +1,6 @@
-"""Rules of the review system: tiers, how an edit is handled, and who may review it."""
+"""Rules of the review system: tiers, how an edit is handled, and which changesets a
+reviewer's queue holds. Who may do what is in ``moderation.permissions``.
+"""
 
 from enum import StrEnum
 
@@ -29,7 +31,8 @@ def is_high_impact(model):
     """Whether changes to ``model`` are always held and need the top tier to review."""
     # Compared in lowercase, as model_key() is: labels are case-insensitive elsewhere in
     # Django (e.g. apps.get_model), so "comicsdb.Series" must match too.
-    return model_key(model) in {label.lower() for label in conf.get("HIGH_IMPACT_MODELS")}
+    key = model_key(model)
+    return any(label.lower() == key for label in conf.get("HIGH_IMPACT_MODELS"))
 
 
 def compute_tier(points, accuracy):
@@ -83,6 +86,16 @@ def effective_tier(user):
     return tier_from_scores(user, *(scores or (None, None)))
 
 
+def resolve_tier(user, tier=None):
+    """``user``'s ``effective_tier``, given what a caller passed as ``tier``: the tier
+    itself, a function returning it (called only now, when it is needed, e.g. one that
+    looks it up once and keeps it), or ``None`` to look it up.
+    """
+    if tier is None:
+        return effective_tier(user)
+    return tier() if callable(tier) else tier
+
+
 def tier_from_scores(user, points, accuracy):
     """``user``'s ``effective_tier``, given their profile's ``points`` and ``accuracy``
     (``None`` if they have no profile), e.g. fetched with many users in one query.
@@ -94,50 +107,22 @@ def tier_from_scores(user, points, accuracy):
     return compute_tier(points, accuracy)
 
 
-def edit_mode(user, model):
-    """Return how ``user``'s create or edit of a ``model`` object is handled."""
+def edit_mode(user, model, tier=None):
+    """Return how ``user``'s create or edit of a ``model`` object is handled.
+
+    ``tier`` is ``user``'s ``effective_tier``, or a function returning it, if the caller
+    has it (see ``resolve_tier``). It is used only if the mode depends on it.
+    """
     if not conf.enabled() or is_exempt(user):
         return EditMode.LIVE_TRUSTED
     if is_high_impact(model):
         return EditMode.HELD
-    tier = effective_tier(user)
+    tier = resolve_tier(user, tier)
     if tier == Tier.T0:
         return EditMode.HELD
     if tier == Tier.T1:
         return EditMode.LIVE_REVIEWED
     return EditMode.LIVE_TRUSTED
-
-
-def can_review_model(user, model, tier=None):
-    """Whether ``user`` may review changes to ``model`` objects at all.
-
-    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
-    """
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    if tier is None:
-        tier = effective_tier(user)
-    if is_high_impact(model):
-        return tier >= Tier.T3
-    return tier >= Tier.T2
-
-
-def can_review(user, changeset):
-    """Whether ``user`` may approve, reject or revert ``changeset``.
-
-    Nobody reviews their own changes, except superusers, who may always review their own.
-    """
-    if changeset.status != ChangeSet.Status.PENDING:
-        return False
-    if user.pk == changeset.contributor_id and not user.is_superuser:
-        return False
-    model = changeset.content_type.model_class()
-    if model is None:
-        # A stale content type: its model was removed or renamed.
-        return False
-    return can_review_model(user, model)
 
 
 #: Models whose objects are reviewed (``app_label.model_name``). Matches the models
@@ -158,25 +143,18 @@ ROOT_MODELS = frozenset(
 )
 
 
-def is_reviewer(user, tier=None):
-    """Whether ``user`` may review changes to any model, i.e. sees the review queue.
-
-    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+def model_for(label):
+    """The model ``label`` ("app_label.model_name") names, or ``None`` if none does, or
+    it isn't a label.
     """
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return (effective_tier(user) if tier is None else tier) >= Tier.T2
+    try:
+        return apps.get_model(label)
+    except LookupError, ValueError:
+        return None
 
 
 def _content_types(labels):
-    models = []
-    for label in labels:
-        try:
-            models.append(apps.get_model(label))
-        except LookupError, ValueError:
-            continue
+    models = [model for label in labels if (model := model_for(label)) is not None]
     return list(ContentType.objects.get_for_models(*models).values())
 
 
@@ -189,7 +167,8 @@ def reviewable_changesets(user, tier=None):
     """The pending changesets ``user`` may review (see ``can_review``), held and live.
 
     Changesets of the reviewed models only: one whose model no longer exists can't be
-    reviewed. ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
+    reviewed. ``tier`` is ``user``'s ``effective_tier``, or a function returning it, if
+    the caller has it (see ``resolve_tier``).
     """
     pending = ChangeSet.objects.filter(
         status=ChangeSet.Status.PENDING,
@@ -199,8 +178,7 @@ def reviewable_changesets(user, tier=None):
         return pending.none()
     if user.is_superuser:
         return pending
-    if tier is None:
-        tier = effective_tier(user)
+    tier = resolve_tier(user, tier)
     if tier < Tier.T2:
         return pending.none()
     pending = pending.exclude(contributor=user)

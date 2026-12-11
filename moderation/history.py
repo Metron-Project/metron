@@ -3,7 +3,7 @@ notes, and the held changes to the object that were never applied.
 
 Decided changes' review notes are public on the object's history, to everyone who can
 see the history. A change still waiting for review is shown in full only to those who
-may open it (``review.can_view``): to others, an edit's status alone.
+may open it (``permissions.can_view``): to others, an edit's status alone.
 """
 
 from functools import reduce
@@ -12,9 +12,8 @@ from operator import or_
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Prefetch, Q
 
-from moderation import conf, live, review
+from moderation import conf, live
 from moderation.models import REVIEWED_STATUSES, ChangeSet, ReviewComment
-from moderation.services import can_review_model, effective_tier
 
 #: How many of the newest held changes never applied the page lists.
 UNAPPLIED_SHOWN = 10
@@ -31,13 +30,14 @@ def _records(record):
     return getattr(record, "merged_records", None) or [record]
 
 
-def attach_reviews(obj, history_list, user):
+def attach_reviews(obj, history_list, user_permissions):
     """Set ``record.reviews`` on each history record of the page: the changesets that
     cover any of the records it stands for, newest first. Return the rest of the context
     the history template needs.
 
-    Each changeset has ``viewable`` (whether ``user`` may open it) and ``notes_shown``
-    (whether its notes may be shown to them). Its notes are shown once, on its newest
+    ``user_permissions`` is the viewer's ``moderation.permissions.Permissions``. Each
+    changeset has ``viewable`` (whether they may open it) and ``notes_shown`` (whether
+    its notes may be shown to them). Its notes are shown once, on its newest
     entry on the page (``record.review_notes``).
 
     Returns:
@@ -49,7 +49,7 @@ def attach_reviews(obj, history_list, user):
     """
     if not conf.enabled():
         return {}
-    tier = effective_tier(user)
+    user = user_permissions.user
     content_type = ContentType.objects.get_for_model(obj)
     changesets = ChangeSet.objects.filter(content_type=content_type, object_id=obj.pk)
     refs = {
@@ -67,15 +67,15 @@ def attach_reviews(obj, history_list, user):
         mode=ChangeSet.Mode.HELD,
         status__in=(ChangeSet.Status.PENDING, ChangeSet.Status.REJECTED),
     )
-    if not can_review_model(user, type(obj), tier):
-        # A waiting change only to those who may open it (review.can_view): its
+    if not user_permissions.can_review_model(type(obj)):
+        # A waiting change only to those who may open it (permissions.can_view): its
         # contributor, and its model's reviewers.
         unapplied = unapplied.filter(Q(status=ChangeSet.Status.REJECTED) | Q(contributor=user))
     unapplied_count = unapplied.count()
     unapplied = list(_with_comments(unapplied).order_by("-created_on", "-pk")[:UNAPPLIED_SHOWN])
 
     for changeset in {c.pk: c for c in [*by_ref.values(), *unapplied]}.values():
-        changeset.viewable = review.can_view(user, changeset, tier)
+        changeset.viewable = user_permissions.can_view(changeset)
         changeset.notes_shown = changeset.viewable or changeset.status in REVIEWED_STATUSES
     shown = set()
     for record in history_list:  # Newest first.

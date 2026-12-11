@@ -23,7 +23,6 @@ from django import forms
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core import signing
-from django.core.exceptions import NON_FIELD_ERRORS
 from django.core.files.storage import storages
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.db import IntegrityError, connection, transaction
@@ -39,8 +38,9 @@ from PIL import Image
 from comicsdb.external_links import external_url
 from moderation import conf, handlers, live
 from moderation.context import suppress_changesets
+from moderation.forms import error_messages
 from moderation.models import ChangeSet
-from moderation.services import EditMode, edit_mode, is_high_impact
+from moderation.services import EditMode, is_high_impact
 
 #: Where a held change's uploaded files wait, in the pending storage: ``<dir>/<id>/``.
 PENDING_DIR = "moderation/pending"
@@ -104,9 +104,11 @@ def change_reason(changeset):
     return f"Approved in review #{changeset.pk}"
 
 
-def is_held(user, model):
-    """Whether ``user``'s creates and edits of ``model`` objects are held for approval."""
-    return edit_mode(user, model) == EditMode.HELD
+def is_held(user_permissions, model):
+    """Whether the creates and edits of ``model`` objects by the user of
+    ``user_permissions`` (a ``moderation.permissions.Permissions``) are held for approval.
+    """
+    return user_permissions.edit_mode(model) == EditMode.HELD
 
 
 def pending_change(obj):
@@ -121,18 +123,16 @@ def pending_change(obj):
     ).first()
 
 
-def pending_change_for(user, obj):
+def pending_change_for(permissions, obj):
     """The held change waiting for review on ``obj``, or ``None`` (always, while
-    moderation is off), with ``viewable`` set to whether ``user`` may open it.
+    moderation is off), with ``viewable`` set to whether the user of ``permissions`` (a
+    ``moderation.permissions.Permissions``, or ``None`` for nobody) may open it.
     """
     if not conf.enabled():
         return None
     changeset = pending_change(obj)
     if changeset is not None:
-        # Imported here: review imports this module.
-        from moderation.review import can_view  # noqa: PLC0415
-
-        changeset.viewable = user is not None and can_view(user, changeset)
+        changeset.viewable = permissions is not None and permissions.can_view(changeset)
     return changeset
 
 
@@ -140,9 +140,10 @@ def pending_change_for(user, obj):
 _UNKNOWN = object()
 
 
-def direct_edit_refusal(user, obj, pending=_UNKNOWN):
-    """Why ``user`` can't change ``obj`` outside its edit form (duplicating an issue's
-    credits, syncing it from its reprints), or ``None`` if they can.
+def direct_edit_refusal(user_permissions, obj, pending=_UNKNOWN):
+    """Why the user of ``user_permissions`` (a ``moderation.permissions.Permissions``)
+    can't change ``obj`` outside its edit form (duplicating an issue's credits, syncing
+    it from its reprints), or ``None`` if they can.
 
     Those shortcuts save at once, so they are refused for contributors whose edits are
     held, and for an object with a held change waiting, which approving it would
@@ -157,7 +158,7 @@ def direct_edit_refusal(user, obj, pending=_UNKNOWN):
         pending = pending_change(obj)
     if pending is not None:
         return _("This has a change waiting for review. Try again once it has been reviewed.")
-    if is_held(user, type(obj)):
+    if is_held(user_permissions, type(obj)):
         return _("Your edits are reviewed before they go live, so use the edit form instead.")
     return None
 
@@ -325,7 +326,7 @@ def submit(view, form, formsets):
             changeset.save(update_fields=["files", "modified"])
     except BaseException as exc:
         _delete_paths(stored.values())
-        if isinstance(exc, IntegrityError) and _violated_constraint(exc) == (
+        if isinstance(exc, IntegrityError) and live.violated_constraint(exc) == (
             _ONE_PENDING_CONSTRAINT
         ):
             # Another submission got there first.
@@ -371,12 +372,6 @@ def _stored_uploads(changeset):
             size = None
         stored[name] = (PurePosixPath(path).name, size)
     return stored
-
-
-def _violated_constraint(exc):
-    """The name of the constraint an ``IntegrityError`` reports, or ``None``."""
-    diag = getattr(exc.__cause__, "diag", None)
-    return getattr(diag, "constraint_name", None)
 
 
 # Rebuilding the forms.
@@ -458,24 +453,13 @@ def validate(view, form, formsets):
     valid = view.formsets_valid(form, formsets) and valid
     if valid:
         return []
-    errors = _form_errors(form)
+    errors = error_messages(form)
     for formset in formsets.values():
         title = capfirst(formset.model._meta.verbose_name_plural)
         errors += [f"{title}: {error}" for error in formset.non_form_errors()]
         for index, row in enumerate(formset.forms, start=1):
-            errors += [f"{title} #{index}: {error}" for error in _form_errors(row)]
+            errors += [f"{title} #{index}: {error}" for error in error_messages(row)]
     return errors
-
-
-def _form_errors(form):
-    messages = []
-    for name, errors in form.errors.items():
-        for error in errors:
-            if name == NON_FIELD_ERRORS or name not in form.fields:
-                messages.append(error)
-            else:
-                messages.append(f"{form.fields[name].label or capfirst(name)}: {error}")
-    return messages
 
 
 def child_lookups(model, pk):
@@ -655,20 +639,22 @@ def _saved_uploads(changeset, form, formsets):
 def delete_saved_files(saved_files):
     """Delete uploads a replay stored (``apply``'s ``saved_files``), once what saved them
     has been rolled back. Each was stored under a name of its own (``avoid_overwrite``).
+
+    Not checked with ``exists()`` first: deleting a file that isn't there is no error
+    (in local and S3 storage alike), and the check would cost S3 a request per file.
     """
     for storage, name in saved_files:
-        if storage.exists(name):
-            storage.delete(name)
+        storage.delete(name)
 
 
 # Cleaning up.
 
 
 def _delete_paths(paths):
+    """Delete ``paths`` from the pending storage; one already gone is no error."""
     storage = pending_storage()
     for path in paths:
-        if storage.exists(path):
-            storage.delete(path)
+        storage.delete(path)
 
 
 def delete_files(changeset):
