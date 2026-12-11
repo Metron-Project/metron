@@ -112,4 +112,6 @@ function updateFormsetManagement(prefix, increment = 0) {
     </script>
     {# Tier 3 usability behaviour — shared with issue_form.html (section nav; role chips no-op here) #}
     <script src="{% static 'site/js/issue-form-usability.js' %}"></script>
+    {# Series form validation. Only acts on forms whose year inputs carry data-year-began / data-year-end (SeriesForm) #}
+    <script src="{% static 'site/js/series-form-validation.js' %}"></script>
 {% endblock %}
