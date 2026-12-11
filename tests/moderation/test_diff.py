@@ -1,6 +1,6 @@
 """What a changeset changed: its net diff and the objects it touches."""
 
-from simple_history.models import HistoricalRecords
+from simple_history.models import HistoricalChanges, HistoricalRecords
 
 from comicsdb import history_diff
 from comicsdb.models import Credits, Issue
@@ -133,3 +133,26 @@ def test_a_deleted_creators_credits_are_named_from_history(
     assert len(labels) == len(issues)
     for issue in issues:
         assert f"Credit: {issue}: {creator.name}" in labels
+
+
+def test_each_pair_of_records_is_diffed_once(moderation_on, issue, website_request, monkeypatch):
+    """``own_fields`` and the net diff compare the same pair here (base to the one
+    record): it is diffed once, as each diff reads every M2M snapshot of both records.
+    """
+    issue.desc = "A wrong description"
+    issue.save()
+    changeset = changeset_for(issue)
+    pairs = []
+    diff_against = HistoricalChanges.diff_against
+
+    def counting(record, old_history, *args, **kwargs):
+        pairs.append((old_history.history_id, record.history_id))
+        return diff_against(record, old_history, *args, **kwargs)
+
+    monkeypatch.setattr(HistoricalChanges, "diff_against", counting)
+    (root,) = diff.object_changes(changeset)
+
+    assert set(root.own_fields) == {"desc"}
+    assert [change.field for change in root.changes] == ["desc"]
+    assert not root.conflicts
+    assert len(pairs) == 1

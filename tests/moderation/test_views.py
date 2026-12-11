@@ -5,12 +5,14 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from comicsdb.models import Publisher
 from moderation import review
-from moderation.models import ChangeSet, GuidelineIssue, ReviewComment, Tier
+from moderation.models import ChangeSet, Flag, GuidelineIssue, ReviewComment, Tier
 from moderation.review import ReviewError
 
 HTMX = {"HTTP_HX_REQUEST": "true"}
@@ -124,6 +126,27 @@ def test_detail_shows_net_diff(changeset, auto_login_user, user_at):
     assert response.context["can_review"]
     assert "A wrong description" in response.text
     assert response.context["points"] == 1
+
+
+def test_detail_looks_up_the_viewers_tier_once(changeset, auto_login_user, user_at):
+    """The page's checks (viewing, flagging, resolving each flag, the navbar's queue
+    link) share one lookup of the viewer's tier.
+    """
+    review.approve(changeset, user_at(Tier.T2))
+    reporter = user_at(Tier.T1)
+    for target in Flag.Target:
+        Flag.objects.create(changeset=changeset, target=target, reporter=reporter, reason="x")
+    client, _resolver = auto_login_user(user_at(Tier.T3))
+
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert response.status_code == HTTPStatus.OK
+    assert all(flag.resolvable for flag in response.context["flags"])
+    profile_queries = [
+        query for query in queries if 'FROM "moderation_contributorprofile"' in query["sql"]
+    ]
+    assert len(profile_queries) == 1
 
 
 def test_detail_visible_to_contributor_only_read_only(changeset, client, test_password):

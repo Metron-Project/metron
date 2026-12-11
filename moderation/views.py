@@ -21,7 +21,7 @@ from django_htmx.http import HttpResponseClientRefresh
 from PIL import Image
 
 from comicsdb.models import Issue
-from moderation import conf, diff, flags, held, notifications, review, scoring
+from moderation import conf, diff, flags, held, notifications, permissions, review, scoring
 from moderation.forms import FlagForm, QueueFilterForm, ResolveFlagForm, ReviewCommentForm
 from moderation.models import (
     ChangeSet,
@@ -30,14 +30,7 @@ from moderation.models import (
     ReviewComment,
     ScoreEvent,
 )
-from moderation.services import (
-    can_review,
-    effective_tier,
-    is_reviewer,
-    reviewable_changesets,
-    root_content_types,
-    tier_progress,
-)
+from moderation.services import reviewable_changesets, root_content_types, tier_progress
 
 #: Changeset targets are shown by name; issue names include their series.
 TARGET_PREFETCH = GenericPrefetch(
@@ -75,7 +68,7 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
     paginate_by = 25
 
     def test_func(self):
-        return is_reviewer(self.request.user)
+        return permissions.for_request(self.request).is_reviewer
 
     @cached_property
     def filter_form(self):
@@ -83,7 +76,7 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
 
     def get_queryset(self):
         queryset = (
-            reviewable_changesets(self.request.user)
+            reviewable_changesets(self.request.user, permissions.for_request(self.request).tier)
             .select_related("contributor", "content_type")
             .prefetch_related(TARGET_PREFETCH)
         )
@@ -108,16 +101,19 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["filter_form"] = self.filter_form
-        if flags.can_resolve_any(self.request.user):
-            context["open_flags"] = flags.resolvable_flags(self.request.user).count()
+        user_permissions = permissions.for_request(self.request)
+        if user_permissions.can_resolve_any:
+            context["open_flags"] = flags.resolvable_flags(
+                self.request.user, user_permissions.tier
+            ).count()
         return context
 
 
 class ChangeSetMixin(ModerationEnabledMixin, LoginRequiredMixin):
-    """Loads the changeset, for those who may see it (``review.can_view``): its
+    """Loads the changeset, for those who may see it (``permissions.can_view``): its
     contributor and reviewer, those who may review its model, and, once it has been
     reviewed, anyone who may flag it. Views that act on it check their own permission
-    as well (e.g. ``review.can_comment``, ``can_review``).
+    as well (e.g. ``permissions.can_comment``, ``can_review``).
     """
 
     def get_changeset(self):
@@ -127,24 +123,26 @@ class ChangeSetMixin(ModerationEnabledMixin, LoginRequiredMixin):
             ),
             pk=self.kwargs["pk"],
         )
-        if not review.can_view(self.request.user, changeset):
+        if not permissions.for_request(self.request).can_view(changeset):
             raise PermissionDenied
         return changeset
 
 
-def review_panel_context(changeset, user, objects=None, held_diff=None, reject_form=None):
-    """Context for the review panel: the changeset's status and the actions ``user`` can
-    take on it.
+def review_panel_context(
+    changeset, user_permissions, objects=None, held_diff=None, reject_form=None
+):
+    """Context for the review panel: the changeset's status and the actions the user of
+    ``user_permissions`` (their request's ``Permissions``) can take on it.
 
     ``objects`` (a live changeset's ``diff.object_changes``) and ``held_diff`` (a held
     one's ``held.describe``) are computed if needed and not given. ``reject_form`` is a
     refused rejection's form, shown again so the reviewer keeps what they wrote.
     """
-    reviewable = can_review(user, changeset)
+    reviewable = user_permissions.can_review(changeset)
     context = {
         "changeset": changeset,
         "can_review": reviewable,
-        "can_withdraw": review.can_withdraw(user, changeset),
+        "can_withdraw": user_permissions.can_withdraw(changeset),
         "seen_refs": len(changeset.history_refs),
     }
     if changeset.mode == ChangeSet.Mode.HELD:
@@ -161,29 +159,29 @@ def review_panel_context(changeset, user, objects=None, held_diff=None, reject_f
     return context
 
 
-def comments_context(changeset, user, form=None):
+def comments_context(changeset, user_permissions, form=None):
     return {
         "changeset": changeset,
         "comments": changeset.comments.select_related("author", "guideline"),
         "comment_form": form or ReviewCommentForm(),
-        "can_comment": review.can_comment(user, changeset),
+        "can_comment": user_permissions.can_comment(changeset),
     }
 
 
-def flags_context(changeset, user, flag_form=None):
-    """Context for the flags section: the changeset's flags, what ``user`` may flag, and
-    which flags they may resolve.
+def flags_context(changeset, user_permissions, flag_form=None):
+    """Context for the flags section: the changeset's flags, what the user of
+    ``user_permissions`` may flag, and which flags they may resolve.
     """
     changeset_flags = list(changeset.flags.select_related("reporter", "resolved_by"))
     for flag in changeset_flags:
         flag.changeset = changeset
-        flag.resolvable = flags.can_resolve(user, flag)
+        flag.resolvable = user_permissions.can_resolve(flag)
         flag.revertible = flag.resolvable and flags.can_revert(flag)
-    targets = flags.flaggable_targets(user, changeset)
+    targets = user_permissions.flaggable_targets(changeset)
     return {
         "flags": changeset_flags,
         "flag_form": flag_form or (FlagForm(targets=targets) if targets else None),
-        "can_revert_flagged": flags.can_revert_flagged(user, changeset),
+        "can_revert_flagged": user_permissions.can_revert_flagged(changeset),
     }
 
 
@@ -208,7 +206,7 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         changeset = self.object
-        user = self.request.user
+        user_permissions = permissions.for_request(self.request)
         objects = held_diff = None
         context["records"], context["hidden_records"] = [], 0
         # A stale content type (its model removed or renamed) has nothing left to show.
@@ -224,10 +222,10 @@ class ChangeSetDetailView(ChangeSetMixin, DetailView):
         ):
             # Waiting, or rejected or withdrawn: what it proposes, or proposed.
             held_diff = context["held_diff"] = held.describe(changeset)
-        context.update(review_panel_context(changeset, user, objects, held_diff))
-        context.update(comments_context(changeset, user))
-        context.update(flags_context(changeset, user))
-        context["is_reviewer"] = is_reviewer(user)
+        context.update(review_panel_context(changeset, user_permissions, objects, held_diff))
+        context.update(comments_context(changeset, user_permissions))
+        context.update(flags_context(changeset, user_permissions))
+        context["is_reviewer"] = user_permissions.is_reviewer
         # Seen now. Before the page renders, so the navbar's unread count includes it.
         notifications.mark_read_on(self.request, changeset)
         return context
@@ -307,7 +305,9 @@ class ReviewActionView(ChangeSetMixin, View):
         changeset.refresh_from_db()
         if request.htmx:
             context = review_panel_context(
-                changeset, request.user, reject_form=getattr(self, "reject_form", None)
+                changeset,
+                permissions.for_request(request),
+                reject_form=getattr(self, "reject_form", None),
             )
             if seen_refs >= 0:
                 # Keep what the reviewer has seen: the changes on the page aren't
@@ -384,7 +384,8 @@ class CommentView(ChangeSetMixin, View):
 
     def post(self, request, pk):
         changeset = self.get_changeset()
-        if not review.can_comment(request.user, changeset):
+        user_permissions = permissions.for_request(request)
+        if not user_permissions.can_comment(changeset):
             raise PermissionDenied
         # Commenting on the page: its notifications have been seen.
         notifications.mark_read_on(request, changeset)
@@ -403,7 +404,7 @@ class CommentView(ChangeSetMixin, View):
             return render(
                 request,
                 "moderation/partials/comments.html",
-                comments_context(changeset, request.user, form),
+                comments_context(changeset, user_permissions, form),
             )
         return redirect("moderation:detail", pk=changeset.pk)
 
@@ -413,7 +414,7 @@ class FlagView(ChangeSetMixin, View):
 
     def post(self, request, pk):
         changeset = self.get_changeset()
-        targets = flags.flaggable_targets(request.user, changeset)
+        targets = permissions.for_request(request).flaggable_targets(changeset)
         form = FlagForm(request.POST, targets=targets)
         if not targets:
             # Not the form's "Select a valid choice": say why, as file_flag would.
@@ -441,7 +442,7 @@ class ResolveFlagView(ModerationEnabledMixin, LoginRequiredMixin, View):
 
     def post(self, request, pk):
         flag = get_object_or_404(Flag.objects.select_related("changeset"), pk=pk)
-        if not flags.can_resolve(request.user, flag):
+        if not permissions.for_request(request).can_resolve(flag):
             if flag.is_open:
                 raise PermissionDenied
             messages.error(request, _("This flag has already been resolved."))
@@ -493,11 +494,11 @@ class FlagQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTestMi
     paginate_by = 25
 
     def test_func(self):
-        return flags.can_resolve_any(self.request.user)
+        return permissions.for_request(self.request).can_resolve_any
 
     def get_queryset(self):
         return (
-            flags.resolvable_flags(self.request.user)
+            flags.resolvable_flags(self.request.user, permissions.for_request(self.request).tier)
             .select_related("reporter")
             .prefetch_related(
                 Prefetch(
@@ -548,7 +549,7 @@ class MyContributionsView(ModerationEnabledMixin, LoginRequiredMixin, ListView):
         profile = ContributorProfile.objects.filter(user=user).first() or ContributorProfile(
             user=user
         )
-        tier = effective_tier(user)
+        tier = permissions.for_request(self.request).tier
         ledger = list(
             ScoreEvent.objects.filter(user=user)
             .select_related("changeset")

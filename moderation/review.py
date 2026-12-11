@@ -11,13 +11,9 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from moderation import conf, diff, files, held, live, notifications, revert, scoring
-from moderation.models import REVIEWED_STATUSES, ChangeSet, ReviewComment, ScoreEvent, Tier
-from moderation.services import (
-    can_review,
-    can_review_model,
-    effective_tier,
-    tier_from_scores,
-)
+from moderation.models import ChangeSet, ReviewComment, ScoreEvent
+from moderation.permissions import can_revert_approved, can_review, can_view, can_withdraw
+from moderation.services import tier_from_scores
 
 
 class ReviewError(Exception):
@@ -274,17 +270,6 @@ def revert_changeset(changeset, reviewer, seen_refs=None):
     return warnings
 
 
-def can_revert_approved(changeset):
-    """Whether ``changeset`` is an approved change that ``revert_approved`` can try to
-    undo: live, or held and applied, so it has the history records it wrote.
-    """
-    return (
-        changeset.status == ChangeSet.Status.APPROVED
-        and bool(changeset.history_refs)
-        and changeset.content_type.model_class() is not None
-    )
-
-
 def revert_approved(changeset, user):
     """Undo an approved change (see ``moderation.revert``), live or held, e.g. once a
     flag on it is upheld. Costs nothing here: the flag carries the penalty. The
@@ -366,16 +351,6 @@ def reject(changeset, reviewer, body, guideline=None):
     changeset.refresh_from_db()
 
 
-def can_withdraw(user, changeset):
-    """A held change waiting for review can be withdrawn by its contributor."""
-    return (
-        user.is_authenticated
-        and user.pk == changeset.contributor_id
-        and changeset.mode == ChangeSet.Mode.HELD
-        and changeset.status == ChangeSet.Status.PENDING
-    )
-
-
 def withdraw(changeset, user):
     """Withdraw a held change: its contributor no longer wants it applied. No penalty.
 
@@ -395,39 +370,6 @@ def withdraw(changeset, user):
         locked.save(update_fields=["status", "modified"])
         held.delete_files(locked)
     changeset.refresh_from_db()
-
-
-def can_comment(user, changeset, tier=None):
-    """Reviewers of the changeset's model, and its contributor, can comment on it.
-
-    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
-    """
-    if not user.is_authenticated:
-        return False
-    if user.pk == changeset.contributor_id or user.is_superuser:
-        return True
-    model = changeset.content_type.model_class()
-    return model is not None and can_review_model(user, model, tier)
-
-
-def can_view(user, changeset, tier=None):
-    """Whoever may comment on the changeset (``can_comment``), and its reviewer, can see
-    it: a reviewer keeps seeing what they decided, e.g. once a flag on the decision has
-    cost them their tier.
-
-    Once it has been reviewed, so can anyone who may flag it (T1 and up, see
-    ``moderation.flags``), without commenting. ``tier`` is ``user``'s ``effective_tier``,
-    if the caller has it already: e.g. a page checking many changesets.
-    """
-    if can_comment(user, changeset, tier):
-        return True
-    if not user.is_authenticated:
-        return False
-    if changeset.reviewer_id is not None and user.pk == changeset.reviewer_id:
-        return True
-    if changeset.status not in REVIEWED_STATUSES:
-        return False
-    return (effective_tier(user) if tier is None else tier) >= Tier.T1
 
 
 def _comment_recipients(changeset, author):

@@ -4,10 +4,9 @@ from django.db import IntegrityError
 
 from comicsdb.models import Character, Imprint, Issue, Publisher, Series
 from moderation.models import ChangeSet, ContributorProfile, Tier
+from moderation.permissions import can_review, can_review_model
 from moderation.services import (
     EditMode,
-    can_review,
-    can_review_model,
     compute_tier,
     edit_mode,
     effective_tier,

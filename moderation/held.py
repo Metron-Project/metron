@@ -121,18 +121,16 @@ def pending_change(obj):
     ).first()
 
 
-def pending_change_for(user, obj):
+def pending_change_for(permissions, obj):
     """The held change waiting for review on ``obj``, or ``None`` (always, while
-    moderation is off), with ``viewable`` set to whether ``user`` may open it.
+    moderation is off), with ``viewable`` set to whether the user of ``permissions`` (a
+    ``moderation.permissions.Permissions``, or ``None`` for nobody) may open it.
     """
     if not conf.enabled():
         return None
     changeset = pending_change(obj)
     if changeset is not None:
-        # Imported here: review imports this module.
-        from moderation.review import can_view  # noqa: PLC0415
-
-        changeset.viewable = user is not None and can_view(user, changeset)
+        changeset.viewable = permissions is not None and permissions.can_view(changeset)
     return changeset
 
 

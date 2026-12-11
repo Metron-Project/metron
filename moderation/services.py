@@ -108,38 +108,6 @@ def edit_mode(user, model):
     return EditMode.LIVE_TRUSTED
 
 
-def can_review_model(user, model, tier=None):
-    """Whether ``user`` may review changes to ``model`` objects at all.
-
-    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
-    """
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    if tier is None:
-        tier = effective_tier(user)
-    if is_high_impact(model):
-        return tier >= Tier.T3
-    return tier >= Tier.T2
-
-
-def can_review(user, changeset):
-    """Whether ``user`` may approve, reject or revert ``changeset``.
-
-    Nobody reviews their own changes, except superusers, who may always review their own.
-    """
-    if changeset.status != ChangeSet.Status.PENDING:
-        return False
-    if user.pk == changeset.contributor_id and not user.is_superuser:
-        return False
-    model = changeset.content_type.model_class()
-    if model is None:
-        # A stale content type: its model was removed or renamed.
-        return False
-    return can_review_model(user, model)
-
-
 #: Models whose objects are reviewed (``app_label.model_name``). Matches the models
 #: ``moderation.handlers`` can replay.
 ROOT_MODELS = frozenset(
@@ -156,18 +124,6 @@ ROOT_MODELS = frozenset(
         "universe",
     )
 )
-
-
-def is_reviewer(user, tier=None):
-    """Whether ``user`` may review changes to any model, i.e. sees the review queue.
-
-    ``tier`` is ``user``'s ``effective_tier``, if the caller has it already.
-    """
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return (effective_tier(user) if tier is None else tier) >= Tier.T2
 
 
 def _content_types(labels):

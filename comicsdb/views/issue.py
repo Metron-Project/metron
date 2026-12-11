@@ -47,7 +47,7 @@ from comicsdb.views.mixins import (
 )
 from comicsdb.views.rating_annotations import annotate_issue_ratings
 from issue_ratings.models import IssueRating
-from moderation import held
+from moderation import held, permissions
 from moderation.mixins import ModerationMixin
 from wish_list.models import WishListItem
 
@@ -206,7 +206,9 @@ class IssueDetail(DetailView):
         direct_edits = False
         if self.request.user.is_authenticated:
             # Shown in place of the Edit button; looked up once for both.
-            context["held_change"] = held_change = held.pending_change_for(self.request.user, issue)
+            context["held_change"] = held_change = held.pending_change_for(
+                permissions.for_request(self.request), issue
+            )
             direct_edits = (
                 held.direct_edit_refusal(self.request.user, issue, pending=held_change) is None
             )

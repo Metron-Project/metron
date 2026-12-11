@@ -15,8 +15,15 @@ from django.utils import timezone, translation
 from django.utils.translation import gettext as _
 
 from moderation import conf, notifications, review, scoring
-from moderation.models import REVIEWED_STATUSES, ChangeSet, Flag, ReviewComment, ScoreEvent, Tier
-from moderation.services import effective_tier, root_content_types
+from moderation.models import ChangeSet, Flag, ReviewComment, ScoreEvent
+from moderation.permissions import (
+    can_resolve,
+    can_resolve_any,
+    can_revert_approved,
+    can_revert_flagged,
+    flaggable_targets,
+)
+from moderation.services import root_content_types
 
 #: The constraint a flag on something already flagged breaks.
 UNIQUE_FLAG = "one_open_or_upheld_flag_per_target"
@@ -24,58 +31,6 @@ UNIQUE_FLAG = "one_open_or_upheld_flag_per_target"
 
 class FlagError(Exception):
     """The flag was refused; the message says why, for the user."""
-
-
-def can_flag(user):
-    """Whether ``user`` may flag changes at all: T1 and up, when moderation is on."""
-    if not conf.enabled() or not user.is_authenticated:
-        return False
-    return user.is_superuser or effective_tier(user) >= Tier.T1
-
-
-def flaggable_targets(user, changeset, *, ignore_taken=False):
-    """What of ``changeset`` ``user`` may flag as wrong now: a list of ``Flag.Target``.
-
-    ``ignore_taken``: as if nothing on it were flagged, to tell why there is nothing.
-
-    - The change, once approved, unless it is the user's own.
-    - The review decision, once made, unless the user made it or is the contributor of
-      an approved change (who has nothing to appeal). Not once an approved change has
-      been reverted after a flag (``reverted_at``): its status no longer says what its
-      reviewer decided, and the revert was a resolver's, not the reviewer's.
-
-    Neither while a flag on it is open, or once one has been upheld, nor on a changeset
-    whose model no longer exists, which no resolver would be shown.
-    """
-    if not can_flag(user) or changeset.content_type.model_class() is None:
-        return []
-    taken = (
-        set()
-        if ignore_taken
-        else set(
-            Flag.objects.filter(changeset=changeset)
-            .exclude(upheld=False)
-            .values_list("target", flat=True)
-        )
-    )
-    targets = []
-    is_contributor = user.pk == changeset.contributor_id
-    if (
-        changeset.status == ChangeSet.Status.APPROVED
-        and not is_contributor
-        and Flag.Target.CHANGE not in taken
-    ):
-        targets.append(Flag.Target.CHANGE)
-    if (
-        changeset.status in REVIEWED_STATUSES
-        and changeset.reviewer_id is not None
-        and changeset.reverted_at is None
-        and user.pk != changeset.reviewer_id
-        and not (is_contributor and changeset.status == ChangeSet.Status.APPROVED)
-        and Flag.Target.DECISION not in taken
-    ):
-        targets.append(Flag.Target.DECISION)
-    return targets
 
 
 def refusal(user, changeset):
@@ -133,43 +88,17 @@ def file_flag(changeset, reporter, target, reason):
         raise FlagError(_("This has already been flagged.")) from exc
 
 
-def can_resolve(user, flag):
-    """Whether ``user`` may resolve ``flag``: site admins and T3 contributors, unless
-    they are party to it (its reporter, or the changeset's contributor or reviewer).
-
-    A decision flag stays resolvable after its change is reverted following another
-    flag (``reverted_at``), though no new one can be filed then: one filed before the
-    revert can only have been about the approval, which is still the reviewer's.
-    """
-    if not conf.enabled() or not user.is_authenticated or not flag.is_open:
-        return False
-    changeset = flag.changeset
-    if changeset.content_type.model_class() is None:
-        # Its model is gone: nobody can see the change to judge it (resolvable_flags).
-        return False
-    involved = {flag.reporter_id, changeset.contributor_id, changeset.reviewer_id}
-    if user.pk in involved:
-        return False
-    return user.is_superuser or effective_tier(user) >= Tier.T3
-
-
-def can_resolve_any(user):
-    """Whether ``user`` resolves flags, i.e. sees the flag queue."""
-    if not conf.enabled() or not user.is_authenticated:
-        return False
-    return user.is_superuser or effective_tier(user) >= Tier.T3
-
-
-def resolvable_flags(user):
-    """The open flags ``user`` may resolve (see ``can_resolve``).
+def resolvable_flags(user, tier=None):
+    """The open flags ``user`` may resolve (see ``permissions.can_resolve``).
 
     Flags on changesets of the reviewed models only: one whose model no longer exists
-    can't be shown or reverted.
+    can't be shown or reverted. ``tier`` is ``user``'s ``effective_tier``, if the caller
+    has it already.
     """
     flags = Flag.objects.filter(
         upheld__isnull=True, changeset__content_type__in=root_content_types()
     )
-    if not can_resolve_any(user):
+    if not can_resolve_any(user, tier):
         return flags.none()
     return (
         flags.exclude(reporter=user)
@@ -182,21 +111,7 @@ def can_revert(flag):
     """Whether upholding ``flag`` can also revert its change: a flag on the change, while
     it is still approved.
     """
-    return flag.target == Flag.Target.CHANGE and review.can_revert_approved(flag.changeset)
-
-
-def can_revert_flagged(user, changeset):
-    """Whether ``user`` may revert ``changeset`` now, after a flag on the change was
-    upheld without reverting it: resolvers, except its contributor and reviewer.
-    """
-    if not can_resolve_any(user) or not review.can_revert_approved(changeset):
-        return False
-    if user.pk in {changeset.contributor_id, changeset.reviewer_id}:
-        return False
-    # Nor a reporter of the upheld flag: they couldn't resolve it, so they don't decide
-    # what the resolver left undone either.
-    upheld = changeset.flags.filter(target=Flag.Target.CHANGE, upheld=True)
-    return upheld.exists() and not upheld.filter(reporter_id=user.pk).exists()
+    return flag.target == Flag.Target.CHANGE and can_revert_approved(flag.changeset)
 
 
 def revert_flagged(changeset, user):
