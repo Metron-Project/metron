@@ -43,11 +43,13 @@ class RemoveIssueFromReadingListView(
 
     def form_valid(self, form):
         """Remove the item and renumber the rest of the list 1..n."""
-        success_url = self.get_success_url()
         with transaction.atomic():
-            if lock_reading_list(self.reading_list):
-                remove_reading_list_item(self.object)
-        return HttpResponseRedirect(success_url)
+            if not lock_reading_list(self.reading_list):
+                # The list was deleted meanwhile: there's nothing to report or
+                # redirect back to.
+                raise Http404
+            remove_reading_list_item(self.object)
+        return HttpResponseRedirect(self.get_success_url())
 
     def get_success_url(self):
         messages.success(
@@ -98,24 +100,42 @@ class AddIssueWithAutocompleteView(
         items_to_update = []
         items_to_create = []
         added_issues = []
-        for new_order, issue_pk in enumerate(issue_order, start=1):
+        placed = set()
+        new_order = 0
+        for issue_pk in issue_order:
             if item := items_by_issue.get(issue_pk):
+                new_order += 1
+                placed.add(issue_pk)
                 if item.order != new_order:
                     item.order = new_order
                     items_to_update.append(item)
             elif issue := new_issues_by_pk.get(issue_pk):
+                new_order += 1
                 items_to_create.append(
                     ReadingListItem(reading_list=self.reading_list, issue=issue, order=new_order)
                 )
                 added_issues.append(str(issue))
             # Any other pk (not on the list and not being added) is ignored.
+        reordered_count = len(items_to_update)
+
+        # Items missing from issue_order (e.g. added through the API after this
+        # form was loaded) go after the ordered ones, so no two share an order.
+        unplaced = sorted(
+            (item for pk, item in items_by_issue.items() if pk not in placed),
+            key=lambda item: (item.order, item.pk),
+        )
+        for item in unplaced:
+            new_order += 1
+            if item.order != new_order:
+                item.order = new_order
+                items_to_update.append(item)
 
         ReadingListItem.objects.bulk_update(items_to_update, ["order"])
         ReadingListItem.objects.bulk_create(items_to_create)
         if items_to_update or items_to_create:
             # Bulk writes skip the post_save signal that normally bumps this.
             ReadingList.objects.filter(pk=self.reading_list.pk).update(modified=timezone.now())
-        return added_issues, len(items_to_update)
+        return added_issues, reordered_count
 
     def _report_changes(self, added_issues, reordered_count):
         added_count = len(added_issues)

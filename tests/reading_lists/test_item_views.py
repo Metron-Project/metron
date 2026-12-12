@@ -1,14 +1,17 @@
 """Tests for adding and removing individual reading list issues."""
 
+from django.contrib.messages import get_messages
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.views import items as item_views
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
 HTTP_403_FORBIDDEN = 403
+HTTP_404_NOT_FOUND = 404
 
 
 class TestRemoveIssueFromReadingListView:
@@ -315,3 +318,59 @@ def test_autocomplete_add_locks_the_list(
         "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
         for query in ctx.captured_queries
     )
+
+
+def test_remove_issue_when_list_deleted_meanwhile(
+    client,
+    reading_list_user,
+    test_password,
+    reading_list_with_issues,
+    reading_list_item,
+    monkeypatch,
+):
+    """If the list is gone by the time the lock is taken, 404 instead of a false success."""
+    client.login(username=reading_list_user.username, password=test_password)
+    monkeypatch.setattr(item_views, "lock_reading_list", lambda reading_list: False)
+    url = reverse(
+        "reading-list:remove-issue",
+        kwargs={"slug": reading_list_with_issues.slug, "item_pk": reading_list_item.pk},
+    )
+    resp = client.post(url)
+    assert resp.status_code == HTTP_404_NOT_FOUND
+    assert ReadingListItem.objects.filter(pk=reading_list_item.pk).exists()
+    assert not list(get_messages(resp.wsgi_request))
+
+
+def test_autocomplete_keeps_items_missing_from_submitted_order(
+    client,
+    reading_list_user,
+    test_password,
+    reading_list_with_issues,
+    reading_list_issue_1,
+    reading_list_issue_2,
+    reading_list_issue_3,
+    series_with_multiple_issues,
+):
+    """An item missing from the form's order (e.g. added through the API after the page
+    loaded) goes after the ordered items instead of sharing an order with one."""
+    _series, issues = series_with_multiple_issues
+    new_issue = issues[0]
+    client.login(username=reading_list_user.username, password=test_password)
+    # The form only knew about issues 1 and 2; issue 3 is "new" to it.
+    issue_order = f"{reading_list_issue_2.pk},{reading_list_issue_1.pk},{new_issue.pk}"
+    resp = client.post(
+        reverse("reading-list:add-issue", args=[reading_list_with_issues.slug]),
+        {"issues": [new_issue.pk], "issue_order": issue_order},
+    )
+    assert resp.status_code == HTTP_302_FOUND
+    rows = list(
+        reading_list_with_issues.reading_list_items.order_by("order").values_list(
+            "issue_id", "order"
+        )
+    )
+    assert rows == [
+        (reading_list_issue_2.pk, 1),
+        (reading_list_issue_1.pk, 2),
+        (new_issue.pk, 3),
+        (reading_list_issue_3.pk, 4),
+    ]

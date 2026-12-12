@@ -2,6 +2,8 @@
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.db import transaction
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
@@ -10,7 +12,11 @@ from django.views.generic import CreateView, DeleteView, UpdateView
 
 from reading_lists.forms import ReadingListForm
 from reading_lists.models import ReadingList
-from reading_lists.services import can_assign_reading_list_to_metron, can_manage_reading_list
+from reading_lists.services import (
+    can_assign_reading_list_to_metron,
+    can_manage_reading_list,
+    lock_reading_list,
+)
 from reading_lists.views.mixins import ReadingListFromSlugMixin
 from users.models import CustomUser
 
@@ -104,10 +110,16 @@ class ReadingListDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView)
         return can_manage_reading_list(self.request.user, reading_list)
 
     def form_valid(self, form):
+        # Lock the list before deleting it, as item changes do, so a concurrent
+        # item change can't take the same rows in the opposite order and deadlock.
+        with transaction.atomic():
+            if not lock_reading_list(self.object):
+                raise Http404
+            response = super().form_valid(form)
         messages.success(
             self.request, _("Reading list '%(name)s' deleted!") % {"name": self.object.name}
         )
-        return super().form_valid(form)
+        return response
 
 
 class AssignReadingListToMetronView(

@@ -1,5 +1,7 @@
 """Tests for creating, updating and deleting reading lists."""
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from reading_lists.models import ReadingList
@@ -311,3 +313,25 @@ class TestAttributionFieldRestrictions:
         assert metron_reading_list.desc == "Updated description"
         assert metron_reading_list.attribution_source == ReadingList.AttributionSource.CMRO
         assert metron_reading_list.attribution_url == "https://example.com/updated"
+
+
+def test_delete_view_locks_the_list(
+    client, reading_list_user, test_password, reading_list_with_issues
+):
+    """Deleting takes the list lock before its items are deleted, as item changes do."""
+    client.login(username=reading_list_user.username, password=test_password)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.post(reverse("reading-list:delete", args=[reading_list_with_issues.slug]))
+    assert resp.status_code == HTTP_302_FOUND
+    assert not ReadingList.objects.filter(pk=reading_list_with_issues.pk).exists()
+    lock_index = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+    )
+    first_item_delete = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if query["sql"].startswith('DELETE FROM "reading_lists_readinglistitem"')
+    )
+    assert lock_index < first_item_delete
