@@ -1,7 +1,8 @@
 """Reading list permissions, bulk issue adding and detail-page breakdowns."""
 
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Count, Prefetch
+from django.http import Http404
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -60,7 +61,18 @@ def add_issues_to_reading_list(reading_list, candidate_issues, position):
     Existing items are shifted down when inserting at the beginning; otherwise
     new issues are appended after the current maximum order. Returns the number
     of issues actually added (issues already in the list are skipped).
+
+    Runs in a transaction holding the list's lock (see lock_reading_list), so it
+    can't clash with another change to the same list's items. Raises Http404 if
+    the list has been deleted.
     """
+    with transaction.atomic():
+        if not lock_reading_list(reading_list):
+            raise Http404
+        return _add_issues(reading_list, candidate_issues, position)
+
+
+def _add_issues(reading_list, candidate_issues, position):
     existing_issue_ids = set(reading_list.reading_list_items.values_list("issue_id", flat=True))
     new_issues = [issue for issue in candidate_issues if issue.pk not in existing_issue_ids]
 

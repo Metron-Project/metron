@@ -1,5 +1,7 @@
 """Tests for adding issues to a reading list from a series or story arc."""
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from reading_lists.models import ReadingListItem
@@ -507,3 +509,22 @@ class TestAddIssuesFromArcView:
         assert len(messages) > 0
         assert "Added" in str(messages[0])
         assert arc.name in str(messages[0])
+
+
+def test_add_from_series_locks_the_list(
+    client, reading_list_user, test_password, public_reading_list, series_with_multiple_issues
+):
+    series, _issues = series_with_multiple_issues
+    client.login(username=reading_list_user.username, password=test_password)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.post(
+            reverse("reading-list:add-from-series", args=[public_reading_list.slug]),
+            {"series": series.pk, "range_type": "all", "position": "end"},
+        )
+    assert resp.status_code == HTTP_302_FOUND
+    assert public_reading_list.reading_list_items.count() == 10
+    # The list's row is locked, as the API does, so the two can't interleave.
+    assert any(
+        "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+        for query in ctx.captured_queries
+    )

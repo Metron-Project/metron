@@ -1,5 +1,7 @@
 """Tests for adding and removing individual reading list issues."""
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from reading_lists.models import ReadingList, ReadingListItem
@@ -295,3 +297,21 @@ class TestAddIssueWithAutocompleteView:
         }
         resp = client.post(url, data)
         assert resp.status_code == HTTP_302_FOUND
+
+
+def test_autocomplete_add_locks_the_list(
+    client, reading_list_user, test_password, public_reading_list, reading_list_issue_1
+):
+    client.login(username=reading_list_user.username, password=test_password)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.post(
+            reverse("reading-list:add-issue", args=[public_reading_list.slug]),
+            {"issues": [reading_list_issue_1.pk], "issue_order": str(reading_list_issue_1.pk)},
+        )
+    assert resp.status_code == HTTP_302_FOUND
+    assert public_reading_list.reading_list_items.count() == 1
+    # The list's row is locked, as the API does, so the two can't interleave.
+    assert any(
+        "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+        for query in ctx.captured_queries
+    )

@@ -3,7 +3,7 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
-from django.http import HttpResponseRedirect
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -67,10 +67,24 @@ class AddIssueWithAutocompleteView(
     template_name = "reading_lists/add_issue_autocomplete.html"
 
     def form_valid(self, form):
-        new_issues = form.cleaned_data["issues"]
+        new_issues = list(form.cleaned_data["issues"])
         # Already parsed into de-duplicated ints by the form (existing + new issue pks).
         issue_order = form.cleaned_data["issue_order"]
 
+        # Read and write the items under the list's lock, so a concurrent change
+        # (e.g. through the API) can't interleave with this reordering.
+        with transaction.atomic():
+            if not lock_reading_list(self.reading_list):
+                raise Http404
+            added_issues, reordered_count = self._apply_order(new_issues, issue_order)
+        self._report_changes(added_issues, reordered_count)
+        return redirect(self.get_success_url())
+
+    def _apply_order(self, new_issues, issue_order):
+        """Add ``new_issues`` and order the list by ``issue_order`` (issue pks).
+
+        Returns the added issues' names and the number of existing items moved.
+        """
         # One query each for the list's items and the new issues, instead of per entry.
         items_by_issue = {
             item.issue_id: item for item in self.reading_list.reading_list_items.all()
@@ -96,14 +110,12 @@ class AddIssueWithAutocompleteView(
                 added_issues.append(str(issue))
             # Any other pk (not on the list and not being added) is ignored.
 
-        with transaction.atomic():
-            ReadingListItem.objects.bulk_update(items_to_update, ["order"])
-            ReadingListItem.objects.bulk_create(items_to_create)
-            if items_to_update or items_to_create:
-                # Bulk writes skip the post_save signal that normally bumps this.
-                ReadingList.objects.filter(pk=self.reading_list.pk).update(modified=timezone.now())
-        self._report_changes(added_issues, len(items_to_update))
-        return redirect(self.get_success_url())
+        ReadingListItem.objects.bulk_update(items_to_update, ["order"])
+        ReadingListItem.objects.bulk_create(items_to_create)
+        if items_to_update or items_to_create:
+            # Bulk writes skip the post_save signal that normally bumps this.
+            ReadingList.objects.filter(pk=self.reading_list.pk).update(modified=timezone.now())
+        return added_issues, len(items_to_update)
 
     def _report_changes(self, added_issues, reordered_count):
         added_count = len(added_issues)
