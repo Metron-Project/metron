@@ -5,6 +5,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from reading_lists.models import ReadingList
+from reading_lists.views import edit as edit_views
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
@@ -359,3 +360,49 @@ def test_update_view_locks_the_list(client, reading_list_user, test_password, pu
         if query["sql"].startswith('UPDATE "reading_lists_readinglist" SET')
     )
     assert lock_index < save_index
+
+
+def test_update_view_keeps_fields_changed_meanwhile(
+    client, reading_list_user, test_password, public_reading_list, monkeypatch
+):
+    """The edit saves only the form's fields, so it can't write back stale copies of
+    fields outside the form that another request changed meanwhile."""
+    real_lock = edit_views.lock_reading_list
+
+    def change_then_lock(reading_list):
+        ReadingList.objects.filter(pk=reading_list.pk).update(cv_id=4242)
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(edit_views, "lock_reading_list", change_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    resp = client.post(
+        reverse("reading-list:update", args=[public_reading_list.slug]),
+        {"name": "Renamed", "list_type": "EVENT"},
+    )
+    assert resp.status_code == HTTP_302_FOUND
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.name == "Renamed"
+    assert public_reading_list.cv_id == 4242
+
+
+def test_update_view_rechecks_permission_under_lock(
+    client, reading_list_user, test_password, metron_user, public_reading_list, monkeypatch
+):
+    """A list reassigned to Metron after the form loaded can't be edited by its old owner."""
+    real_lock = edit_views.lock_reading_list
+
+    def reassign_then_lock(reading_list):
+        ReadingList.objects.filter(pk=reading_list.pk).update(user=metron_user)
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(edit_views, "lock_reading_list", reassign_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    resp = client.post(
+        reverse("reading-list:update", args=[public_reading_list.slug]),
+        {"name": "Renamed", "list_type": "EVENT"},
+    )
+    assert resp.status_code == HTTP_403_FORBIDDEN
+    # The simulated concurrent change ran inside this request's transaction, which the
+    # 4xx rolls back, so only the outcome of the request itself can be checked here.
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.name == "Public Reading List"

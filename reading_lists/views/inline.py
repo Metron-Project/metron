@@ -1,14 +1,15 @@
 """HTMX endpoints for in-place rating and issue-type edits."""
 
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Avg, Count
-from django.http import HttpResponseForbidden
+from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_POST
 
 from comicsdb.views.ratings import apply_rating_update
 from reading_lists.models import ReadingList, ReadingListItem, ReadingListRating
-from reading_lists.services import can_manage_reading_list
+from reading_lists.services import can_manage_reading_list, lock_reading_list
 
 
 @login_required
@@ -97,18 +98,21 @@ def update_issue_type(request, slug, item_pk):
     if not can_manage_reading_list(request.user, reading_list):
         return HttpResponseForbidden("You do not have permission to edit this reading list")
 
-    # Get the reading list item
-    item = get_object_or_404(
-        ReadingListItem,
-        reading_list=reading_list,
-        pk=item_pk,
-    )
-
-    # Update the issue type
     issue_type = request.POST.get("issue_type", "")
-    if issue_type in dict(ReadingListItem.IssueType.choices) or issue_type == "":
-        item.issue_type = issue_type
-        item.save()
+    with transaction.atomic():
+        # Load the item under the list lock and save only its issue type: a full
+        # save of a stale item would write back an old order after a move, or
+        # re-insert an item that was just removed.
+        if not lock_reading_list(reading_list):
+            raise Http404
+        item = get_object_or_404(
+            ReadingListItem,
+            reading_list=reading_list,
+            pk=item_pk,
+        )
+        if issue_type in dict(ReadingListItem.IssueType.choices) or issue_type == "":
+            item.issue_type = issue_type
+            item.save(update_fields=["issue_type"])
 
     # Return the updated item display
     return render(
