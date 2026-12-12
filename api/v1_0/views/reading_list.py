@@ -170,7 +170,11 @@ class ReadingListViewSet(
         instance = self.get_object()
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
-        reading_list = self._save(serializer)
+        with transaction.atomic():
+            # Without the lock, a save racing a DELETE finds no row to UPDATE and
+            # Django falls back to an INSERT, bringing the deleted list back.
+            self._lock_reading_list(instance)
+            reading_list = self._save(serializer)
         return self._read_response(reading_list, status.HTTP_200_OK)
 
     @extend_schema(request=ReadingListWriteSerializer, responses={200: ReadingListReadSerializer})

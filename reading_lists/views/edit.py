@@ -84,11 +84,16 @@ class ReadingListUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView)
         return form
 
     def form_valid(self, form):
-        # Update the edited_by field (via the modified timestamp)
+        with transaction.atomic():
+            # Without the lock, a save racing a delete finds no row to UPDATE and
+            # Django falls back to an INSERT, bringing the deleted list back.
+            if not lock_reading_list(form.instance):
+                raise Http404
+            response = super().form_valid(form)
         messages.success(
             self.request, _("Reading list '%(name)s' updated!") % {"name": form.instance.name}
         )
-        return super().form_valid(form)
+        return response
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

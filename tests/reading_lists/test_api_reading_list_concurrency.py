@@ -149,3 +149,23 @@ def test_add_items_issue_deleted_after_validation_returns_400(
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
     assert str(deleted_pk) in str(resp.data["issue_ids"])
     assert not public_reading_list.reading_list_items.exists()
+
+
+# An edit racing a delete
+def test_patch_after_list_deleted_does_not_recreate_it(
+    api_client, public_reading_list, monkeypatch
+):
+    """A PATCH whose list is deleted after it was loaded is a 404, not a re-INSERT."""
+    real_get_object = reading_list_views.ReadingListViewSet.get_object
+
+    def get_then_delete(view):
+        reading_list = real_get_object(view)
+        if view.request.method == "PATCH":
+            ReadingList.objects.filter(pk=reading_list.pk).delete()
+        return reading_list
+
+    monkeypatch.setattr(reading_list_views.ReadingListViewSet, "get_object", get_then_delete)
+    api_client.force_authenticate(user=public_reading_list.user)
+    resp = api_client.patch(detail_url(public_reading_list), {"desc": "Edited"}, format="json")
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+    assert not ReadingList.objects.filter(pk=public_reading_list.pk).exists()

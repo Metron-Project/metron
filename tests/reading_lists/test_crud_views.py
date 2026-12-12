@@ -335,3 +335,27 @@ def test_delete_view_locks_the_list(
         if query["sql"].startswith('DELETE FROM "reading_lists_readinglistitem"')
     )
     assert lock_index < first_item_delete
+
+
+def test_update_view_locks_the_list(client, reading_list_user, test_password, public_reading_list):
+    """Editing takes the list lock before saving, so it can't re-create a deleted list."""
+    client.login(username=reading_list_user.username, password=test_password)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.post(
+            reverse("reading-list:update", args=[public_reading_list.slug]),
+            {"name": "Renamed", "list_type": "EVENT"},
+        )
+    assert resp.status_code == HTTP_302_FOUND
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.name == "Renamed"
+    lock_index = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+    )
+    save_index = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if query["sql"].startswith('UPDATE "reading_lists_readinglist" SET')
+    )
+    assert lock_index < save_index
