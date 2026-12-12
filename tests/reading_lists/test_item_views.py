@@ -400,3 +400,50 @@ def test_autocomplete_add_issue_deleted_meanwhile(
     assert resp.status_code == HTTP_200_OK
     assert "were deleted while you were adding them" in str(resp.context["form"].non_field_errors())
     assert not public_reading_list.reading_list_items.exists()
+
+
+def test_remove_issue_already_removed_meanwhile(
+    client,
+    reading_list_user,
+    test_password,
+    reading_list_with_issues,
+    reading_list_item,
+    monkeypatch,
+):
+    """If another request removed the item first, 404 instead of a false success."""
+    real_lock = item_views.lock_reading_list
+
+    def remove_then_lock(reading_list):
+        ReadingListItem.objects.filter(pk=reading_list_item.pk).delete()
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(item_views, "lock_reading_list", remove_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    url = reverse(
+        "reading-list:remove-issue",
+        kwargs={"slug": reading_list_with_issues.slug, "item_pk": reading_list_item.pk},
+    )
+    resp = client.post(url)
+    assert resp.status_code == HTTP_404_NOT_FOUND
+    assert not list(get_messages(resp.wsgi_request))
+
+
+def test_autocomplete_counts_moved_unplaced_items(
+    client,
+    reading_list_user,
+    test_password,
+    reading_list_with_issues,
+    reading_list_issue_1,
+    reading_list_issue_3,
+):
+    """Moving an item missing from the submitted order is reported as a reorder."""
+    client.login(username=reading_list_user.username, password=test_password)
+    # The form omits issue 2 (at order 2): issue 3 moves up to 2, issue 2 moves to 3.
+    resp = client.post(
+        reverse("reading-list:add-issue", args=[reading_list_with_issues.slug]),
+        {"issue_order": f"{reading_list_issue_1.pk},{reading_list_issue_3.pk}"},
+        follow=True,
+    )
+    assert resp.status_code == HTTP_200_OK
+    texts = [str(message) for message in resp.context["messages"]]
+    assert any("reordered 2 existing issues" in text for text in texts)

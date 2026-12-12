@@ -59,6 +59,10 @@ class RemoveIssueFromReadingListView(
                 # The list was deleted meanwhile: there's nothing to report or
                 # redirect back to.
                 raise Http404
+            # Load the item again under the lock, in case another request removed it.
+            self.object = get_object_or_404(
+                ReadingListItem, reading_list=self.reading_list, pk=self.object.pk
+            )
             remove_reading_list_item(self.object)
         return HttpResponseRedirect(self.get_success_url())
 
@@ -130,7 +134,6 @@ class AddIssueWithAutocompleteView(
                 )
                 added_issues.append(str(issue))
             # Any other pk (not on the list and not being added) is ignored.
-        reordered_count = len(items_to_update)
 
         # Items missing from issue_order (e.g. added through the API after this
         # form was loaded) go after the ordered ones, so no two share an order.
@@ -143,6 +146,9 @@ class AddIssueWithAutocompleteView(
             if item.order != new_order:
                 item.order = new_order
                 items_to_update.append(item)
+
+        # Counted after the unplaced items, since moving them is a change too.
+        reordered_count = len(items_to_update)
 
         ReadingListItem.objects.bulk_update(items_to_update, ["order"])
         with issues_must_exist([item.issue_id for item in items_to_create]):
