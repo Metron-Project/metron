@@ -169,3 +169,70 @@ def test_patch_after_list_deleted_does_not_recreate_it(
     resp = api_client.patch(detail_url(public_reading_list), {"desc": "Edited"}, format="json")
     assert resp.status_code == status.HTTP_404_NOT_FOUND
     assert not ReadingList.objects.filter(pk=public_reading_list.pk).exists()
+
+
+def _lock_after(monkeypatch, change):
+    """Run ``change(reading_list)`` just before the view takes the list lock."""
+    real_lock = reading_list_views.ReadingListViewSet._lock_reading_list
+
+    def change_then_lock(reading_list):
+        change(reading_list)
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(
+        reading_list_views.ReadingListViewSet, "_lock_reading_list", staticmethod(change_then_lock)
+    )
+
+
+def test_patch_keeps_fields_changed_meanwhile(
+    api_client, public_reading_list, private_reading_list, monkeypatch
+):
+    """A PATCH re-reads the list under the lock, so it can't undo another request's link."""
+    _lock_after(
+        monkeypatch,
+        lambda reading_list: ReadingList.objects.filter(pk=reading_list.pk).update(
+            next=private_reading_list
+        ),
+    )
+    api_client.force_authenticate(user=public_reading_list.user)
+    resp = api_client.patch(detail_url(public_reading_list), {"desc": "Edited"}, format="json")
+    assert resp.status_code == status.HTTP_200_OK
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.desc == "Edited"
+    assert public_reading_list.next == private_reading_list
+
+
+def test_patch_rechecks_permission_under_lock(
+    api_client, public_reading_list, metron_user, monkeypatch
+):
+    """A list reassigned to Metron before the lock can't be edited by its old owner."""
+    _lock_after(
+        monkeypatch,
+        lambda reading_list: ReadingList.objects.filter(pk=reading_list.pk).update(
+            user=metron_user
+        ),
+    )
+    api_client.force_authenticate(user=public_reading_list.user)
+    resp = api_client.patch(detail_url(public_reading_list), {"desc": "Edited"}, format="json")
+    assert resp.status_code == status.HTTP_403_FORBIDDEN
+    # The simulated concurrent change ran inside this request's transaction, which the
+    # 4xx rolls back, so only the outcome of the request itself can be checked here.
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.desc != "Edited"
+
+
+def test_create_then_deleted_before_response_is_404(api_client, reading_list_user, monkeypatch):
+    """A list deleted between the create's commit and its response is a 404, not a 500."""
+    real_save = reading_list_views.ReadingListViewSet._save
+
+    def save_then_delete(serializer, **kwargs):
+        reading_list = real_save(serializer, **kwargs)
+        ReadingList.objects.filter(pk=reading_list.pk).delete()
+        return reading_list
+
+    monkeypatch.setattr(
+        reading_list_views.ReadingListViewSet, "_save", staticmethod(save_then_delete)
+    )
+    api_client.force_authenticate(user=reading_list_user)
+    resp = api_client.post(reverse("api:reading_list-list"), {"name": "Gone"}, format="json")
+    assert resp.status_code == status.HTTP_404_NOT_FOUND

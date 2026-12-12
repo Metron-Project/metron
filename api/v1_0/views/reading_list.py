@@ -149,11 +149,23 @@ class ReadingListViewSet(
                     raise
         return None  # pragma: no cover - the loop always returns or raises
 
+    def filter_queryset(self, queryset):
+        # The filters are for searching the list endpoint. Applied to a detail or
+        # write request, a query string like ?is_private=false would turn a list
+        # the user can see into a 404.
+        if self.action != "list":
+            return queryset
+        return super().filter_queryset(queryset)
+
     def _read_response(self, reading_list, status_code):
         """Respond with the full detail representation of ``reading_list``."""
         # Re-read through get_queryset() for the rating annotations the read
-        # serializer expects.
-        instance = self.get_queryset().get(pk=reading_list.pk)
+        # serializer expects. A list deleted by another request since the write
+        # committed is a 404, not a 500.
+        try:
+            instance = self.get_queryset().get(pk=reading_list.pk)
+        except ReadingList.DoesNotExist:
+            raise Http404 from None
         serializer = ReadingListReadSerializer(instance, context=self.get_serializer_context())
         return Response(serializer.data, status=status_code)
 
@@ -168,14 +180,19 @@ class ReadingListViewSet(
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
         with transaction.atomic():
             # Without the lock, a save racing a DELETE finds no row to UPDATE and
             # Django falls back to an INSERT, bringing the deleted list back.
             self._lock_reading_list(instance)
+            # Re-read under the lock, so the save can't write back fields another
+            # request changed since get_object() (owner, links, image, ...), and
+            # check permission against the current owner.
+            instance.refresh_from_db()
+            self.check_object_permissions(request, instance)
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+            serializer.is_valid(raise_exception=True)
             reading_list = self._save(serializer)
-        return self._read_response(reading_list, status.HTTP_200_OK)
+            return self._read_response(reading_list, status.HTTP_200_OK)
 
     @extend_schema(request=ReadingListWriteSerializer, responses={200: ReadingListReadSerializer})
     def partial_update(self, request, *args, **kwargs):
@@ -292,10 +309,11 @@ class ReadingListViewSet(
                 item.save(update_fields=["issue_type"])
             if "order" in data:
                 move_reading_list_item(item, data["order"])
-
-        item = ReadingListItem.objects.select_related(
-            "issue__series", "issue__series__series_type"
-        ).get(pk=item.pk)
+            # Read the result while the lock is held, so a removal right after
+            # this commits can't turn a successful move into a 500.
+            item = ReadingListItem.objects.select_related(
+                "issue__series", "issue__series__series_type"
+            ).get(pk=item.pk)
         return Response(ReadingListItemSerializer(item, context={"request": request}).data)
 
     @extend_schema(responses={204: None, 404: None}, parameters=[ITEM_PK_PARAMETER], filters=False)

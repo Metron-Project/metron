@@ -143,12 +143,16 @@ class CodeOrLabelChoiceField(serializers.ChoiceField):
 
     The read serializers return labels (e.g. "Tie-In"), so accepting them lets a
     client send back a value it read; the stored value is always the code.
-    Labels are matched case-insensitively in every language the site offers,
-    since the label a client read depends on the language of that request.
+    Codes and labels are matched case-insensitively, and labels in every language
+    the site offers, since the label a client read depends on the language of
+    that request.
     """
 
-    def _code_for_label(self, data):
+    def _matching_code(self, data):
         wanted = data.casefold()
+        for code in self.choices:
+            if str(code).casefold() == wanted:
+                return code
         for language in (get_language(), *(code for code, _name in settings.LANGUAGES)):
             with override(language):
                 for code, label in self.choices.items():
@@ -158,7 +162,7 @@ class CodeOrLabelChoiceField(serializers.ChoiceField):
 
     def to_internal_value(self, data):
         if isinstance(data, str) and data not in self.choices:
-            if (code := self._code_for_label(data)) is not None:
+            if (code := self._matching_code(data)) is not None:
                 return code
             if not (data == "" and self.allow_blank):
                 codes = ", ".join(str(code) for code in self.choices if code != "")

@@ -268,3 +268,37 @@ def test_create_name_without_ascii_slug(api_client, reading_list_user, name):
     assert resp.status_code == status.HTTP_201_CREATED
     assert resp.data["slug"].startswith("readinglist")
     assert resp.data["resource_url"].endswith(f"/{resp.data['slug']}/")
+
+
+# Codes are matched case-insensitively too
+def test_lowercase_codes_accepted(api_client, admin_user):
+    api_client.force_authenticate(user=admin_user)
+    resp = api_client.post(
+        reverse("api:reading_list-list"),
+        {"name": "List", "list_type": "characters", "attribution_source": "cbro"},
+        format="json",
+    )
+    assert resp.status_code == status.HTTP_201_CREATED
+    reading_list = ReadingList.objects.get(pk=resp.data["id"])
+    assert reading_list.list_type == ReadingList.ListType.CHARACTERS
+    assert reading_list.attribution_source == ReadingList.AttributionSource.CBRO
+
+
+# List filters don't apply to detail and write requests
+def test_write_ignores_list_filters_in_query_string(api_client, private_reading_list):
+    api_client.force_authenticate(user=private_reading_list.user)
+    resp = api_client.patch(
+        detail_url(private_reading_list) + "?is_private=false&name=nomatch",
+        {"desc": "Edited"},
+        format="json",
+    )
+    assert resp.status_code == status.HTTP_200_OK
+
+
+def test_list_filters_still_apply_to_list(api_client, private_reading_list, public_reading_list):
+    api_client.force_authenticate(user=private_reading_list.user)
+    resp = api_client.get(reverse("api:reading_list-list"), {"is_private": "false"})
+    assert resp.status_code == status.HTTP_200_OK
+    names = {result["name"] for result in resp.data["results"]}
+    assert public_reading_list.name in names
+    assert private_reading_list.name not in names

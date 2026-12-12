@@ -324,3 +324,29 @@ def test_remove_item_renumbers_remaining(api_client, reading_list_with_issues, r
         )
     )
     assert orders == [1, 2]
+
+
+def test_update_item_accepts_lowercase_code(
+    api_client, reading_list_with_issues, reading_list_item
+):
+    api_client.force_authenticate(user=reading_list_with_issues.user)
+    resp = api_client.patch(
+        update_item_url(reading_list_with_issues, reading_list_item),
+        {"issue_type": "tie_in"},
+        format="json",
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    reading_list_item.refresh_from_db()
+    assert reading_list_item.issue_type == ReadingListItem.IssueType.TIE_IN
+
+
+def test_add_items_ignores_list_filters_in_query_string(
+    api_client, private_reading_list, reading_list_issue_1
+):
+    api_client.force_authenticate(user=private_reading_list.user)
+    resp = api_client.post(
+        add_items_url(private_reading_list) + "?is_private=false",
+        {"issue_ids": [reading_list_issue_1.pk]},
+        format="json",
+    )
+    assert resp.status_code == status.HTTP_201_CREATED
