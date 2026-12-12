@@ -170,10 +170,20 @@ class CodeOrLabelChoiceField(serializers.ChoiceField):
 
 
 def duplicate_name_error() -> serializers.ValidationError:
-    """The error for a list that clashes with one of its owner's other lists."""
+    """The error for a list that clashes with one of its owner's other lists.
+
+    The message is in a list, as is_valid() would put it, because the view also
+    raises this outside is_valid() when it loses a race for the name.
+    """
     return serializers.ValidationError(
-        {"name": _("This owner already has a reading list with this name and source.")}
+        {"name": [_("This owner already has a reading list with this name and source.")]}
     )
+
+
+def missing_issues_message(missing_ids) -> str:
+    return _("Issues with these ids do not exist: %(ids)s.") % {
+        "ids": ", ".join(str(pk) for pk in missing_ids)
+    }
 
 
 class ReadingListWriteSerializer(serializers.ModelSerializer):
@@ -254,10 +264,7 @@ class ReadingListAddItemsSerializer(serializers.Serializer):
         issue_ids = list(dict.fromkeys(value))
         issues_by_pk = Issue.objects.in_bulk(issue_ids)
         if missing := [pk for pk in issue_ids if pk not in issues_by_pk]:
-            raise serializers.ValidationError(
-                _("Issues with these ids do not exist: %(ids)s.")
-                % {"ids": ", ".join(str(pk) for pk in missing)}
-            )
+            raise serializers.ValidationError(missing_issues_message(missing))
         return [issues_by_pk[pk] for pk in issue_ids]
 
 

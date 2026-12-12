@@ -6,10 +6,12 @@ from django.urls import reverse
 from rest_framework import status
 
 from api.v1_0.serializers import ReadingListWriteSerializer
+from api.v1_0.views import reading_list as reading_list_views
 from comicsdb.models import common
 from reading_lists.models import ReadingList
 from tests.reading_lists.api_helpers import (
     add_items_url,
+    detail_url,
     remove_item_url,
     update_item_url,
 )
@@ -33,7 +35,8 @@ def test_concurrent_duplicate_name_returns_400(api_client, public_reading_list, 
         reverse("api:reading_list-list"), {"name": public_reading_list.name}, format="json"
     )
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
-    assert "name" in resp.data
+    # Same shape as the usual 400: a list of messages, not a bare string.
+    assert isinstance(resp.data["name"], list)
 
 
 # Locking and query counts
@@ -100,3 +103,49 @@ def test_create_retries_when_slug_was_taken(api_client, reading_list_user, other
     assert resp.status_code == status.HTTP_201_CREATED
     assert resp.data["slug"] == "secret-wars-1"
     assert calls["count"] == 2
+
+
+def test_destroy_locks_the_reading_list(api_client, reading_list_with_issues):
+    """Deleting takes the list lock first, in the same order as item writes."""
+    api_client.force_authenticate(user=reading_list_with_issues.user)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = api_client.delete(detail_url(reading_list_with_issues))
+    assert resp.status_code == status.HTTP_204_NO_CONTENT
+    lock_index = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+    )
+    first_item_delete = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if query["sql"].startswith('DELETE FROM "reading_lists_readinglistitem"')
+    )
+    assert lock_index < first_item_delete
+
+
+# An issue deleted between validation and the insert
+def test_add_items_issue_deleted_after_validation_returns_400(
+    api_client, public_reading_list, reading_list_issue_1, reading_list_issue_2, monkeypatch
+):
+    # Delete the issue once the request is past validation, outside the savepoint
+    # the insert runs in (as another request's delete would be).
+    real_lock = reading_list_views.ReadingListViewSet._lock_reading_list
+    deleted_pk = reading_list_issue_2.pk
+
+    def delete_then_lock(reading_list):
+        reading_list_issue_2.delete()
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(
+        reading_list_views.ReadingListViewSet, "_lock_reading_list", staticmethod(delete_then_lock)
+    )
+    api_client.force_authenticate(user=public_reading_list.user)
+    resp = api_client.post(
+        add_items_url(public_reading_list),
+        {"issue_ids": [reading_list_issue_1.pk, deleted_pk]},
+        format="json",
+    )
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert str(deleted_pk) in str(resp.data["issue_ids"])
+    assert not public_reading_list.reading_list_items.exists()

@@ -1,10 +1,11 @@
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Avg, Count
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
@@ -17,8 +18,10 @@ from api.v1_0.serializers import (
     ReadingListReadSerializer,
     ReadingListWriteSerializer,
 )
+from api.v1_0.serializers.reading_list import missing_issues_message
 from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
 from comicsdb.filters.reading_list import ReadingListFilter
+from comicsdb.models import Issue
 from reading_lists.models import ReadingList, ReadingListItem
 from reading_lists.services import (
     add_issues_to_reading_list,
@@ -173,6 +176,15 @@ class ReadingListViewSet(
     def partial_update(self, request, *args, **kwargs):
         return super().partial_update(request, *args, **kwargs)
 
+    def perform_destroy(self, instance):
+        # Lock the list first, as the item writes do: deleting it removes its
+        # items before the list row, so without the lock a concurrent item write
+        # (list row, then item rows) takes the same rows in the opposite order
+        # and the two can deadlock.
+        with transaction.atomic():
+            self._lock_reading_list(instance)
+            instance.delete()
+
     @extend_schema(
         responses={200: ReadingListItemSerializer(many=True)},
         filters=False,
@@ -220,7 +232,7 @@ class ReadingListViewSet(
                     "issue_id", flat=True
                 )
             )
-            added_count = add_issues_to_reading_list(reading_list, issues, position)
+            added_count = self._add_issues(reading_list, issues, position)
             # Read the new items while the lock is held, so a concurrent move or
             # removal can't make them disagree with added_count.
             added_items = list(
@@ -237,6 +249,27 @@ class ReadingListViewSet(
             ).data,
         }
         return Response(data, status=status.HTTP_201_CREATED if added_count else status.HTTP_200_OK)
+
+    @staticmethod
+    def _add_issues(reading_list, issues, position):
+        """Add ``issues``, turning one deleted since validation into a 400.
+
+        Django makes foreign keys DEFERRABLE INITIALLY DEFERRED, so an item
+        pointing at an issue deleted after validation would only fail at commit,
+        as a 500. Checking the constraints right after the insert raises it here
+        instead, and the check holds the issues' rows until commit.
+        """
+        try:
+            with transaction.atomic():
+                added_count = add_issues_to_reading_list(reading_list, issues, position)
+                connection.check_constraints()
+        except IntegrityError:
+            issue_ids = [issue.pk for issue in issues]
+            found = set(Issue.objects.filter(pk__in=issue_ids).values_list("pk", flat=True))
+            if missing := [pk for pk in issue_ids if pk not in found]:
+                raise ValidationError({"issue_ids": [missing_issues_message(missing)]}) from None
+            raise
+        return added_count
 
     @extend_schema(
         request=ReadingListItemUpdateSerializer,
