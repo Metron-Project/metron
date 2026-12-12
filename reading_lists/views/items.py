@@ -3,6 +3,7 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
+from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -17,7 +18,11 @@ from reading_lists.forms import (
     AddIssueWithSearchForm,
 )
 from reading_lists.models import ReadingList, ReadingListItem
-from reading_lists.services import add_issues_to_reading_list
+from reading_lists.services import (
+    add_issues_to_reading_list,
+    lock_reading_list,
+    remove_reading_list_item,
+)
 from reading_lists.views.mixins import ManageReadingListMixin
 
 
@@ -35,6 +40,14 @@ class RemoveIssueFromReadingListView(
             reading_list=self.reading_list,
             pk=self.kwargs["item_pk"],
         )
+
+    def form_valid(self, form):
+        """Remove the item and renumber the rest of the list 1..n."""
+        success_url = self.get_success_url()
+        with transaction.atomic():
+            if lock_reading_list(self.reading_list):
+                remove_reading_list_item(self.object)
+        return HttpResponseRedirect(success_url)
 
     def get_success_url(self):
         messages.success(

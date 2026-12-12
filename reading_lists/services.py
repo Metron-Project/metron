@@ -101,6 +101,26 @@ def _renumber_items(items, start=1):
     return changed
 
 
+def lock_reading_list(reading_list):
+    """Lock the list's row so concurrent changes to its items run one at a time.
+
+    Must be called inside a transaction. Returns False if the list no longer exists.
+    """
+    locked = ReadingList.objects.select_for_update().filter(pk=reading_list.pk)
+    return bool(list(locked.values_list("pk", flat=True)))
+
+
+def remove_reading_list_item(item):
+    """Delete ``item`` and renumber the rest of its list 1..n."""
+    reading_list_id = item.reading_list_id
+    item.delete()
+    remaining = ReadingListItem.objects.filter(reading_list_id=reading_list_id).order_by(
+        "order", "pk"
+    )
+    # item.delete() fires post_delete, which already bumps the list's modified.
+    _renumber_items(remaining)
+
+
 def build_reading_list_breakdown_context(reading_list_items):
     """Compute issue-type/series/publisher breakdowns and featured creators/characters.
 

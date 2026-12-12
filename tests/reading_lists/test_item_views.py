@@ -77,6 +77,29 @@ class TestRemoveIssueFromReadingListView:
         # Check that the reading list still has 2 issues
         assert reading_list_with_issues.reading_list_items.count() == 2
 
+    def test_remove_issue_renumbers_remaining(
+        self, client, reading_list_user, reading_list_with_issues, reading_list_item, test_password
+    ):
+        """Removing an item closes the gap so the remaining orders run 1..n."""
+        client.login(username=reading_list_user.username, password=test_password)
+        url = reverse(
+            "reading-list:remove-issue",
+            kwargs={
+                "slug": reading_list_with_issues.slug,
+                "item_pk": reading_list_item.pk,
+            },
+        )
+        resp = client.post(url, follow=True)
+        assert resp.status_code == HTTP_200_OK
+        orders = list(
+            reading_list_with_issues.reading_list_items.order_by("order").values_list(
+                "order", flat=True
+            )
+        )
+        assert orders == [1, 2]
+        # The success message is still shown after the redirect.
+        assert any("Removed" in str(message) for message in resp.context["messages"])
+
 
 class TestAddIssueWithAutocompleteView:
     """Tests for the AddIssueWithAutocompleteView."""
