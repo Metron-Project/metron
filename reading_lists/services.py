@@ -121,6 +121,25 @@ def remove_reading_list_item(item):
     _renumber_items(remaining)
 
 
+def move_reading_list_item(item, new_order):
+    """Move ``item`` to position ``new_order`` (1-based) in its reading list.
+
+    The list is renumbered 1..n around the moved item, so any gaps or ties in the
+    existing orders are closed. A position past the end moves the item to the end.
+    Returns the item's resulting order.
+    """
+    items = list(item.reading_list.reading_list_items.order_by("order", "pk"))
+    items = [other for other in items if other.pk != item.pk]
+    position = min(new_order, len(items) + 1)
+    items.insert(position - 1, item)
+
+    if _renumber_items(items):
+        # bulk_update skips the post_save signal that normally bumps this.
+        ReadingList.objects.filter(pk=item.reading_list_id).update(modified=timezone.now())
+    item.order = position
+    return position
+
+
 def build_reading_list_breakdown_context(reading_list_items):
     """Compute issue-type/series/publisher breakdowns and featured creators/characters.
 
