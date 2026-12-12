@@ -1,5 +1,6 @@
+from django.conf import settings
 from django.urls import reverse
-from django.utils.translation import gettext as _
+from django.utils.translation import get_language, gettext as _, override
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -142,14 +143,23 @@ class CodeOrLabelChoiceField(serializers.ChoiceField):
 
     The read serializers return labels (e.g. "Tie-In"), so accepting them lets a
     client send back a value it read; the stored value is always the code.
-    Labels are matched case-insensitively in the request's active language.
+    Labels are matched case-insensitively in every language the site offers,
+    since the label a client read depends on the language of that request.
     """
+
+    def _code_for_label(self, data):
+        wanted = data.casefold()
+        for language in (get_language(), *(code for code, _name in settings.LANGUAGES)):
+            with override(language):
+                for code, label in self.choices.items():
+                    if str(label).casefold() == wanted:
+                        return code
+        return None
 
     def to_internal_value(self, data):
         if isinstance(data, str) and data not in self.choices:
-            for code, label in self.choices.items():
-                if str(label).casefold() == data.casefold():
-                    return code
+            if (code := self._code_for_label(data)) is not None:
+                return code
             if not (data == "" and self.allow_blank):
                 codes = ", ".join(str(code) for code in self.choices if code != "")
                 raise serializers.ValidationError(

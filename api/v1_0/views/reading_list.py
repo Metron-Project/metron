@@ -28,6 +28,9 @@ from reading_lists.services import (
     remove_reading_list_item,
 )
 
+# How many times a create is tried when the INSERT loses a race for its slug.
+SAVE_ATTEMPTS = 3
+
 ITEM_PK_PARAMETER = OpenApiParameter(name="item_pk", type=int, location="path", required=True)
 
 
@@ -122,15 +125,26 @@ class ReadingListViewSet(
 
     @staticmethod
     def _save(serializer, **kwargs):
-        """Save ``serializer``, turning a concurrent duplicate-name clash into a 400."""
-        try:
-            with transaction.atomic():
-                return serializer.save(**kwargs)
-        except IntegrityError:
-            # Another request may have taken the name after validation ran; if so,
-            # validate() now raises the usual 400. Any other integrity error is real.
-            serializer.validate(serializer.validated_data)
-            raise
+        """Save ``serializer``, recovering from races with concurrent requests.
+
+        - Another request may have taken the name after validation ran; if so,
+          validate() now raises the usual 400.
+        - Otherwise a create most likely lost a race for its slug, which
+          pre_save_slug picks by reading the slugs in use. A failed create leaves
+          serializer.instance unset, so trying again generates a fresh slug.
+
+        Any other integrity error, or one that persists, is raised.
+        """
+        creating = serializer.instance is None
+        for attempt in range(1, SAVE_ATTEMPTS + 1):
+            try:
+                with transaction.atomic():
+                    return serializer.save(**kwargs)
+            except IntegrityError:
+                serializer.validate(serializer.validated_data)
+                if not creating or attempt == SAVE_ATTEMPTS:
+                    raise
+        return None  # pragma: no cover - the loop always returns or raises
 
     def _read_response(self, reading_list, status_code):
         """Respond with the full detail representation of ``reading_list``."""
@@ -207,13 +221,14 @@ class ReadingListViewSet(
                 )
             )
             added_count = add_issues_to_reading_list(reading_list, issues, position)
-
-        added_items = (
-            reading_list.reading_list_items.filter(issue_id__in=issue_ids)
-            .exclude(issue_id__in=existing_ids)
-            .select_related("issue__series", "issue__series__series_type")
-            .order_by("order")
-        )
+            # Read the new items while the lock is held, so a concurrent move or
+            # removal can't make them disagree with added_count.
+            added_items = list(
+                reading_list.reading_list_items.filter(issue_id__in=issue_ids)
+                .exclude(issue_id__in=existing_ids)
+                .select_related("issue__series", "issue__series__series_type")
+                .order_by("order")
+            )
         data = {
             "added_count": added_count,
             "skipped_issue_ids": [pk for pk in issue_ids if pk in existing_ids],

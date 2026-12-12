@@ -1957,7 +1957,7 @@ A new list is owned by the authenticated user. `PATCH` accepts any subset of the
 - `is_private` - Boolean (optional, default `false`)
 - `attribution_source`, `attribution_url` - Staff only, as on the site; ignored for other users
 
-Choice fields (`list_type`, `attribution_source`, and an item's `issue_type`) take either the code (`EVENT`) or the display label the read endpoints return (`Event`, matched case-insensitively), so a value read from the API can be sent back unchanged.
+Choice fields (`list_type`, `attribution_source`, and an item's `issue_type`) take either the code (`EVENT`) or the display label the read endpoints return (`Event`), matched case-insensitively in any of the site's languages (`Evento` works too), so a value read from the API can be sent back unchanged whatever language it was read in.
 
 **Adding Issues:**
 

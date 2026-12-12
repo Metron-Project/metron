@@ -6,6 +6,8 @@ from django.urls import reverse
 from rest_framework import status
 
 from api.v1_0.serializers import ReadingListWriteSerializer
+from comicsdb.models import common
+from reading_lists.models import ReadingList
 from tests.reading_lists.api_helpers import (
     add_items_url,
     remove_item_url,
@@ -78,3 +80,23 @@ def test_add_at_beginning_query_count_is_constant(
     assert len(ctx.captured_queries) < 30
     first = reading_list_with_many_issues.reading_list_items.order_by("order").first()
     assert first.issue_id == issues[0].pk
+
+
+# Slug races
+def test_create_retries_when_slug_was_taken(api_client, reading_list_user, other_user, monkeypatch):
+    """Losing the race for a slug to another user's new list retries with a fresh one."""
+    ReadingList.objects.create(user=other_user, name="Secret Wars")  # slug "secret-wars"
+    real_generate = common.generate_slug_from_name
+    calls = {"count": 0}
+
+    def stale_then_real(instance):
+        # The first attempt sees the slug table as it was before the other insert.
+        calls["count"] += 1
+        return "secret-wars" if calls["count"] == 1 else real_generate(instance)
+
+    monkeypatch.setattr(common, "generate_slug_from_name", stale_then_real)
+    api_client.force_authenticate(user=reading_list_user)
+    resp = api_client.post(reverse("api:reading_list-list"), {"name": "Secret Wars"}, format="json")
+    assert resp.status_code == status.HTTP_201_CREATED
+    assert resp.data["slug"] == "secret-wars-1"
+    assert calls["count"] == 2

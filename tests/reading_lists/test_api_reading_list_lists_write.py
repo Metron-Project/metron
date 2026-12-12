@@ -1,5 +1,6 @@
 """Tests for creating, editing and deleting reading lists through the API."""
 
+import pytest
 from django.urls import reverse
 from rest_framework import status
 
@@ -232,3 +233,38 @@ def test_schema_documents_attribution_as_writable(api_client_with_credentials):
     request_schema = schema["components"]["schemas"]["ReadingListWrite"]
     assert "attribution_source" in request_schema["properties"]
     assert not request_schema["properties"]["attribution_url"].get("readOnly", False)
+
+
+# Labels are matched in every site language, whatever the request's language
+def test_italian_label_accepted_in_english_request(api_client, reading_list_user):
+    api_client.force_authenticate(user=reading_list_user)
+    resp = api_client.post(
+        reverse("api:reading_list-list"),
+        {"name": "List", "list_type": "Storia"},
+        format="json",
+        HTTP_ACCEPT_LANGUAGE="en",
+    )
+    assert resp.status_code == status.HTTP_201_CREATED
+    assert ReadingList.objects.get(pk=resp.data["id"]).list_type == ReadingList.ListType.STORY
+
+
+def test_english_label_accepted_in_italian_request(api_client, reading_list_user):
+    api_client.force_authenticate(user=reading_list_user)
+    resp = api_client.post(
+        reverse("api:reading_list-list"),
+        {"name": "List", "list_type": "Story"},
+        format="json",
+        HTTP_ACCEPT_LANGUAGE="it",
+    )
+    assert resp.status_code == status.HTTP_201_CREATED
+    assert ReadingList.objects.get(pk=resp.data["id"]).list_type == ReadingList.ListType.STORY
+
+
+# Names that slugify to nothing
+@pytest.mark.parametrize("name", ["!!!", "日本語"])
+def test_create_name_without_ascii_slug(api_client, reading_list_user, name):
+    api_client.force_authenticate(user=reading_list_user)
+    resp = api_client.post(reverse("api:reading_list-list"), {"name": name}, format="json")
+    assert resp.status_code == status.HTTP_201_CREATED
+    assert resp.data["slug"].startswith("readinglist")
+    assert resp.data["resource_url"].endswith(f"/{resp.data['slug']}/")
