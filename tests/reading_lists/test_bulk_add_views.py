@@ -4,6 +4,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from reading_lists import services
 from reading_lists.models import ReadingListItem
 
 HTTP_200_OK = 200
@@ -528,3 +529,30 @@ def test_add_from_series_locks_the_list(
         "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
         for query in ctx.captured_queries
     )
+
+
+def test_add_from_series_issue_deleted_meanwhile(
+    client,
+    reading_list_user,
+    test_password,
+    public_reading_list,
+    series_with_multiple_issues,
+    monkeypatch,
+):
+    """An issue deleted after the form was validated gives a form error, not a 500."""
+    series, issues = series_with_multiple_issues
+    real_lock = services.lock_reading_list
+
+    def delete_then_lock(reading_list):
+        issues[0].delete()
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(services, "lock_reading_list", delete_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    resp = client.post(
+        reverse("reading-list:add-from-series", args=[public_reading_list.slug]),
+        {"series": series.pk, "range_type": "all", "position": "end"},
+    )
+    assert resp.status_code == HTTP_200_OK
+    assert "were deleted while you were adding them" in str(resp.context["form"].non_field_errors())
+    assert not public_reading_list.reading_list_items.exists()

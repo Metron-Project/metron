@@ -1,6 +1,8 @@
 """Reading list permissions, bulk issue adding and detail-page breakdowns."""
 
-from django.db import models, transaction
+from contextlib import contextmanager
+
+from django.db import IntegrityError, connection, models, transaction
 from django.db.models import Count, Prefetch
 from django.http import Http404
 from django.utils import timezone
@@ -9,6 +11,7 @@ from django.utils.translation import gettext_lazy as _
 from comicsdb.models.character import Character
 from comicsdb.models.creator import Creator
 from comicsdb.models.credits import ARTIST_ROLE_NAMES, WRITER_ROLE_NAMES, Credits, Role
+from comicsdb.models.issue import Issue
 from reading_lists.models import READING_LIST_EDITOR_GROUP, ReadingList, ReadingListItem
 
 _ISSUE_TYPE_META = {
@@ -55,6 +58,35 @@ def can_assign_reading_list_to_metron(user):
     return user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
 
 
+class MissingIssuesError(Exception):
+    """Issues being added to a reading list were deleted after they were looked up."""
+
+    def __init__(self, issue_ids):
+        super().__init__(f"Issues no longer exist: {issue_ids}")
+        self.issue_ids = issue_ids
+
+
+@contextmanager
+def issues_must_exist(issue_ids):
+    """Insert reading list items for ``issue_ids`` inside this block.
+
+    Django makes foreign keys DEFERRABLE INITIALLY DEFERRED, so an item pointing
+    at an issue deleted after it was looked up would only fail at commit, as a
+    500. The constraints are checked as the block ends instead, which also holds
+    the issues' rows until commit; a deleted issue raises MissingIssuesError and
+    the block's writes are rolled back.
+    """
+    try:
+        with transaction.atomic():
+            yield
+            connection.check_constraints()
+    except IntegrityError:
+        found = set(Issue.objects.filter(pk__in=issue_ids).values_list("pk", flat=True))
+        if missing := [pk for pk in issue_ids if pk not in found]:
+            raise MissingIssuesError(missing) from None
+        raise
+
+
 def add_issues_to_reading_list(reading_list, candidate_issues, position):
     """Add issues not already in the list, ordered at the beginning or end.
 
@@ -64,12 +96,13 @@ def add_issues_to_reading_list(reading_list, candidate_issues, position):
 
     Runs in a transaction holding the list's lock (see lock_reading_list), so it
     can't clash with another change to the same list's items. Raises Http404 if
-    the list has been deleted.
+    the list has been deleted, and MissingIssuesError if any of the issues has.
     """
     with transaction.atomic():
         if not lock_reading_list(reading_list):
             raise Http404
-        return _add_issues(reading_list, candidate_issues, position)
+        with issues_must_exist([issue.pk for issue in candidate_issues]):
+            return _add_issues(reading_list, candidate_issues, position)
 
 
 def _add_issues(reading_list, candidate_issues, position):

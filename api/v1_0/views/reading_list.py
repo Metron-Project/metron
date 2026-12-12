@@ -1,4 +1,4 @@
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -21,9 +21,9 @@ from api.v1_0.serializers import (
 from api.v1_0.serializers.reading_list import missing_issues_message
 from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
 from comicsdb.filters.reading_list import ReadingListFilter
-from comicsdb.models import Issue
 from reading_lists.models import ReadingList, ReadingListItem
 from reading_lists.services import (
+    MissingIssuesError,
     add_issues_to_reading_list,
     can_manage_reading_list,
     lock_reading_list,
@@ -167,7 +167,8 @@ class ReadingListViewSet(
     @extend_schema(request=ReadingListWriteSerializer, responses={200: ReadingListReadSerializer})
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
-        serializer = self.get_serializer(self.get_object(), data=request.data, partial=partial)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         reading_list = self._save(serializer)
         return self._read_response(reading_list, status.HTTP_200_OK)
@@ -252,24 +253,13 @@ class ReadingListViewSet(
 
     @staticmethod
     def _add_issues(reading_list, issues, position):
-        """Add ``issues``, turning one deleted since validation into a 400.
-
-        Django makes foreign keys DEFERRABLE INITIALLY DEFERRED, so an item
-        pointing at an issue deleted after validation would only fail at commit,
-        as a 500. Checking the constraints right after the insert raises it here
-        instead, and the check holds the issues' rows until commit.
-        """
+        """Add ``issues``, turning one deleted since validation into a 400."""
         try:
-            with transaction.atomic():
-                added_count = add_issues_to_reading_list(reading_list, issues, position)
-                connection.check_constraints()
-        except IntegrityError:
-            issue_ids = [issue.pk for issue in issues]
-            found = set(Issue.objects.filter(pk__in=issue_ids).values_list("pk", flat=True))
-            if missing := [pk for pk in issue_ids if pk not in found]:
-                raise ValidationError({"issue_ids": [missing_issues_message(missing)]}) from None
-            raise
-        return added_count
+            return add_issues_to_reading_list(reading_list, issues, position)
+        except MissingIssuesError as error:
+            raise ValidationError(
+                {"issue_ids": [missing_issues_message(error.issue_ids)]}
+            ) from None
 
     @extend_schema(
         request=ReadingListItemUpdateSerializer,

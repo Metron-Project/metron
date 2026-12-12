@@ -374,3 +374,29 @@ def test_autocomplete_keeps_items_missing_from_submitted_order(
         (new_issue.pk, 3),
         (reading_list_issue_3.pk, 4),
     ]
+
+
+def test_autocomplete_add_issue_deleted_meanwhile(
+    client,
+    reading_list_user,
+    test_password,
+    public_reading_list,
+    reading_list_issue_1,
+    monkeypatch,
+):
+    """An issue deleted after the form was validated gives a form error, not a 500."""
+    real_lock = item_views.lock_reading_list
+
+    def delete_then_lock(reading_list):
+        reading_list_issue_1.delete()
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(item_views, "lock_reading_list", delete_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    resp = client.post(
+        reverse("reading-list:add-issue", args=[public_reading_list.slug]),
+        {"issues": [reading_list_issue_1.pk], "issue_order": str(reading_list_issue_1.pk)},
+    )
+    assert resp.status_code == HTTP_200_OK
+    assert "were deleted while you were adding them" in str(resp.context["form"].non_field_errors())
+    assert not public_reading_list.reading_list_items.exists()

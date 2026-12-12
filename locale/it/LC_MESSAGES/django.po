@@ -4985,6 +4985,10 @@ msgstr "L'account utente 'Metron' non esiste."
 msgid "Ownership of '%(name)s' has been reassigned to Metron."
 msgstr "La proprietà di '%(name)s' è stata riassegnata a Metron."
 
+#: reading_lists/views/items.py
+msgid "Some of these issues were deleted while you were adding them. Please try again."
+msgstr "Alcuni di questi albi sono stati eliminati mentre li aggiungevi. Riprova."
+
 #: reading_lists/views.py:620
 #, python-format
 msgid "Removed %(issue)s from '%(name)s'!"

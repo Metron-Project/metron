@@ -19,11 +19,22 @@ from reading_lists.forms import (
 )
 from reading_lists.models import ReadingList, ReadingListItem
 from reading_lists.services import (
+    MissingIssuesError,
     add_issues_to_reading_list,
+    issues_must_exist,
     lock_reading_list,
     remove_reading_list_item,
 )
 from reading_lists.views.mixins import ManageReadingListMixin
+
+
+def missing_issues_response(view, form):
+    """Show the form again, explaining that some of its issues were just deleted."""
+    form.add_error(
+        None,
+        _("Some of these issues were deleted while you were adding them. Please try again."),
+    )
+    return view.form_invalid(form)
 
 
 class RemoveIssueFromReadingListView(
@@ -75,10 +86,13 @@ class AddIssueWithAutocompleteView(
 
         # Read and write the items under the list's lock, so a concurrent change
         # (e.g. through the API) can't interleave with this reordering.
-        with transaction.atomic():
-            if not lock_reading_list(self.reading_list):
-                raise Http404
-            added_issues, reordered_count = self._apply_order(new_issues, issue_order)
+        try:
+            with transaction.atomic():
+                if not lock_reading_list(self.reading_list):
+                    raise Http404
+                added_issues, reordered_count = self._apply_order(new_issues, issue_order)
+        except MissingIssuesError:
+            return missing_issues_response(self, form)
         self._report_changes(added_issues, reordered_count)
         return redirect(self.get_success_url())
 
@@ -131,7 +145,8 @@ class AddIssueWithAutocompleteView(
                 items_to_update.append(item)
 
         ReadingListItem.objects.bulk_update(items_to_update, ["order"])
-        ReadingListItem.objects.bulk_create(items_to_create)
+        with issues_must_exist([item.issue_id for item in items_to_create]):
+            ReadingListItem.objects.bulk_create(items_to_create)
         if items_to_update or items_to_create:
             # Bulk writes skip the post_save signal that normally bumps this.
             ReadingList.objects.filter(pk=self.reading_list.pk).update(modified=timezone.now())
@@ -208,7 +223,10 @@ class AddIssuesFromSeriesView(
         else:
             issues_to_add = list(issues_queryset)
 
-        added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
+        try:
+            added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
+        except MissingIssuesError:
+            return missing_issues_response(self, form)
 
         if added_count == 0:
             messages.info(
@@ -251,7 +269,10 @@ class AddIssuesFromArcView(
         position = form.cleaned_data["position"]
 
         issues_to_add = list(arc.issues.order_by("cover_date", "number"))
-        added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
+        try:
+            added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
+        except MissingIssuesError:
+            return missing_issues_response(self, form)
 
         if added_count == 0:
             messages.info(
