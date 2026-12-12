@@ -4,6 +4,7 @@ from django.urls import reverse
 
 from reading_lists.models import ReadingList
 from reading_lists.services import can_assign_reading_list_to_metron
+from reading_lists.views import edit as edit_views
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
@@ -206,3 +207,42 @@ class TestCanAssignReadingListToMetronHelper:
 
     def test_regular_user_cannot_assign(self, other_user):
         assert can_assign_reading_list_to_metron(other_user) is False
+
+
+def test_assign_after_list_deleted_does_not_recreate_it(
+    client, admin_user, test_password, metron_user, public_reading_list, monkeypatch
+):
+    """Confirming the reassignment of a list deleted meanwhile is a 404, not a re-INSERT."""
+    real_lock = edit_views.lock_reading_list
+
+    def delete_then_lock(reading_list):
+        ReadingList.objects.filter(pk=reading_list.pk).delete()
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(edit_views, "lock_reading_list", delete_then_lock)
+    client.login(username=admin_user.username, password=test_password)
+    url = reverse("reading-list:assign-to-metron", args=[public_reading_list.slug])
+    # Before the lock, this re-inserted the list and redirected to it. (The simulated
+    # delete ran inside this request's transaction, which the 404 rolls back.)
+    assert client.post(url).status_code == HTTP_404_NOT_FOUND
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.user != metron_user
+
+
+def test_assign_keeps_edits_made_meanwhile(
+    client, admin_user, test_password, metron_user, public_reading_list, monkeypatch
+):
+    """The reassignment saves only the owner, not stale copies of other fields."""
+    real_lock = edit_views.lock_reading_list
+
+    def edit_then_lock(reading_list):
+        ReadingList.objects.filter(pk=reading_list.pk).update(desc="Edited meanwhile")
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(edit_views, "lock_reading_list", edit_then_lock)
+    client.login(username=admin_user.username, password=test_password)
+    url = reverse("reading-list:assign-to-metron", args=[public_reading_list.slug])
+    assert client.post(url).status_code == HTTP_302_FOUND
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.user == metron_user
+    assert public_reading_list.desc == "Edited meanwhile"

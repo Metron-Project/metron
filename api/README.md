@@ -1931,9 +1931,79 @@ User-created reading lists that organize issues in a specific reading order.
 - `GET /api/reading_list/` - List accessible reading lists
 - `GET /api/reading_list/{id}/` - Retrieve reading list details
 - `GET /api/reading_list/{id}/items/` - Get issues in a reading list
+- `POST /api/reading_list/` - Create a reading list
+- `PATCH /api/reading_list/{id}/` (or `PUT`) - Edit a reading list
+- `DELETE /api/reading_list/{id}/` - Delete a reading list
+- `POST /api/reading_list/{id}/items/add/` - Add issues to a reading list
+- `PATCH /api/reading_list/{id}/items/{item_id}/update/` - Move an item or change its issue type
+- `DELETE /api/reading_list/{id}/items/{item_id}/remove/` - Remove an item from a reading list
 
-**Read-Only API:**
-This endpoint is read-only. Create, update, and delete operations are not available via the API. Use the web interface to manage reading lists.
+**Creating and Editing Lists:**
+
+A new list is owned by the authenticated user. `PATCH` accepts any subset of the fields; the response to both is the full detail representation.
+
+```json
+{
+  "name": "Secret Wars (2015)",
+  "desc": "The complete event with tie-ins",
+  "list_type": "EVENT",
+  "is_private": false
+}
+```
+
+- `name` - Required on create. The list's owner can't have two lists with the same name and `attribution_source`; a clash returns `400 Bad Request`
+- `desc` - Description (optional)
+- `list_type` - List type code (optional, default `EVENT`)
+- `is_private` - Boolean (optional, default `false`)
+- `attribution_source`, `attribution_url` - Staff only, as on the site; ignored for other users
+
+Choice fields (`list_type`, `attribution_source`, and an item's `issue_type`) take either the code (`EVENT`) or the display label the read endpoints return (`Event`), matched case-insensitively in any of the site's languages (`Evento` works too), so a value read from the API can be sent back unchanged whatever language it was read in.
+
+**Adding Issues:**
+
+```json
+{
+  "issue_ids": [5432, 5433, 6120, 5434],
+  "position": "end"
+}
+```
+
+- `issue_ids` - Issue IDs in reading order (required, up to 5,000). Repeated IDs are added once
+- `position` - `end` (default) to append, or `beginning` to insert before the existing items
+
+Issues already on the list are skipped, not moved. If any ID doesn't exist, the request fails with `400 Bad Request` naming the missing IDs and nothing is added. Returns `201 Created` if anything was added, otherwise `200 OK`:
+
+```json
+{
+  "added_count": 3,
+  "skipped_issue_ids": [5433],
+  "items": [
+    { "id": 101, "issue": { "id": 5432, "...": "..." }, "order": 4, "issue_type": "" }
+  ]
+}
+```
+
+`items` holds the newly added items, in the same format as the items endpoint, so their IDs can be used with the update and remove endpoints.
+
+**Updating an Item:**
+
+```json
+{
+  "order": 1,
+  "issue_type": "TIE_IN"
+}
+```
+
+- `order` - New 1-based position. The rest of the list is renumbered 1..n around it; a position past the end moves the item to the end
+- `issue_type` - `PROLOGUE`, `CORE`, `TIE_IN`, `EPILOGUE` (or their labels), or `""` to clear it
+
+`order` here is a position, not a stored value. Moves and removals keep a list numbered 1..n, but a list that hasn't been edited since this was introduced can still have gaps in its `order` values until its next move or removal; if the items endpoint shows gaps, count positions rather than reusing `order` values.
+
+At least one field is required. Returns the updated item.
+
+**Removing an Item:**
+
+Returns `204 No Content`, or `404 Not Found` if the item isn't on this list. The remaining items are renumbered 1..n.
 
 **Filters:**
 
@@ -2055,7 +2125,7 @@ This field helps readers understand which issues are essential versus supplement
 
 - **Unauthenticated users:** Returns 401 Unauthorized
 - **Authenticated users:** Public lists + own lists (public and private)
-- **Admin users:** Public lists + own lists + Metron user's lists
+- **Admin users and "reading list editor" members:** Public lists + own lists + Metron user's lists
 
 *Detail/Items Endpoints:*
 
@@ -2063,9 +2133,16 @@ A user can access a reading list if:
 
 - The list is public (is_private=false), OR
 - The user owns the list, OR
-- The user is an admin AND the list belongs to the "Metron" user
+- The user is an admin or in the "reading list editor" group AND the list belongs to the "Metron" user
 
 Access denied returns `404 Not Found`.
+
+*Write Endpoints:*
+
+Any authenticated user can create a list. Editing, deleting, and changing the items of a list follow the same rules as the website: a user can manage their own lists, and staff and members of the "reading list editor" group can also manage the "Metron" user's lists.
+
+- A list the user can't see returns `404 Not Found`
+- A list the user can see but not manage returns `403 Forbidden`
 
 **Pagination:**
 
@@ -2107,6 +2184,20 @@ GET /api/reading_list/1/items/
 
 # Combine multiple filters
 GET /api/reading_list/?name=secret&is_private=false&average_rating__gte=3
+
+# Create a list, then add issues to it in reading order
+POST /api/reading_list/
+{"name": "Secret Wars (2015)", "list_type": "EVENT"}
+
+POST /api/reading_list/1/items/add/
+{"issue_ids": [5432, 5433, 6120, 5434]}
+
+# Move item 101 to the top and mark it as a prologue
+PATCH /api/reading_list/1/items/101/update/
+{"order": 1, "issue_type": "PROLOGUE"}
+
+# Remove item 101
+DELETE /api/reading_list/1/items/101/remove/
 ```
 
 **Rating System:**

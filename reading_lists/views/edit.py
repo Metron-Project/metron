@@ -2,6 +2,9 @@
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
@@ -10,7 +13,11 @@ from django.views.generic import CreateView, DeleteView, UpdateView
 
 from reading_lists.forms import ReadingListForm
 from reading_lists.models import ReadingList
-from reading_lists.services import can_assign_reading_list_to_metron, can_manage_reading_list
+from reading_lists.services import (
+    can_assign_reading_list_to_metron,
+    can_manage_reading_list,
+    lock_reading_list,
+)
 from reading_lists.views.mixins import ReadingListFromSlugMixin
 from users.models import CustomUser
 
@@ -78,11 +85,27 @@ class ReadingListUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView)
         return form
 
     def form_valid(self, form):
-        # Update the edited_by field (via the modified timestamp)
+        with transaction.atomic():
+            # Without the lock, a save racing a delete finds no row to UPDATE and
+            # Django falls back to an INSERT, bringing the deleted list back.
+            if not lock_reading_list(form.instance):
+                raise Http404
+            # Another request may have changed the list since it was loaded, e.g.
+            # reassigned it to Metron: check permission against the current row.
+            current = ReadingList.objects.select_related("user").get(pk=form.instance.pk)
+            if not can_manage_reading_list(self.request.user, current):
+                raise PermissionDenied
+            # Save only the form's fields, so the stale copy loaded with the form
+            # can't write back other fields (owner, slug, ...) changed meanwhile.
+            self.object = form.save(commit=False)
+            model_fields = {field.name for field in ReadingList._meta.concrete_fields}
+            update_fields = [name for name in form.fields if name in model_fields]
+            self.object.save(update_fields=[*update_fields, "modified"])
+            form.save_m2m()
         messages.success(
-            self.request, _("Reading list '%(name)s' updated!") % {"name": form.instance.name}
+            self.request, _("Reading list '%(name)s' updated!") % {"name": self.object.name}
         )
-        return super().form_valid(form)
+        return redirect(self.get_success_url())
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -104,10 +127,16 @@ class ReadingListDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView)
         return can_manage_reading_list(self.request.user, reading_list)
 
     def form_valid(self, form):
+        # Lock the list before deleting it, as item changes do, so a concurrent
+        # item change can't take the same rows in the opposite order and deadlock.
+        with transaction.atomic():
+            if not lock_reading_list(self.object):
+                raise Http404
+            response = super().form_valid(form)
         messages.success(
             self.request, _("Reading list '%(name)s' deleted!") % {"name": self.object.name}
         )
-        return super().form_valid(form)
+        return response
 
 
 class AssignReadingListToMetronView(
@@ -140,9 +169,17 @@ class AssignReadingListToMetronView(
             messages.error(request, _("The 'Metron' user account does not exist."))
             return redirect(self.reading_list.get_absolute_url())
 
-        if self.reading_list.user_id != metron_user.id:
-            self.reading_list.user = metron_user
-            self.reading_list.save()
+        with transaction.atomic():
+            # Lock and re-read the list: a save of the copy loaded earlier would
+            # re-insert a list deleted meanwhile, or undo another request's edits.
+            if not lock_reading_list(self.reading_list):
+                raise Http404
+            self.reading_list.refresh_from_db()
+            reassigned = self.reading_list.user_id != metron_user.id
+            if reassigned:
+                self.reading_list.user = metron_user
+                self.reading_list.save(update_fields=["user", "modified"])
+        if reassigned:
             messages.success(
                 request,
                 _("Ownership of '%(name)s' has been reassigned to Metron.")

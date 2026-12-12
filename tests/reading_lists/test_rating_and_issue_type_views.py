@@ -4,10 +4,12 @@ from django.db.models import Avg
 from django.urls import reverse
 
 from reading_lists.models import ReadingList, ReadingListItem, ReadingListRating
+from reading_lists.views import inline as inline_views
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
 HTTP_403_FORBIDDEN = 403
+HTTP_404_NOT_FOUND = 404
 
 
 class TestReadingListRating:
@@ -356,3 +358,52 @@ class TestIssueTypeEditing:
         )
         resp = client.post(url, data={"issue_type": "CORE"})
         assert resp.status_code == HTTP_403_FORBIDDEN
+
+
+def test_update_issue_type_after_item_removed_does_not_recreate_it(
+    client, reading_list_with_issues, reading_list_user, test_password, monkeypatch
+):
+    """An inline edit of an item removed meanwhile is a 404, not a re-INSERT."""
+    item = reading_list_with_issues.reading_list_items.first()
+    real_lock = inline_views.lock_reading_list
+
+    def remove_then_lock(reading_list):
+        ReadingListItem.objects.filter(pk=item.pk).delete()
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(inline_views, "lock_reading_list", remove_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    url = reverse(
+        "reading-list:update-issue-type",
+        kwargs={"slug": reading_list_with_issues.slug, "item_pk": item.pk},
+    )
+    resp = client.post(url, data={"issue_type": "CORE"})
+    # Before the lock, this re-inserted the item and returned 200. (The simulated
+    # removal ran inside this request's transaction, which the 404 rolls back.)
+    assert resp.status_code == HTTP_404_NOT_FOUND
+    item.refresh_from_db()
+    assert item.issue_type == ""
+
+
+def test_update_issue_type_keeps_order_moved_meanwhile(
+    client, reading_list_with_issues, reading_list_user, test_password, monkeypatch
+):
+    """An inline edit saves only the issue type, not a stale order."""
+    item = reading_list_with_issues.reading_list_items.get(order=1)
+    real_lock = inline_views.lock_reading_list
+
+    def move_then_lock(reading_list):
+        ReadingListItem.objects.filter(pk=item.pk).update(order=3)
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(inline_views, "lock_reading_list", move_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    url = reverse(
+        "reading-list:update-issue-type",
+        kwargs={"slug": reading_list_with_issues.slug, "item_pk": item.pk},
+    )
+    resp = client.post(url, data={"issue_type": "CORE"})
+    assert resp.status_code == HTTP_200_OK
+    item.refresh_from_db()
+    assert item.issue_type == "CORE"
+    assert item.order == 3

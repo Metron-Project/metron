@@ -462,6 +462,24 @@ msgstr ""
 "Se hai domande, o ritieni che questo sia un errore, rispondi semplicemente a\n"
 "questa email."
 
+#: api/v1_0/serializers/reading_list.py
+msgid "This owner already has a reading list with this name and source."
+msgstr "Questo proprietario ha già una lista di lettura con questo nome e questa fonte."
+
+#: api/v1_0/serializers/reading_list.py
+#, python-format
+msgid "Issues with these ids do not exist: %(ids)s."
+msgstr "Non esistono albi con questi id: %(ids)s."
+
+#: api/v1_0/serializers/reading_list.py
+msgid "Provide an order or an issue type."
+msgstr "Indica una posizione o un tipo di albo."
+
+#: api/v1_0/serializers/reading_list.py
+#, python-format
+msgid "\"%(value)s\" is not a valid choice. Use one of: %(codes)s."
+msgstr "\"%(value)s\" non è una scelta valida. Usa uno di: %(codes)s."
+
 #: api/v1_0/serializers/collection.py:98 api/v1_0/serializers/collection.py:218
 #: api/v1_0/serializers/wish_list.py:79
 #, python-format
@@ -4966,6 +4984,10 @@ msgstr "L'account utente 'Metron' non esiste."
 #, python-format
 msgid "Ownership of '%(name)s' has been reassigned to Metron."
 msgstr "La proprietà di '%(name)s' è stata riassegnata a Metron."
+
+#: reading_lists/views/items.py
+msgid "Some of these issues were deleted while you were adding them. Please try again."
+msgstr "Alcuni di questi albi sono stati eliminati mentre li aggiungevi. Riprova."
 
 #: reading_lists/views.py:620
 #, python-format

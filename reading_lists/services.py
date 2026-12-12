@@ -1,13 +1,18 @@
 """Reading list permissions, bulk issue adding and detail-page breakdowns."""
 
-from django.db import models
+from contextlib import contextmanager
+
+from django.db import IntegrityError, connection, models, transaction
 from django.db.models import Count, Prefetch
+from django.http import Http404
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from comicsdb.models.character import Character
 from comicsdb.models.creator import Creator
 from comicsdb.models.credits import ARTIST_ROLE_NAMES, WRITER_ROLE_NAMES, Credits, Role
-from reading_lists.models import READING_LIST_EDITOR_GROUP, ReadingListItem
+from comicsdb.models.issue import Issue
+from reading_lists.models import READING_LIST_EDITOR_GROUP, ReadingList, ReadingListItem
 
 _ISSUE_TYPE_META = {
     "CORE": (_("Core"), "#3273dc"),
@@ -53,13 +58,54 @@ def can_assign_reading_list_to_metron(user):
     return user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
 
 
+class MissingIssuesError(Exception):
+    """Issues being added to a reading list were deleted after they were looked up."""
+
+    def __init__(self, issue_ids):
+        super().__init__(f"Issues no longer exist: {issue_ids}")
+        self.issue_ids = issue_ids
+
+
+@contextmanager
+def issues_must_exist(issue_ids):
+    """Insert reading list items for ``issue_ids`` inside this block.
+
+    Django makes foreign keys DEFERRABLE INITIALLY DEFERRED, so an item pointing
+    at an issue deleted after it was looked up would only fail at commit, as a
+    500. The constraints are checked as the block ends instead, which also holds
+    the issues' rows until commit; a deleted issue raises MissingIssuesError and
+    the block's writes are rolled back.
+    """
+    try:
+        with transaction.atomic():
+            yield
+            connection.check_constraints()
+    except IntegrityError:
+        found = set(Issue.objects.filter(pk__in=issue_ids).values_list("pk", flat=True))
+        if missing := [pk for pk in issue_ids if pk not in found]:
+            raise MissingIssuesError(missing) from None
+        raise
+
+
 def add_issues_to_reading_list(reading_list, candidate_issues, position):
     """Add issues not already in the list, ordered at the beginning or end.
 
     Existing items are shifted down when inserting at the beginning; otherwise
     new issues are appended after the current maximum order. Returns the number
     of issues actually added (issues already in the list are skipped).
+
+    Runs in a transaction holding the list's lock (see lock_reading_list), so it
+    can't clash with another change to the same list's items. Raises Http404 if
+    the list has been deleted, and MissingIssuesError if any of the issues has.
     """
+    with transaction.atomic():
+        if not lock_reading_list(reading_list):
+            raise Http404
+        with issues_must_exist([issue.pk for issue in candidate_issues]):
+            return _add_issues(reading_list, candidate_issues, position)
+
+
+def _add_issues(reading_list, candidate_issues, position):
     existing_issue_ids = set(reading_list.reading_list_items.values_list("issue_id", flat=True))
     new_issues = [issue for issue in candidate_issues if issue.pk not in existing_issue_ids]
 
@@ -68,11 +114,8 @@ def add_issues_to_reading_list(reading_list, candidate_issues, position):
 
     if position == "beginning":
         start_order = 1
-        existing_items = reading_list.reading_list_items.order_by("order")
-        for idx, item in enumerate(existing_items, start=len(new_issues) + 1):
-            if item.order != idx:
-                item.order = idx
-                item.save()
+        existing_items = reading_list.reading_list_items.order_by("order", "pk")
+        _renumber_items(existing_items, start=len(new_issues) + 1)
     else:
         max_order = (
             reading_list.reading_list_items.aggregate(models.Max("order"))["order__max"] or 0
@@ -83,7 +126,63 @@ def add_issues_to_reading_list(reading_list, candidate_issues, position):
         ReadingListItem(reading_list=reading_list, issue=issue, order=start_order + idx)
         for idx, issue in enumerate(new_issues)
     )
+    # bulk_create skips the post_save signal that normally bumps this.
+    ReadingList.objects.filter(pk=reading_list.pk).update(modified=timezone.now())
     return len(new_issues)
+
+
+def _renumber_items(items, start=1):
+    """Give ``items`` consecutive orders from ``start`` in one bulk update.
+
+    Skips the post_save signal, so callers must bump the list's ``modified``.
+    """
+    changed = []
+    for idx, item in enumerate(items, start=start):
+        if item.order != idx:
+            item.order = idx
+            changed.append(item)
+    if changed:
+        ReadingListItem.objects.bulk_update(changed, ["order"])
+    return changed
+
+
+def lock_reading_list(reading_list):
+    """Lock the list's row so concurrent changes to its items run one at a time.
+
+    Must be called inside a transaction. Returns False if the list no longer exists.
+    """
+    locked = ReadingList.objects.select_for_update().filter(pk=reading_list.pk)
+    return bool(list(locked.values_list("pk", flat=True)))
+
+
+def remove_reading_list_item(item):
+    """Delete ``item`` and renumber the rest of its list 1..n."""
+    reading_list_id = item.reading_list_id
+    item.delete()
+    remaining = ReadingListItem.objects.filter(reading_list_id=reading_list_id).order_by(
+        "order", "pk"
+    )
+    # item.delete() fires post_delete, which already bumps the list's modified.
+    _renumber_items(remaining)
+
+
+def move_reading_list_item(item, new_order):
+    """Move ``item`` to position ``new_order`` (1-based) in its reading list.
+
+    The list is renumbered 1..n around the moved item, so any gaps or ties in the
+    existing orders are closed. A position past the end moves the item to the end.
+    Returns the item's resulting order.
+    """
+    items = list(item.reading_list.reading_list_items.order_by("order", "pk"))
+    items = [other for other in items if other.pk != item.pk]
+    position = min(new_order, len(items) + 1)
+    items.insert(position - 1, item)
+
+    if _renumber_items(items):
+        # bulk_update skips the post_save signal that normally bumps this.
+        ReadingList.objects.filter(pk=item.reading_list_id).update(modified=timezone.now())
+    item.order = position
+    return position
 
 
 def build_reading_list_breakdown_context(reading_list_items):

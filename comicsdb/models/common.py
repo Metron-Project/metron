@@ -17,6 +17,10 @@ def generate_slug_from_name(instance):
         slugify(f"{instance.name}-slug") if instance.name.isdigit() else slugify(instance.name)
     )
     klass = instance.__class__
+    if not base_slug:
+        # A name with no ASCII letters or digits (e.g. "!!!" or "日本語") slugifies
+        # to "", which no <slug:slug> URL can reverse; fall back to the model name.
+        base_slug = klass._meta.model_name
 
     # Fetch all matching slugs at once to avoid multiple database queries
     existing_slugs = set(

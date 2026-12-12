@@ -1,19 +1,40 @@
-from django.db.models import Avg, Count, Q
+from django.db import IntegrityError, transaction
+from django.db.models import Avg, Count
 from django.http import Http404
-from drf_spectacular.utils import extend_schema
-from rest_framework import mixins, viewsets
+from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
 
 from api.v1_0.serializers import (
+    ReadingListAddItemsResponseSerializer,
+    ReadingListAddItemsSerializer,
     ReadingListItemSerializer,
+    ReadingListItemUpdateSerializer,
     ReadingListListSerializer,
     ReadingListReadSerializer,
+    ReadingListWriteSerializer,
 )
+from api.v1_0.serializers.reading_list import missing_issues_message
 from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
 from comicsdb.filters.reading_list import ReadingListFilter
-from reading_lists.models import ReadingList
-from users.models import CustomUser
+from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.services import (
+    MissingIssuesError,
+    add_issues_to_reading_list,
+    can_manage_reading_list,
+    lock_reading_list,
+    move_reading_list_item,
+    remove_reading_list_item,
+)
+
+# How many times a create is tried when the INSERT loses a race for its slug.
+SAVE_ATTEMPTS = 3
+
+ITEM_PK_PARAMETER = OpenApiParameter(name="item_pk", type=int, location="path", required=True)
 
 
 class ReadingListItemsPagination(PageNumberPagination):
@@ -22,10 +43,25 @@ class ReadingListItemsPagination(PageNumberPagination):
     page_size = 50
 
 
+class CanManageReadingList(permissions.BasePermission):
+    """Allow writes only to users who can manage the list on the site.
+
+    Reads stay governed by the viewset's queryset (public lists plus your own).
+    """
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        return can_manage_reading_list(request.user, obj)
+
+
 class ReadingListViewSet(
     ActionSerializerMixin,
     ConditionalRetrieveModelMixin,
     mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     """
@@ -33,13 +69,29 @@ class ReadingListViewSet(
     Returns a list of reading lists based on user permissions.
     Requires authentication.
     - Authenticated users: Public lists + own lists
-    - Admin users: Public lists + own lists + Metron's lists
+    - Admin users and 'reading list editor' members: Public lists + own lists + Metron's lists
 
     retrieve:
     Returns the information of an individual reading list.
     Requires authentication.
+
+    create:
+    Creates a reading list owned by the authenticated user.
+    Only staff can set `attribution_source` and `attribution_url`.
+
+    update:
+    Edits a reading list. Requires permission to manage the list.
+
+    partial_update:
+    Edits some fields of a reading list. Requires permission to manage the list.
+
+    destroy:
+    Deletes a reading list. Requires permission to manage the list.
     """
 
+    # Not cache-enabled (no cache_model_label), so get_object() always runs and
+    # CanManageReadingList's object-level check is always applied.
+    permission_classes = [permissions.IsAuthenticated, CanManageReadingList]
     queryset = ReadingList.objects.all()
     filterset_class = ReadingListFilter
     pagination_class = ReadingListItemsPagination
@@ -47,6 +99,9 @@ class ReadingListViewSet(
     serializer_classes = {
         "list": ReadingListListSerializer,
         "items": ReadingListItemSerializer,
+        "create": ReadingListWriteSerializer,
+        "update": ReadingListWriteSerializer,
+        "partial_update": ReadingListWriteSerializer,
     }
 
     def get_queryset(self):
@@ -60,22 +115,97 @@ class ReadingListViewSet(
             .order_by("name", "attribution_source", "user")
         )
 
-        # Unauthenticated users - only public lists
-        if not self.request.user.is_authenticated:
-            return queryset.filter(is_private=False)
+        # The same rule as the site: public lists and your own, plus the Metron
+        # account's lists for staff and 'reading list editor' members. Writes use
+        # it too; CanManageReadingList then decides whether a write is allowed.
+        return queryset.visible_to(self.request.user)
 
-        # Admin users - public lists + own lists + Metron's lists
-        if self.request.user.is_staff:
+    @staticmethod
+    def _lock_reading_list(reading_list):
+        """Lock the list's row (see lock_reading_list); 404 if it was just deleted."""
+        if not lock_reading_list(reading_list):
+            raise Http404
+
+    @staticmethod
+    def _save(serializer, **kwargs):
+        """Save ``serializer``, recovering from races with concurrent requests.
+
+        - Another request may have taken the name after validation ran; if so,
+          validate() now raises the usual 400.
+        - Otherwise a create most likely lost a race for its slug, which
+          pre_save_slug picks by reading the slugs in use. A failed create leaves
+          serializer.instance unset, so trying again generates a fresh slug.
+
+        Any other integrity error, or one that persists, is raised.
+        """
+        creating = serializer.instance is None
+        for attempt in range(1, SAVE_ATTEMPTS + 1):
             try:
-                metron_user = CustomUser.objects.get(username="Metron")
-                return queryset.filter(
-                    Q(is_private=False) | Q(user=self.request.user) | Q(user=metron_user)
-                ).distinct()
-            except CustomUser.DoesNotExist:
-                pass
+                with transaction.atomic():
+                    return serializer.save(**kwargs)
+            except IntegrityError:
+                serializer.validate(serializer.validated_data)
+                if not creating or attempt == SAVE_ATTEMPTS:
+                    raise
+        return None  # pragma: no cover - the loop always returns or raises
 
-        # Authenticated users - public lists + own lists
-        return queryset.filter(Q(is_private=False) | Q(user=self.request.user)).distinct()
+    def filter_queryset(self, queryset):
+        # The filters are for searching the list endpoint. Applied to a detail or
+        # write request, a query string like ?is_private=false would turn a list
+        # the user can see into a 404.
+        if self.action != "list":
+            return queryset
+        return super().filter_queryset(queryset)
+
+    def _read_response(self, reading_list, status_code):
+        """Respond with the full detail representation of ``reading_list``."""
+        # Re-read through get_queryset() for the rating annotations the read
+        # serializer expects. A list deleted by another request since the write
+        # committed is a 404, not a 500.
+        try:
+            instance = self.get_queryset().get(pk=reading_list.pk)
+        except ReadingList.DoesNotExist:
+            raise Http404 from None
+        serializer = ReadingListReadSerializer(instance, context=self.get_serializer_context())
+        return Response(serializer.data, status=status_code)
+
+    @extend_schema(request=ReadingListWriteSerializer, responses={201: ReadingListReadSerializer})
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reading_list = self._save(serializer, user=request.user)
+        return self._read_response(reading_list, status.HTTP_201_CREATED)
+
+    @extend_schema(request=ReadingListWriteSerializer, responses={200: ReadingListReadSerializer})
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        with transaction.atomic():
+            # Without the lock, a save racing a DELETE finds no row to UPDATE and
+            # Django falls back to an INSERT, bringing the deleted list back.
+            self._lock_reading_list(instance)
+            # Re-read under the lock, so the save can't write back fields another
+            # request changed since get_object() (owner, links, image, ...), and
+            # check permission against the current owner.
+            instance.refresh_from_db()
+            self.check_object_permissions(request, instance)
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+            serializer.is_valid(raise_exception=True)
+            reading_list = self._save(serializer)
+            return self._read_response(reading_list, status.HTTP_200_OK)
+
+    @extend_schema(request=ReadingListWriteSerializer, responses={200: ReadingListReadSerializer})
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    def perform_destroy(self, instance):
+        # Lock the list first, as the item writes do: deleting it removes its
+        # items before the list row, so without the lock a concurrent item write
+        # (list row, then item rows) takes the same rows in the opposite order
+        # and the two can deadlock.
+        with transaction.atomic():
+            self._lock_reading_list(instance)
+            instance.delete()
 
     @extend_schema(
         responses={200: ReadingListItemSerializer(many=True)},
@@ -93,3 +223,109 @@ class ReadingListViewSet(
             serializer = ReadingListItemSerializer(page, many=True, context={"request": request})
             return self.get_paginated_response(serializer.data)
         raise Http404
+
+    @extend_schema(
+        request=ReadingListAddItemsSerializer,
+        responses={
+            201: ReadingListAddItemsResponseSerializer,
+            200: ReadingListAddItemsResponseSerializer,
+        },
+        filters=False,
+    )
+    @action(detail=True, methods=["post"], url_path="items/add")
+    def add_items(self, request, pk=None):
+        """Add issues to this reading list, in the order given.
+
+        Issues already on the list are skipped. `position` is `end` (the default)
+        to append the issues, or `beginning` to insert them before the existing ones.
+        """
+        reading_list = self.get_object()
+        serializer = ReadingListAddItemsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        # Validation already turned the ids into Issue objects, in the order given.
+        issues = serializer.validated_data["issue_ids"]
+        issue_ids = [issue.pk for issue in issues]
+        position = serializer.validated_data["position"]
+
+        with transaction.atomic():
+            self._lock_reading_list(reading_list)
+            existing_ids = set(
+                reading_list.reading_list_items.filter(issue_id__in=issue_ids).values_list(
+                    "issue_id", flat=True
+                )
+            )
+            added_count = self._add_issues(reading_list, issues, position)
+            # Read the new items while the lock is held, so a concurrent move or
+            # removal can't make them disagree with added_count.
+            added_items = list(
+                reading_list.reading_list_items.filter(issue_id__in=issue_ids)
+                .exclude(issue_id__in=existing_ids)
+                .select_related("issue__series", "issue__series__series_type")
+                .order_by("order")
+            )
+        data = {
+            "added_count": added_count,
+            "skipped_issue_ids": [pk for pk in issue_ids if pk in existing_ids],
+            "items": ReadingListItemSerializer(
+                added_items, many=True, context={"request": request}
+            ).data,
+        }
+        return Response(data, status=status.HTTP_201_CREATED if added_count else status.HTTP_200_OK)
+
+    @staticmethod
+    def _add_issues(reading_list, issues, position):
+        """Add ``issues``, turning one deleted since validation into a 400."""
+        try:
+            return add_issues_to_reading_list(reading_list, issues, position)
+        except MissingIssuesError as error:
+            raise ValidationError(
+                {"issue_ids": [missing_issues_message(error.issue_ids)]}
+            ) from None
+
+    @extend_schema(
+        request=ReadingListItemUpdateSerializer,
+        responses={200: ReadingListItemSerializer},
+        parameters=[ITEM_PK_PARAMETER],
+        filters=False,
+    )
+    @action(detail=True, methods=["patch"], url_path=r"items/(?P<item_pk>\d+)/update")
+    def update_item(self, request, pk=None, item_pk=None):
+        """Move an item to a new position and/or change its issue type.
+
+        `order` is the item's new 1-based position; the rest of the list is
+        renumbered around it, and a position past the end moves it to the end.
+        """
+        reading_list = self.get_object()
+        serializer = ReadingListItemUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            self._lock_reading_list(reading_list)
+            item = get_object_or_404(ReadingListItem, pk=item_pk, reading_list=reading_list)
+            item.reading_list = reading_list  # already loaded; saves a query
+            if "issue_type" in data and data["issue_type"] != item.issue_type:
+                item.issue_type = data["issue_type"]
+                item.save(update_fields=["issue_type"])
+            if "order" in data:
+                move_reading_list_item(item, data["order"])
+            # Read the result while the lock is held, so a removal right after
+            # this commits can't turn a successful move into a 500.
+            item = ReadingListItem.objects.select_related(
+                "issue__series", "issue__series__series_type"
+            ).get(pk=item.pk)
+        return Response(ReadingListItemSerializer(item, context={"request": request}).data)
+
+    @extend_schema(responses={204: None, 404: None}, parameters=[ITEM_PK_PARAMETER], filters=False)
+    @action(detail=True, methods=["delete"], url_path=r"items/(?P<item_pk>\d+)/remove")
+    def remove_item(self, request, pk=None, item_pk=None):
+        """Remove an item from this reading list.
+
+        The remaining items are renumbered 1..n, so `order` stays a position.
+        """
+        reading_list = self.get_object()
+        with transaction.atomic():
+            self._lock_reading_list(reading_list)
+            item = get_object_or_404(ReadingListItem, pk=item_pk, reading_list=reading_list)
+            remove_reading_list_item(item)
+        return Response(status=status.HTTP_204_NO_CONTENT)
