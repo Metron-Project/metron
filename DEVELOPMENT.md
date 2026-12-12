@@ -6,6 +6,46 @@
 - Python (see `.python-version` for required version)
 - A production database dump (optional, see below)
 
+## Quick Start
+
+This needs Podman and [uv](https://docs.astral.sh/uv/getting-started/installation/); uv installs the required Python.
+
+`scripts/dev.sh` does every step below for you:
+
+```bash
+scripts/dev.sh setup                                 # fresh database
+scripts/dev.sh setup --restore /path/to/dump.pgdump  # restore a production dump
+scripts/dev.sh reset [--restore PATH] [-y]           # delete the database and Redis then set up again
+scripts/dev.sh start                                 # start the containers and the server, open the browser
+scripts/dev.sh stop                                  # stop the server and the containers
+scripts/dev.sh test [PYTEST ARGS...]                 # start the containers and run the tests
+scripts/dev.sh lint                                  # fix lint errors and format the code with ruff
+```
+
+`setup` creates the environment.
+
+`start` starts the containers and the server.
+
+`stop` stops the server and the containers.
+
+`test` starts the containers, compiles the translations, then runs `pytest`. Arguments after `test` go to pytest, for example `scripts/dev.sh test tests/reading_lists -k detail`. After you change a migration add `--create-db` once to rebuild the test database. On Windows, pass the pytest arguments as one quoted string: `scripts\dev.cmd test -PytestArgs "tests/reading_lists -k detail"`.
+
+`lint` runs `ruff check . --fix` and then `ruff format .`. It stops if ruff finds an error it cannot fix.
+
+On Windows use `scripts\dev.cmd`. Start the Podman machine first (`podman machine start`).
+
+```bat
+scripts\dev.cmd setup
+scripts\dev.cmd setup -Restore C:\path\to\dump.pgdump
+scripts\dev.cmd reset [-Restore PATH] [-Yes]
+scripts\dev.cmd start
+scripts\dev.cmd stop
+scripts\dev.cmd test
+scripts\dev.cmd lint
+```
+
+The sections below describe the same steps done by hand.
+
 ## Container Setup
 
 ### PostgreSQL
@@ -77,7 +117,12 @@ python manage.py migrate
 
 ```bash
 python manage.py migrate
+
+# Load required fixtures for a fresh database.
+python manage.py seed_fixtures
 ```
+
+`seed_fixtures` loads every fixture in `comicsdb/fixtures` whose tables are all empty and skips the rest. Plain `loaddata` replaces rows with the same primary key. Running it on a restored production database would overwrite production's values. A fixture that refers to rows a fresh database lacks, such as `universes.yaml` (which needs its publishers), is reported and skipped.
 
 ## Starting and Stopping Containers
 

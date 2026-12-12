@@ -1,0 +1,294 @@
+- model: comicsdb.role
+  pk: 1
+  fields:
+    name: Writer
+    order: 10
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 2
+  fields:
+    name: Script
+    order: 20
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 3
+  fields:
+    name: Story
+    order: 30
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 4
+  fields:
+    name: Plot
+    order: 40
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 5
+  fields:
+    name: Interviewer
+    order: 50
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 6
+  fields:
+    name: Artist
+    order: 60
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 7
+  fields:
+    name: Penciller
+    order: 70
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 8
+  fields:
+    name: Breakdowns
+    order: 80
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 9
+  fields:
+    name: Illustrator
+    order: 90
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 10
+  fields:
+    name: Layouts
+    order: 100
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 11
+  fields:
+    name: Inker
+    order: 110
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 12
+  fields:
+    name: Embellisher
+    order: 120
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 13
+  fields:
+    name: Finishes
+    order: 130
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 14
+  fields:
+    name: Ink Assists
+    order: 140
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 15
+  fields:
+    name: Colorist
+    order: 150
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 16
+  fields:
+    name: Color Separations
+    order: 160
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 17
+  fields:
+    name: Color Assists
+    order: 170
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 18
+  fields:
+    name: Color Flats
+    order: 180
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 19
+  fields:
+    name: Digital Art Technician
+    order: 190
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 20
+  fields:
+    name: Gray Tone
+    order: 200
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 21
+  fields:
+    name: Letterer
+    order: 210
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 22
+  fields:
+    name: Cover
+    order: 220
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 23
+  fields:
+    name: Designer
+    order: 230
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 24
+  fields:
+    name: Logo Design
+    order: 240
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 25
+  fields:
+    name: Translator
+    order: 250
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 26
+  fields:
+    name: Editor
+    order: 260
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 27
+  fields:
+    name: Consulting Editor
+    order: 270
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 28
+  fields:
+    name: Assistant Editor
+    order: 280
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 29
+  fields:
+    name: Associate Editor
+    order: 290
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 30
+  fields:
+    name: Group Editor
+    order: 300
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 31
+  fields:
+    name: Senior Editor
+    order: 310
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 32
+  fields:
+    name: Managing Editor
+    order: 320
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 33
+  fields:
+    name: Collection Editor
+    order: 330
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 34
+  fields:
+    name: Supervising Editor
+    order: 340
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 35
+  fields:
+    name: Executive Editor
+    order: 350
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 36
+  fields:
+    name: Editor In Chief
+    order: 360
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 37
+  fields:
+    name: Production
+    order: 370
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 38
+  fields:
+    name: Executive Producer
+    order: 380
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 39
+  fields:
+    name: President
+    order: 390
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 40
+  fields:
+    name: Publisher
+    order: 400
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 41
+  fields:
+    name: Chief Creative Officer
+    order: 410
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
+- model: comicsdb.role
+  pk: 42
+  fields:
+    name: Other
+    order: 420
+    notes: ''
+    modified: 2026-12-09 00:00:00+00:00
