@@ -2,12 +2,13 @@
 
 from django.db import models
 from django.db.models import Count, Prefetch
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from comicsdb.models.character import Character
 from comicsdb.models.creator import Creator
 from comicsdb.models.credits import ARTIST_ROLE_NAMES, WRITER_ROLE_NAMES, Credits, Role
-from reading_lists.models import READING_LIST_EDITOR_GROUP, ReadingListItem
+from reading_lists.models import READING_LIST_EDITOR_GROUP, ReadingList, ReadingListItem
 
 _ISSUE_TYPE_META = {
     "CORE": (_("Core"), "#3273dc"),
@@ -68,11 +69,8 @@ def add_issues_to_reading_list(reading_list, candidate_issues, position):
 
     if position == "beginning":
         start_order = 1
-        existing_items = reading_list.reading_list_items.order_by("order")
-        for idx, item in enumerate(existing_items, start=len(new_issues) + 1):
-            if item.order != idx:
-                item.order = idx
-                item.save()
+        existing_items = reading_list.reading_list_items.order_by("order", "pk")
+        _renumber_items(existing_items, start=len(new_issues) + 1)
     else:
         max_order = (
             reading_list.reading_list_items.aggregate(models.Max("order"))["order__max"] or 0
@@ -83,7 +81,24 @@ def add_issues_to_reading_list(reading_list, candidate_issues, position):
         ReadingListItem(reading_list=reading_list, issue=issue, order=start_order + idx)
         for idx, issue in enumerate(new_issues)
     )
+    # bulk_create skips the post_save signal that normally bumps this.
+    ReadingList.objects.filter(pk=reading_list.pk).update(modified=timezone.now())
     return len(new_issues)
+
+
+def _renumber_items(items, start=1):
+    """Give ``items`` consecutive orders from ``start`` in one bulk update.
+
+    Skips the post_save signal, so callers must bump the list's ``modified``.
+    """
+    changed = []
+    for idx, item in enumerate(items, start=start):
+        if item.order != idx:
+            item.order = idx
+            changed.append(item)
+    if changed:
+        ReadingListItem.objects.bulk_update(changed, ["order"])
+    return changed
 
 
 def build_reading_list_breakdown_context(reading_list_items):
