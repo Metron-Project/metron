@@ -1,0 +1,80 @@
+"""Tests for locking, races and query counts in reading list writes."""
+
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from rest_framework import status
+
+from api.v1_0.serializers import ReadingListWriteSerializer
+from tests.reading_lists.api_helpers import (
+    add_items_url,
+    remove_item_url,
+    update_item_url,
+)
+
+
+def test_concurrent_duplicate_name_returns_400(api_client, public_reading_list, monkeypatch):
+    """A name taken after validation ran still gives a 400, not a 500."""
+    # Simulate the race: validation passes once, then the INSERT hits the constraint.
+    original_validate = ReadingListWriteSerializer.validate
+    calls = {"count": 0}
+
+    def validate_once(self, attrs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return attrs
+        return original_validate(self, attrs)
+
+    monkeypatch.setattr(ReadingListWriteSerializer, "validate", validate_once)
+    api_client.force_authenticate(user=public_reading_list.user)
+    resp = api_client.post(
+        reverse("api:reading_list-list"), {"name": public_reading_list.name}, format="json"
+    )
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert "name" in resp.data
+
+
+# Locking and query counts
+def test_item_writes_lock_the_reading_list(
+    api_client, reading_list_with_issues, reading_list_item, series_with_multiple_issues
+):
+    _series, issues = series_with_multiple_issues
+    api_client.force_authenticate(user=reading_list_with_issues.user)
+    requests = [
+        lambda: api_client.post(
+            add_items_url(reading_list_with_issues), {"issue_ids": [issues[0].pk]}, format="json"
+        ),
+        lambda: api_client.patch(
+            update_item_url(reading_list_with_issues, reading_list_item),
+            {"order": 2},
+            format="json",
+        ),
+        lambda: api_client.delete(remove_item_url(reading_list_with_issues, reading_list_item)),
+    ]
+    for send in requests:
+        with CaptureQueriesContext(connection) as ctx:
+            resp = send()
+        assert resp.status_code < 300
+        assert any(
+            "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+            for query in ctx.captured_queries
+        )
+
+
+def test_add_at_beginning_query_count_is_constant(
+    api_client, reading_list_with_many_issues, series_with_multiple_issues
+):
+    """Shifting existing items is one bulk update, not one UPDATE per item."""
+    _series, issues = series_with_multiple_issues
+    api_client.force_authenticate(user=reading_list_with_many_issues.user)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = api_client.post(
+            add_items_url(reading_list_with_many_issues),
+            {"issue_ids": [issues[0].pk], "position": "beginning"},
+            format="json",
+        )
+    assert resp.status_code == status.HTTP_201_CREATED
+    # The list holds 60 items; a per-item save would be well over 100 queries.
+    assert len(ctx.captured_queries) < 30
+    first = reading_list_with_many_issues.reading_list_items.order_by("order").first()
+    assert first.issue_id == issues[0].pk
