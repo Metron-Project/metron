@@ -1,5 +1,8 @@
 """Tests for adding issues to a reading list from a series or story arc."""
 
+from datetime import date
+
+import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -116,36 +119,53 @@ class TestAddIssuesFromSeriesView:
             item = reading_list_items[idx]
             assert item.order == idx + 1
 
+    @pytest.mark.parametrize(
+        ("start", "end", "expected"),
+        [
+            ("9", "11", ["9", "10", "11"]),
+            ("10", "12", ["10", "11", "12"]),
+        ],
+    )
     def test_add_issue_range_from_series(
         self,
         client,
         reading_list_user,
         public_reading_list,
-        series_with_multiple_issues,
-        test_password,
+        reading_list_series,
+        start,
+        end,
+        expected,
     ):
-        """Test adding a specific range of issues from a series."""
-        series, issues = series_with_multiple_issues
-        client.login(username=reading_list_user.username, password=test_password)
+        for number, cover_date, store_date in [
+            ("8", date(2019, 9, 1), None),
+            ("10", date(2019, 10, 1), date(2019, 8, 21)),
+            ("9", date(2019, 10, 1), date(2019, 8, 7)),
+            ("11", date(2019, 11, 1), None),
+            ("12", date(2019, 12, 1), None),
+        ]:
+            reading_list_series.issues.create(
+                number=number,
+                slug=f"issue-{number}",
+                cover_date=cover_date,
+                store_date=store_date,
+                created_by=reading_list_user,
+                edited_by=reading_list_user,
+            )
+        client.force_login(reading_list_user)
         url = reverse("reading-list:add-from-series", kwargs={"slug": public_reading_list.slug})
 
         form_data = {
-            "series": series.pk,
+            "series": reading_list_series.pk,
             "range_type": "range",
-            "start_number": "3",
-            "end_number": "7",
+            "start_number": start,
+            "end_number": end,
             "position": "end",
         }
         resp = client.post(url, data=form_data)
         assert resp.status_code == HTTP_302_FOUND
 
-        # Check that issues 3-7 (5 issues) were added
-        reading_list_items = ReadingListItem.objects.filter(reading_list=public_reading_list)
-        assert reading_list_items.count() == 5
-
-        # Verify correct issues were added
-        for idx, item in enumerate(reading_list_items.order_by("order")):
-            assert item.issue == issues[idx + 2]  # issues[2] is issue #3
+        items = public_reading_list.reading_list_items.order_by("order")
+        assert list(items.values_list("issue__number", flat=True)) == expected
 
     def test_add_issue_range_start_only(
         self,
@@ -510,6 +530,38 @@ class TestAddIssuesFromArcView:
         assert len(messages) > 0
         assert "Added" in str(messages[0])
         assert arc.name in str(messages[0])
+
+
+@pytest.mark.parametrize("source", ["arc", "series"])
+def test_add_issues_in_publication_order(
+    client, public_reading_list, reading_list_arc, reading_list_series, reading_list_user, source
+):
+    for number, store_date in [
+        ("10", date(2019, 8, 21)),
+        ("9", date(2019, 8, 21)),
+        ("Annual", date(2019, 8, 21)),
+        ("11", date(2019, 8, 7)),
+    ]:
+        reading_list_series.issues.create(
+            number=number,
+            slug=f"issue-{number}",
+            cover_date=date(2019, 10, 1),
+            store_date=store_date,
+            created_by=reading_list_user,
+            edited_by=reading_list_user,
+        )
+
+    client.force_login(reading_list_user)
+    url = reverse(f"reading-list:add-from-{source}", args=[public_reading_list.slug])
+    if source == "arc":
+        reading_list_arc.issues.add(*reading_list_series.issues.all())
+        data = {"arc": reading_list_arc.pk, "position": "end"}
+    else:
+        data = {"series": reading_list_series.pk, "range_type": "all", "position": "end"}
+    resp = client.post(url, data)
+    assert resp.status_code == HTTP_302_FOUND
+    items = public_reading_list.reading_list_items.order_by("order")
+    assert list(items.values_list("issue__number", flat=True)) == ["11", "9", "10", "Annual"]
 
 
 def test_add_from_series_locks_the_list(

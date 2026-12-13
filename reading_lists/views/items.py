@@ -3,6 +3,8 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
+from django.db.models import Case, DecimalField, When
+from django.db.models.functions import Cast
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -10,7 +12,6 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _, ngettext
 from django.views.generic import DeleteView, FormView
 
-from comicsdb.models.issue import Issue
 from comicsdb.views.issue_list_helpers import filter_issues_by_number_range
 from reading_lists.forms import (
     AddIssuesFromArcForm,
@@ -26,6 +27,14 @@ from reading_lists.services import (
     remove_reading_list_item,
 )
 from reading_lists.views.mixins import ManageReadingListMixin
+
+PUBLICATION_ORDER = (
+    "cover_date",
+    "store_date",
+    Case(When(number__regex=r"^-?[0-9]+(\.[0-9]+)?$", then=Cast("number", DecimalField()))),
+    "number",
+    "pk",
+)
 
 
 def missing_issues_response(view, form):
@@ -222,8 +231,7 @@ class AddIssuesFromSeriesView(
         end_number = form.cleaned_data.get("end_number")
         position = form.cleaned_data["position"]
 
-        # Get all issues from the series, ordered by cover date
-        issues_queryset = Issue.objects.filter(series=series).order_by("cover_date", "number")
+        issues_queryset = series.issues.order_by(*PUBLICATION_ORDER)
         if range_type == "range":
             issues_to_add = filter_issues_by_number_range(issues_queryset, start_number, end_number)
         else:
@@ -274,7 +282,7 @@ class AddIssuesFromArcView(
         arc = form.cleaned_data["arc"]
         position = form.cleaned_data["position"]
 
-        issues_to_add = list(arc.issues.order_by("cover_date", "number"))
+        issues_to_add = list(arc.issues.order_by(*PUBLICATION_ORDER))
         try:
             added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
         except MissingIssuesError:
