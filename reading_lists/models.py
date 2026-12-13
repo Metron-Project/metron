@@ -8,7 +8,6 @@ from sorl.thumbnail import ImageField
 
 from comicsdb.models.common import AbstractRating, CommonInfo, pre_save_slug
 from comicsdb.models.issue import Issue
-from comicsdb.models.publisher import Publisher
 from users.models import CustomUser
 
 READING_LIST_EDITOR_GROUP = "reading list editor"
@@ -215,31 +214,6 @@ class ReadingList(CommonInfo):
         previous = self.previous if self.previous_id in visible_ids else None
         next_list = self.next if self.next_id in visible_ids else None
         return previous, next_list
-
-    @property
-    def start_year(self) -> int | None:
-        """Get the earliest year from the reading list's issues."""
-        earliest_issue = (
-            self.reading_list_items.select_related("issue").order_by("issue__cover_date").first()
-        )
-        return earliest_issue.issue.cover_date.year if earliest_issue else None
-
-    @property
-    def end_year(self) -> int | None:
-        """Get the latest year from the reading list's issues."""
-        latest_issue = (
-            self.reading_list_items.select_related("issue").order_by("-issue__cover_date").first()
-        )
-        return latest_issue.issue.cover_date.year if latest_issue else None
-
-    @property
-    def publishers(self):
-        """Get all unique publishers from the reading list's issues."""
-        return (
-            Publisher.objects.filter(series__issues__reading_list_items__reading_list=self)
-            .distinct()
-            .order_by("name")
-        )
 
 
 class ReadingListItem(models.Model):

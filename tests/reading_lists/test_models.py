@@ -99,31 +99,17 @@ class TestReadingListModel:
         assert reading_list_with_issues.attribution_source == ReadingList.AttributionSource.CBRO
         assert reading_list_with_issues.attribution_url == "https://example.com/reading-order"
 
-    def test_reading_list_start_year(self, reading_list_with_issues):
-        """Test the start_year property."""
-        assert reading_list_with_issues.start_year == 2020
+    def test_with_list_stats_year_range(self, reading_list_with_issues):
+        """with_list_stats() annotates the cover-date year range shown on the site."""
+        rl = ReadingList.objects.with_list_stats().get(pk=reading_list_with_issues.pk)
+        assert rl.start_year_annotated == 2020
+        assert rl.end_year_annotated == 2020
 
-    def test_reading_list_start_year_empty(self, public_reading_list):
-        """Test the start_year property with no issues."""
-        assert public_reading_list.start_year is None
-
-    def test_reading_list_end_year(self, reading_list_with_issues):
-        """Test the end_year property."""
-        assert reading_list_with_issues.end_year == 2020
-
-    def test_reading_list_end_year_empty(self, public_reading_list):
-        """Test the end_year property with no issues."""
-        assert public_reading_list.end_year is None
-
-    def test_reading_list_publishers(self, reading_list_with_issues, reading_list_publisher):
-        """Test the publishers property."""
-        publishers = reading_list_with_issues.publishers
-        assert publishers.count() == 1
-        assert publishers.first() == reading_list_publisher
-
-    def test_reading_list_publishers_empty(self, public_reading_list):
-        """Test the publishers property with no issues."""
-        assert public_reading_list.publishers.count() == 0
+    def test_with_list_stats_year_range_empty(self, public_reading_list):
+        """An empty list has no year range."""
+        rl = ReadingList.objects.with_list_stats().get(pk=public_reading_list.pk)
+        assert rl.start_year_annotated is None
+        assert rl.end_year_annotated is None
 
     def test_reading_list_previous_next_default_none(self, public_reading_list):
         """Test that previous and next default to None."""

@@ -4,6 +4,8 @@ import time
 from datetime import date
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -179,6 +181,17 @@ class TestReadingListItemsLoadMore:
         assert "reading_list_items" in resp.context
         # Should return the remaining 10 items (60 total - 50 offset)
         assert len(resp.context["reading_list_items"]) == 10
+
+    def test_load_more_query_count_does_not_grow_with_items(
+        self, client, reading_list_with_many_issues
+    ):
+        """Rendering more items must not add per-item queries (e.g. for the publisher)."""
+        url = reverse("reading-list:items-load-more", args=[reading_list_with_many_issues.slug])
+        with CaptureQueriesContext(connection) as five_items:
+            client.get(url, {"offset": 55})
+        with CaptureQueriesContext(connection) as ten_items:
+            client.get(url, {"offset": 50})
+        assert len(ten_items) == len(five_items)
 
     def test_load_more_items_has_more_false(self, client, reading_list_with_many_issues):
         """Test that has_more is False when no more items remain."""

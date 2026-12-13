@@ -57,12 +57,11 @@ class ReadingListListView(ListView):
             ReadingList.objects.select_related("user")
             .with_list_stats()
             .visible_to(self.request.user)
-            .distinct()
         )
 
         # Apply filters
         filtered = ReadingListViewFilter(self.request.GET, queryset=queryset)
-        return filtered.qs.distinct().order_by("name", "attribution_source", "user")
+        return filtered.qs.order_by("name", "attribution_source", "user")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -86,7 +85,6 @@ class SearchReadingListListView(SearchMixin, ReadingListListView):
             ReadingList.objects.select_related("user")
             .with_list_stats()
             .visible_to(self.request.user)
-            .distinct()
         )
 
         # Apply SearchMixin search logic (not the filter)

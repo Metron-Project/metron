@@ -12,6 +12,13 @@ from reading_lists.models import ReadingList, ReadingListItem, ReadingListRating
 from reading_lists.services import can_manage_reading_list, lock_reading_list
 
 
+def _items_for_display():
+    """Reading list items with what the item partials show (issue, series, publisher)."""
+    return ReadingListItem.objects.select_related(
+        "issue__series__series_type", "issue__series__publisher"
+    )
+
+
 @login_required
 @require_POST
 def update_reading_list_rating(request, slug):
@@ -71,11 +78,7 @@ def edit_issue_type(request, slug, item_pk):
         return HttpResponseForbidden("You do not have permission to edit this reading list")
 
     # Get the reading list item
-    item = get_object_or_404(
-        ReadingListItem,
-        reading_list=reading_list,
-        pk=item_pk,
-    )
+    item = get_object_or_404(_items_for_display(), reading_list=reading_list, pk=item_pk)
 
     # Return the edit form
     return render(
@@ -105,11 +108,7 @@ def update_issue_type(request, slug, item_pk):
         # re-insert an item that was just removed.
         if not lock_reading_list(reading_list):
             raise Http404
-        item = get_object_or_404(
-            ReadingListItem,
-            reading_list=reading_list,
-            pk=item_pk,
-        )
+        item = get_object_or_404(_items_for_display(), reading_list=reading_list, pk=item_pk)
         if issue_type in dict(ReadingListItem.IssueType.choices) or issue_type == "":
             item.issue_type = issue_type
             item.save(update_fields=["issue_type"])
@@ -136,11 +135,7 @@ def cancel_edit_issue_type(request, slug, item_pk):
         return HttpResponseForbidden("You do not have permission to edit this reading list")
 
     # Get the reading list item
-    item = get_object_or_404(
-        ReadingListItem,
-        reading_list=reading_list,
-        pk=item_pk,
-    )
+    item = get_object_or_404(_items_for_display(), reading_list=reading_list, pk=item_pk)
 
     # Return the display view
     return render(

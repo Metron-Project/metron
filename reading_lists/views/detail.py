@@ -36,15 +36,11 @@ class ReadingListDetailView(DetailView):
                         "issue__series__publisher",
                     ).order_by("order"),
                 ),
-                Prefetch(
-                    "ratings",
-                    queryset=ReadingListRating.objects.select_related("user"),
-                ),
             )
             .with_list_stats()
         )
 
-        # If authenticated, prefetch user groups to avoid repeated queries
+        # The viewer's own rating; the average and count come from with_list_stats()
         if self.request.user.is_authenticated:
             queryset = queryset.prefetch_related(
                 Prefetch(
@@ -141,7 +137,7 @@ class ReadingListItemsLoadMore(LazyLoadMixin, View):
     def get_queryset(self, parent_object, offset, limit):
         """Get paginated reading list items with related data."""
         items_qs = parent_object.reading_list_items.select_related(
-            "issue__series__series_type"
+            "issue__series__series_type", "issue__series__publisher"
         ).order_by("order")
         return items_qs[offset : offset + limit]
 
