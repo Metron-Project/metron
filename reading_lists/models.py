@@ -304,6 +304,8 @@ class ReadingListRating(AbstractRating):
         ReadingList,
         on_delete=models.CASCADE,
         related_name="ratings",
+        # The (reading_list, user) unique index serves lookups by list.
+        db_index=False,
     )
     user = models.ForeignKey(
         CustomUser,
