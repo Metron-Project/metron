@@ -1417,3 +1417,7 @@ User-agent: zgrab
 Disallow:/
 User-agent: ShapBot
 Disallow: /
+User-agent: Applebot
+Disallow: /
+User-agent: Applebot-Extended
+Disallow: /

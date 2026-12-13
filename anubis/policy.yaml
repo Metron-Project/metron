@@ -146,6 +146,14 @@ bots:
     user_agent_regex: Googlebot|AdsBot-Google|Google-InspectionTool|GoogleOther
     action: DENY
 
+  # Deny Apple's crawler (Applebot). Its user agent always contains "Applebot".
+  # Applebot-Extended is only a robots.txt token (it controls AI-training use
+  # of pages Applebot fetched), so it is handled in robots.txt, not here.
+  # Must come before the _allow-good import below.
+  - name: deny-applebot
+    user_agent_regex: Applebot
+    action: DENY
+
   # Allow known good search engine crawlers (Bing, DuckDuckGo, etc.)
   - import: (data)/crawlers/_allow-good.yaml
 
