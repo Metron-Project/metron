@@ -557,3 +557,38 @@ class TestAddIssuesFromSeriesView:
         texts = [str(message) for message in resp.context["messages"]]
         assert texts == [f"No issues from {collection_series} match that range."]
         assert not CollectionItem.objects.filter(user=collection_user).exists()
+
+    def test_add_range_without_numbers_is_rejected(
+        self, client, collection_user, collection_series, create_collection_issue, test_password
+    ):
+        """A range with neither a start nor an end number is a form error."""
+        create_collection_issue("1")
+
+        resp = self._post_range(client, collection_user, test_password, collection_series, "", "")
+
+        assert resp.context["form"].non_field_errors() == [
+            "Please specify at least a start or end issue number for the range."
+        ]
+        assert not CollectionItem.objects.filter(user=collection_user).exists()
+
+    def test_add_range_with_unmatched_end_label_adds_nothing(
+        self, client, collection_user, collection_series, create_collection_issue, test_password
+    ):
+        """A mistyped end number does not run on to the end of the series."""
+        for number in ["1", "2", "3"]:
+            create_collection_issue(number)
+
+        self._post_range(client, collection_user, test_password, collection_series, "1", "2a")
+
+        assert not CollectionItem.objects.filter(user=collection_user).exists()
+
+    def test_add_all_from_empty_series_says_so(
+        self, client, collection_user, collection_series, test_password
+    ):
+        """Adding all issues of a series without issues doesn't mention a range."""
+        client.login(username=collection_user.username, password=test_password)
+        data = {"series": collection_series.pk, "range_type": "all"}
+        resp = client.post(reverse("user_collection:add-from-series"), data, follow=True)
+
+        texts = [str(message) for message in resp.context["messages"]]
+        assert texts == [f"{collection_series} has no issues."]

@@ -175,9 +175,16 @@ class AddIssuesFromSeriesForm(forms.Form):
 
     def clean(self):
         cleaned_data = super().clean()
-        if cleaned_data.get("range_type") == "range" and is_reversed_range(
-            cleaned_data.get("start_number"), cleaned_data.get("end_number")
-        ):
+        if cleaned_data.get("range_type") != "range":
+            return cleaned_data
+
+        start_number = cleaned_data.get("start_number")
+        end_number = cleaned_data.get("end_number")
+        if not start_number and not end_number:
+            raise forms.ValidationError(
+                _("Please specify at least a start or end issue number for the range.")
+            )
+        if is_reversed_range(start_number, end_number):
             raise forms.ValidationError(
                 _("The start issue number must not be greater than the end issue number.")
             )

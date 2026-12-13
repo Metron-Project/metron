@@ -125,6 +125,8 @@ def filter_issues_by_number_range(issues, start_number, end_number):
 
     Either bound may be omitted to mean "from the beginning" / "through the end".
     Matching is by ``Issue.number`` string equality, in the given iteration order.
+    A bound that matches no issue selects nothing, so a mistyped end number does not
+    run on to the end of the series.
     """
     if not start_number and not end_number:
         return list(issues)
@@ -137,8 +139,8 @@ def filter_issues_by_number_range(issues, start_number, end_number):
         if in_range:
             filtered.append(issue)
         if end_number and issue.number == end_number:
-            break
-    return filtered
+            return filtered
+    return [] if end_number else filtered
 
 
 ISSUE_NUMBER_PATTERN = r"^-?[0-9]+(\.[0-9]+)?$"
