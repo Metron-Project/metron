@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
+from django.utils.text import slugify
 from djmoney.money import Money
 
 from comicsdb.models.issue import Issue
@@ -168,15 +169,37 @@ def collection_item_user_graded(collection_user, collection_issue_1, create_user
 
 
 @pytest.fixture
-def create_collection_issue(create_user, collection_series):
-    """Return a factory that adds an issue to ``collection_series``."""
+def create_collection_series(create_user, collection_publisher, single_issue_type):
+    """Return a factory for more series from ``collection_publisher``."""
     user = create_user()
 
-    def _create(number, cover_date=date(2023, 1, 1), store_date=None):
+    def _create(name, year_began=2023):
+        return Series.objects.create(
+            name=name,
+            slug=slugify(name),
+            publisher=collection_publisher,
+            volume="1",
+            year_began=year_began,
+            series_type=single_issue_type,
+            status=Series.Status.ONGOING,
+            edited_by=user,
+            created_by=user,
+        )
+
+    return _create
+
+
+@pytest.fixture
+def create_collection_issue(create_user, collection_series):
+    """Return a factory that adds an issue to ``series`` (default ``collection_series``)."""
+    user = create_user()
+
+    def _create(number, cover_date=date(2023, 1, 1), store_date=None, series=None):
+        series = series or collection_series
         return Issue.objects.create(
-            series=collection_series,
+            series=series,
             number=number,
-            slug=f"collection-series-{number}",
+            slug=f"{series.slug}-{number}",
             cover_date=cover_date,
             store_date=store_date,
             edited_by=user,

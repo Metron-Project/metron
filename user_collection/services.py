@@ -70,7 +70,7 @@ def series_with_missing_issues(user):
         with_issue_counts(Series.objects.filter(id__in=owned_series_ids), user)
         .filter(missing_count__gt=0)
         .select_related("publisher", "series_type", "imprint")
-        .order_by("-missing_count", "sort_name")
+        .order_by("-missing_count", "sort_name", "pk")
     )
 
 
@@ -81,5 +81,5 @@ def missing_issues_in_series(user, series_id):
         Issue.objects.filter(series_id=series_id)
         .exclude(Exists(owned))
         .select_related("series", "series__publisher", "series__series_type")
-        .order_by("cover_date", "number")
+        .order_by("cover_date", "number", "pk")
     )

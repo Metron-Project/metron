@@ -103,44 +103,18 @@ def test_issue_counts_are_zero_not_null(collection_user, collection_series):
 
 
 def test_series_with_missing_issues_skips_unowned_and_complete_series(
-    collection_user, collection_series, collection_item, create_user, single_issue_type
+    collection_user,
+    collection_series,
+    collection_item,
+    create_collection_series,
+    create_collection_issue,
 ):
-    editor = create_user()
-    complete = Series.objects.create(
-        name="Complete Series",
-        slug="complete-series",
-        publisher=collection_series.publisher,
-        volume="1",
-        year_began=2020,
-        series_type=single_issue_type,
-        edited_by=editor,
-        created_by=editor,
+    complete = create_collection_series("Complete Series")
+    CollectionItem.objects.create(
+        user=collection_user, issue=create_collection_issue("1", series=complete)
     )
-    complete_issue = complete.issues.create(
-        number="1",
-        slug="complete-series-1",
-        cover_date=collection_item.issue.cover_date,
-        edited_by=editor,
-        created_by=editor,
-    )
-    CollectionItem.objects.create(user=collection_user, issue=complete_issue)
-    collection_series.issues.create(
-        number="99",
-        slug="collection-series-99",
-        cover_date=collection_item.issue.cover_date,
-        edited_by=editor,
-        created_by=editor,
-    )
-    Series.objects.create(
-        name="Unowned Series",
-        slug="unowned-series",
-        publisher=collection_series.publisher,
-        volume="1",
-        year_began=2021,
-        series_type=single_issue_type,
-        edited_by=editor,
-        created_by=editor,
-    )
+    create_collection_issue("99")  # collection_series: now 1 of 2 owned
+    create_collection_series("Unowned Series")
 
     result = list(series_with_missing_issues(collection_user))
 

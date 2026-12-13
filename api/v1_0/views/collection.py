@@ -3,6 +3,7 @@ from djmoney.money import Money
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -18,7 +19,7 @@ from api.v1_0.serializers import (
 )
 from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
 from comicsdb.filters.collection import CollectionFilter
-from comicsdb.models import Issue
+from comicsdb.models import Issue, Series
 from user_collection.models import CollectionItem
 from user_collection.services import missing_issues_in_series, series_with_missing_issues
 from user_collection.stats import collection_summary
@@ -171,7 +172,7 @@ class CollectionViewSet(
         return Response(serializer.data)
 
     @extend_schema(
-        responses={200: MissingIssueSerializer(many=True)},
+        responses={200: MissingIssueSerializer(many=True), 404: {"type": "object"}},
         parameters=[
             OpenApiParameter(
                 name="series_id",
@@ -184,7 +185,9 @@ class CollectionViewSet(
     )
     @action(detail=False, methods=["get"], url_path=r"missing_issues/(?P<series_id>\d+)")
     def missing_issues(self, request, series_id=None):
-        """Return specific missing issues for a series."""
+        """Return specific missing issues for a series (404 if there's no such series)."""
+        if not Series.objects.filter(pk=series_id).exists():
+            raise NotFound(f"Series with id {series_id} not found.")
         queryset = missing_issues_in_series(request.user, series_id)
 
         page = self.paginate_queryset(queryset)

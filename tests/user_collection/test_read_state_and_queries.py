@@ -116,11 +116,13 @@ class TestAddReadDateView:
         self, client, collection_user, collection_item, test_password
     ):
         collection_item.add_read_date(OLD_READ)
+        collection_item.add_read_date(NEW_READ)
         client.login(username=collection_user.username, password=test_password)
-        url = reverse("user_collection:add_read_date", kwargs={"pk": collection_item.pk})
+        # The detail page renders the partial without writing read dates first.
+        url = reverse("user_collection:detail", kwargs={"pk": collection_item.pk})
 
         with CaptureQueriesContext(connection) as captured:
-            resp = client.post(url, {"read_date": "2024-06-15 14:30"})
+            resp = client.get(url)
 
         assert resp.status_code == HTTP_200_OK
         assert "Read 2 times" in resp.content.decode()

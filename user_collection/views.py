@@ -71,7 +71,7 @@ class CollectionListView(LoginRequiredMixin, ListView):
                 "issue__series__publisher",
                 "issue__series__imprint",
             )
-            .order_by("issue__series__sort_name", "issue__cover_date")
+            .order_by("issue__series__sort_name", "issue__cover_date", "pk")
         )
         # Apply filters
         filtered = CollectionViewFilter(self.request.GET, queryset=queryset)
@@ -119,9 +119,18 @@ class CollectionItemFormMixin(SuccessMessageMixin):
         return {**super().get_form_kwargs(), "user": self.request.user}
 
     def form_valid(self, form):
+        if not form.instance.is_read:
+            # Only reachable without read dates (see clean_is_read), so any
+            # date_read left over is stale.
+            form.instance.date_read = None
         response = super().form_valid(form)
-        # Marking an item read in the form records a read date, unless it has one.
-        if self.object.is_read and not self.object.read_dates.exists():
+        # Newly marking an item read records a read date, unless it has one. Items
+        # already read without dates (e.g. bulk-added as read) keep having none.
+        if (
+            self.object.is_read
+            and "is_read" in form.changed_data
+            and not self.object.read_dates.exists()
+        ):
             self.object.add_read_date()
         return response
 
@@ -330,7 +339,7 @@ class ReadingHistoryListView(LoginRequiredMixin, ListView):
                     filter=models.Q(read_dates__read_date__date=TruncDate(F("date_read"))),
                 )
             )
-            .order_by("-date_read", "-modified")
+            .order_by("-date_read", "-modified", "-pk")
         )
 
 
