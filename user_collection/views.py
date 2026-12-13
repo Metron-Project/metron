@@ -3,6 +3,7 @@ from datetime import datetime
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.contrib.messages.views import SuccessMessageMixin
 from django.db import models
 from django.db.models import Count, F
 from django.db.models.functions import TruncDate
@@ -10,7 +11,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.utils.translation import gettext as _, ngettext
+from django.utils.translation import gettext as _, gettext_lazy, ngettext
 from django.views.decorators.http import require_POST
 from django.views.generic import (
     CreateView,
@@ -106,73 +107,53 @@ class CollectionDetailView(OwnedCollectionItemMixin, DetailView):
         )
 
 
-class CollectionCreateView(LoginRequiredMixin, CreateView):
+class CollectionItemFormMixin(SuccessMessageMixin):
+    """Shared setup for the create and update views' collection item form."""
+
+    model = CollectionItem
+    form_class = CollectionItemForm
+    template_name = "user_collection/collection_form.html"
+
+    def get_form_kwargs(self):
+        """Pass the current user to the form, which rejects issues already collected."""
+        return {**super().get_form_kwargs(), "user": self.request.user}
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        # Marking an item read in the form records a read date, unless it has one.
+        if self.object.is_read and not self.object.read_dates.exists():
+            self.object.add_read_date()
+        return response
+
+
+class CollectionCreateView(LoginRequiredMixin, CollectionItemFormMixin, CreateView):
     """Create a new collection item."""
 
-    model = CollectionItem
-    form_class = CollectionItemForm
-    template_name = "user_collection/collection_form.html"
-
-    def get_form_kwargs(self):
-        """Pass the current user to the form for validation."""
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        return kwargs
+    success_url = reverse_lazy("user_collection:list")
+    success_message = gettext_lazy("Item added to your collection!")
 
     def form_valid(self, form):
-        """Set the user to the current user before saving."""
         form.instance.user = self.request.user
-        response = super().form_valid(form)
-
-        # If is_read is checked and there are no read dates, add one
-        if form.instance.is_read and not form.instance.read_dates.exists():
-            form.instance.add_read_date()
-
-        messages.success(self.request, _("Item added to your collection!"))
-        return response
-
-    def get_success_url(self):
-        return reverse("user_collection:list")
+        return super().form_valid(form)
 
 
-class CollectionUpdateView(OwnedCollectionItemMixin, UpdateView):
+class CollectionUpdateView(OwnedCollectionItemMixin, CollectionItemFormMixin, UpdateView):
     """Update an existing collection item."""
 
-    model = CollectionItem
-    form_class = CollectionItemForm
-    template_name = "user_collection/collection_form.html"
-
-    def get_form_kwargs(self):
-        """Pass the current user to the form for validation."""
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        return kwargs
-
-    def form_valid(self, form):
-        response = super().form_valid(form)
-
-        # If is_read is checked and there are no read dates, add one
-        if form.instance.is_read and not form.instance.read_dates.exists():
-            form.instance.add_read_date()
-
-        messages.success(self.request, _("Collection item updated!"))
-        return response
+    success_message = gettext_lazy("Collection item updated!")
 
     def get_success_url(self):
         return reverse("user_collection:detail", kwargs={"pk": self.object.pk})
 
 
-class CollectionDeleteView(OwnedCollectionItemMixin, DeleteView):
+class CollectionDeleteView(OwnedCollectionItemMixin, SuccessMessageMixin, DeleteView):
     """Delete a collection item."""
 
     model = CollectionItem
     template_name = "user_collection/collection_confirm_delete.html"
     context_object_name = "item"
     success_url = reverse_lazy("user_collection:list")
-
-    def form_valid(self, form):
-        messages.success(self.request, _("Item removed from your collection."))
-        return super().form_valid(form)
+    success_message = gettext_lazy("Item removed from your collection.")
 
 
 class CollectionStatsView(LoginRequiredMixin, TemplateView):
