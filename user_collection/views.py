@@ -85,7 +85,7 @@ class CollectionListView(LoginRequiredMixin, ListView):
         context["book_formats"] = CollectionItem.BookFormat.choices
         context["grade_choices"] = GRADE_CHOICES
         context["grading_companies"] = CollectionItem.GradingCompany.choices
-        context["rating_choices"] = [(i, i) for i in range(1, 6)]
+        context["rating_choices"] = CollectionItem._meta.get_field("rating").choices
         # Check if any filters are active (excluding page parameter)
         context["has_active_filters"] = any(key != "page" for key in self.request.GET)
         return context

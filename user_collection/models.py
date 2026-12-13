@@ -136,8 +136,11 @@ class CollectionItem(models.Model):
     modified = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["user", "issue__series__sort_name", "issue__cover_date"]
-        unique_together = ["user", "issue"]
+        # No default ordering: it would join issue and series into every query
+        # that doesn't order itself. Views that list items set their own order.
+        constraints = [
+            models.UniqueConstraint(fields=["user", "issue"], name="unique_collection_user_issue"),
+        ]
         indexes = [
             models.Index(fields=["user", "purchase_date"], name="user_purchase_date_idx"),
             models.Index(fields=["user", "book_format"], name="user_format_idx"),

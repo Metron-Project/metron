@@ -10,6 +10,7 @@ from django.utils import timezone
 from rest_framework import status
 
 from user_collection.models import CollectionItem, ReadDate
+from user_collection.services import add_issues_to_collection
 
 HTTP_200_OK = 200
 HTTP_403_FORBIDDEN = 403
@@ -271,3 +272,32 @@ def test_api_missing_issues_non_numeric_series_is_404(api_client, collection_use
     resp = api_client.get("/api/collection/missing_issues/abc/")
 
     assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+class TestNoDefaultOrdering:
+    def test_api_list_orders_by_series_then_cover_date(
+        self, api_client, collection_user, collection_issue_1, collection_issue_2
+    ):
+        # Created newest first, so the order can't come from insertion.
+        later = CollectionItem.objects.create(user=collection_user, issue=collection_issue_2)
+        earlier = CollectionItem.objects.create(user=collection_user, issue=collection_issue_1)
+        api_client.force_authenticate(user=collection_user)
+
+        resp = api_client.get(reverse("api:collection-list"))
+
+        assert [row["id"] for row in resp.data["results"]] == [earlier.pk, later.pk]
+
+    def test_add_issues_check_does_not_join_series(
+        self, collection_user, collection_item, collection_issue_2
+    ):
+        with CaptureQueriesContext(connection) as captured:
+            add_issues_to_collection(
+                collection_user,
+                [collection_item.issue, collection_issue_2],
+                book_format=CollectionItem.BookFormat.PRINT,
+            )
+
+        existing_check = _queries_on(captured, "user_collection_collectionitem")
+        assert len(existing_check) == 1
+        assert "comicsdb_series" not in existing_check[0]
+        assert "ORDER BY" not in existing_check[0]

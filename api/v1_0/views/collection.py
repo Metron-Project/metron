@@ -71,6 +71,7 @@ class CollectionViewSet(
             CollectionItem.objects.filter(user=self.request.user)
             .select_related("issue__series__series_type", "issue__series__publisher")
             .prefetch_related("read_dates")
+            .order_by("issue__series__sort_name", "issue__cover_date", "pk")
         )
 
     @extend_schema(

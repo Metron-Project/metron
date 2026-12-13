@@ -36,6 +36,7 @@ class CollectionItemAdmin(admin.ModelAdmin):
         "storage_location",
     )
     list_select_related = ("user", "issue__series")
+    ordering = ("user", "issue__series__sort_name", "issue__cover_date")
     readonly_fields = ("created_on", "modified")
     autocomplete_fields = ["user", "issue"]
     inlines = [ReadDateInline]

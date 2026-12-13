@@ -77,26 +77,6 @@ class TestCollectionItemModel:
                 issue=collection_issue_1,
             )
 
-    def test_collection_item_ordering(
-        self, collection_user, collection_issue_1, collection_issue_2, collection_series
-    ):
-        """Test that items are ordered by user, series sort_name, then cover_date."""
-        # Create items in reverse order
-        item2 = CollectionItem.objects.create(
-            user=collection_user,
-            issue=collection_issue_2,
-        )
-        item1 = CollectionItem.objects.create(
-            user=collection_user,
-            issue=collection_issue_1,
-        )
-
-        items = CollectionItem.objects.filter(user=collection_user)
-        assert items.count() == 2
-        # Should be ordered by issue__series__sort_name, then issue__cover_date
-        assert items[0] == item1  # Issue 1 (earlier cover_date)
-        assert items[1] == item2  # Issue 2 (later cover_date)
-
     def test_collection_item_user_cascade_delete(self, collection_user, collection_item):
         """Test that deleting a user deletes their collection items."""
         user_id = collection_user.id
