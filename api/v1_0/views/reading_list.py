@@ -1,5 +1,4 @@
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Count
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -108,10 +107,7 @@ class ReadingListViewSet(
         """Filter reading lists based on user permissions and visibility rules."""
         queryset = (
             ReadingList.objects.select_related("user", "previous", "next")
-            .annotate(
-                average_rating=Avg("ratings__rating"),
-                rating_count=Count("ratings", distinct=True),
-            )
+            .with_rating_stats()
             .order_by("name", "attribution_source", "user")
         )
 

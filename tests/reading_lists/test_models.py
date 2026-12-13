@@ -1,10 +1,12 @@
 """Tests for reading_lists models."""
 
+from datetime import date
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.models import ReadingList, ReadingListItem, ReadingListRating
 
 HTTP_200_OK = 200
 
@@ -99,15 +101,27 @@ class TestReadingListModel:
         assert reading_list_with_issues.attribution_source == ReadingList.AttributionSource.CBRO
         assert reading_list_with_issues.attribution_url == "https://example.com/reading-order"
 
-    def test_with_list_stats_year_range(self, reading_list_with_issues):
-        """with_list_stats() annotates the cover-date year range shown on the site."""
+    def test_with_list_stats(self, reading_list_with_issues, reading_list_issue_3, create_user):
+        """with_list_stats() annotates counts, rating stats and the cover-date year range."""
+        reading_list_issue_3.cover_date = date(2023, 5, 1)
+        reading_list_issue_3.save()
+        for rating in (2, 5):
+            ReadingListRating.objects.create(
+                reading_list=reading_list_with_issues, user=create_user(), rating=rating
+            )
         rl = ReadingList.objects.with_list_stats().get(pk=reading_list_with_issues.pk)
+        assert rl.issue_count == 3
+        assert rl.rating_count == 2
+        assert rl.average_rating == pytest.approx(3.5)
         assert rl.start_year_annotated == 2020
-        assert rl.end_year_annotated == 2020
+        assert rl.end_year_annotated == 2023
 
-    def test_with_list_stats_year_range_empty(self, public_reading_list):
-        """An empty list has no year range."""
+    def test_with_list_stats_empty(self, public_reading_list):
+        """An empty, unrated list counts 0 issues and ratings, with no average or years."""
         rl = ReadingList.objects.with_list_stats().get(pk=public_reading_list.pk)
+        assert rl.issue_count == 0
+        assert rl.rating_count == 0
+        assert rl.average_rating is None
         assert rl.start_year_annotated is None
         assert rl.end_year_annotated is None
 

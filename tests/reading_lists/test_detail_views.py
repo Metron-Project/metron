@@ -123,6 +123,24 @@ class TestReadingListDetailView:
         assert escape(public_reading_list.name).encode() in resp.content
 
 
+class TestReadingListDetailYearRange:
+    """The detail page's reading span comes from the list's loaded items."""
+
+    def test_year_range_spans_cover_dates(
+        self, client, reading_list_with_issues, reading_list_issue_3
+    ):
+        reading_list_issue_3.cover_date = date(2023, 5, 1)
+        reading_list_issue_3.save()
+        resp = client.get(reverse("reading-list:detail", args=[reading_list_with_issues.slug]))
+        assert resp.context["start_year"] == 2020
+        assert resp.context["end_year"] == 2023
+
+    def test_empty_list_has_no_year_range(self, client, public_reading_list):
+        resp = client.get(reverse("reading-list:detail", args=[public_reading_list.slug]))
+        assert resp.context["start_year"] is None
+        assert resp.context["end_year"] is None
+
+
 class TestReadingListDetailViewPagination:
     """Tests for the ReadingListDetailView pagination functionality."""
 

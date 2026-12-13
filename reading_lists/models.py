@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Avg, Count, Max, Min, Q
+from django.db.models import Avg, Count, FloatField, IntegerField, Max, Min, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce, ExtractYear
 from django.db.models.signals import pre_save
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
@@ -64,15 +65,34 @@ class ReadingListQuerySet(models.QuerySet):
 
         return self.filter(user=user)
 
-    def with_list_stats(self):
-        """Annotate with issue count, rating stats, and cover-date year range."""
+    def with_rating_stats(self):
+        """Annotate with the average rating and the number of ratings."""
         return self.annotate(
-            issue_count=Count("issues", distinct=True),
-            average_rating=Avg("ratings__rating"),
-            rating_count=Count("ratings", distinct=True),
-            start_year_annotated=Min("reading_list_items__issue__cover_date__year"),
-            end_year_annotated=Max("reading_list_items__issue__cover_date__year"),
+            average_rating=_per_list(ReadingListRating, Avg("rating"), FloatField()),
+            rating_count=Coalesce(_per_list(ReadingListRating, Count("pk"), IntegerField()), 0),
         )
+
+    def with_list_stats(self):
+        """Annotate with issue count, rating stats, and cover-date year range.
+
+        Each value is a correlated subquery rather than an aggregate over joins:
+        joining a list's items and ratings in one GROUP BY multiplies them
+        (items x ratings rows per list), and the aggregate has to be computed
+        for every list before a page can be cut. Postgres evaluates these only
+        for the rows returned, and Django leaves them out of pagination counts.
+        """
+        cover_year = ExtractYear("issue__cover_date")
+        return self.with_rating_stats().annotate(
+            issue_count=Coalesce(_per_list(ReadingListItem, Count("pk"), IntegerField()), 0),
+            start_year_annotated=_per_list(ReadingListItem, Min(cover_year), IntegerField()),
+            end_year_annotated=_per_list(ReadingListItem, Max(cover_year), IntegerField()),
+        )
+
+
+def _per_list(model, aggregate, output_field):
+    """Subquery computing ``aggregate`` over ``model``'s rows for the outer reading list."""
+    rows = model.objects.filter(reading_list=OuterRef("pk")).order_by().values("reading_list")
+    return Subquery(rows.annotate(value=aggregate).values("value"), output_field=output_field)
 
 
 class ReadingList(CommonInfo):

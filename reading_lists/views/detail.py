@@ -37,10 +37,10 @@ class ReadingListDetailView(DetailView):
                     ).order_by("order"),
                 ),
             )
-            .with_list_stats()
+            .with_rating_stats()
         )
 
-        # The viewer's own rating; the average and count come from with_list_stats()
+        # The viewer's own rating; the average and count come from with_rating_stats()
         if self.request.user.is_authenticated:
             queryset = queryset.prefetch_related(
                 Prefetch(
@@ -95,9 +95,10 @@ class ReadingListDetailView(DetailView):
             self.request.user
         )
 
-        # Add annotated year data to context
-        context["start_year"] = reading_list.start_year_annotated
-        context["end_year"] = reading_list.end_year_annotated
+        # The items are already loaded for the breakdowns, so take the year range from them
+        years = [item.issue.cover_date.year for item in reading_list_items]
+        context["start_year"] = min(years, default=None)
+        context["end_year"] = max(years, default=None)
 
         # Add issue-type/series/publisher breakdowns and featured creators/characters
         if reading_list_items_count > 0:
