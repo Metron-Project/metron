@@ -9,6 +9,7 @@ from sorl.thumbnail import ImageField
 
 from comicsdb.models.common import AbstractRating, CommonInfo, pre_save_slug
 from comicsdb.models.issue import Issue
+from reading_lists.signals import EDITOR_GROUP_CACHE_ATTR
 from users.models import CustomUser
 
 READING_LIST_EDITOR_GROUP = "reading list editor"
@@ -18,18 +19,21 @@ METRON_USERNAME = "Metron"
 def is_reading_list_editor(user) -> bool:
     """Whether ``user`` may manage the Metron account's reading lists.
 
-    True for staff and members of the 'reading list editor' group. The answer is
-    cached on the user object, so the group query runs at most once per request.
+    True for staff and members of the 'reading list editor' group. Group
+    membership is cached on the user object, so the group query runs at most
+    once per request; changing the user's groups through ``user.groups`` clears
+    it (see clear_reading_list_editor_cache).
     """
     if not user.is_authenticated:
         return False
+    if user.is_staff:
+        return True
     try:
-        return user._is_reading_list_editor
+        return getattr(user, EDITOR_GROUP_CACHE_ATTR)
     except AttributeError:
-        user._is_reading_list_editor = (
-            user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
-        )
-        return user._is_reading_list_editor
+        in_group = user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
+        setattr(user, EDITOR_GROUP_CACHE_ATTR, in_group)
+        return in_group
 
 
 class ReadingListQuerySet(models.QuerySet):
@@ -72,6 +76,12 @@ class ReadingListQuerySet(models.QuerySet):
             rating_count=Coalesce(_per_list(ReadingListRating, Count("pk"), IntegerField()), 0),
         )
 
+    def with_issue_count(self):
+        """Annotate with the number of issues in each list."""
+        return self.annotate(
+            issue_count=Coalesce(_per_list(ReadingListItem, Count("pk"), IntegerField()), 0)
+        )
+
     def with_list_stats(self):
         """Annotate with issue count, rating stats, and cover-date year range.
 
@@ -82,10 +92,13 @@ class ReadingListQuerySet(models.QuerySet):
         for the rows returned, and Django leaves them out of pagination counts.
         """
         cover_year = ExtractYear("issue__cover_date")
-        return self.with_rating_stats().annotate(
-            issue_count=Coalesce(_per_list(ReadingListItem, Count("pk"), IntegerField()), 0),
-            start_year_annotated=_per_list(ReadingListItem, Min(cover_year), IntegerField()),
-            end_year_annotated=_per_list(ReadingListItem, Max(cover_year), IntegerField()),
+        return (
+            self.with_rating_stats()
+            .with_issue_count()
+            .annotate(
+                start_year_annotated=_per_list(ReadingListItem, Min(cover_year), IntegerField()),
+                end_year_annotated=_per_list(ReadingListItem, Max(cover_year), IntegerField()),
+            )
         )
 
 

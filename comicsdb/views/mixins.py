@@ -335,6 +335,11 @@ class SlugRedirectView(RedirectView):
         return reverse(self.url_name, kwargs={"slug": obj.slug})
 
 
+# PostgreSQL's OFFSET and LIMIT are bigints.
+MAX_SQL_OFFSET = 2**63 - 1
+_OFFSET_ERROR = "offset must be a non-negative integer within range"
+
+
 class LazyLoadMixin(View):
     """
     Base mixin for HTMX lazy-loading endpoints.
@@ -378,14 +383,18 @@ class LazyLoadMixin(View):
     def get_offset(self):
         """Parse the ``offset`` query parameter; a missing one is 0.
 
-        Raises BadRequest (400) for anything but a non-negative integer, which
-        would otherwise fail as a 500 when converted or used to slice.
+        Raises BadRequest (400) for anything but a non-negative integer small
+        enough that ``offset + limit`` fits the database's bigint OFFSET/LIMIT.
+        Anything else would fail as a 500 when converted or used to slice.
         """
         raw = self.request.GET.get("offset", "0")
-        if not (raw.isascii() and raw.isdigit()):
-            msg = "offset must be a non-negative integer"
-            raise BadRequest(msg)
-        return int(raw)
+        # The length check keeps int() well inside Python's digit limit.
+        if not (raw.isascii() and raw.isdigit()) or len(raw) > len(str(MAX_SQL_OFFSET)):
+            raise BadRequest(_OFFSET_ERROR)
+        offset = int(raw)
+        if offset + self.get_limit() > MAX_SQL_OFFSET:
+            raise BadRequest(_OFFSET_ERROR)
+        return offset
 
     def get_parent_object(self, slug):
         """Look up the parent object. Override to restrict which objects are served."""

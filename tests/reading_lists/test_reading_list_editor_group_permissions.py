@@ -2,11 +2,16 @@
 
 from datetime import date
 
-from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth.models import AnonymousUser, Group
 from django.urls import reverse
 
 from comicsdb.models.issue import Issue
-from reading_lists.models import ReadingList, ReadingListItem, is_reading_list_editor
+from reading_lists.models import (
+    READING_LIST_EDITOR_GROUP,
+    ReadingList,
+    ReadingListItem,
+    is_reading_list_editor,
+)
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
@@ -316,3 +321,19 @@ class TestIsReadingListEditor:
         with django_assert_num_queries(1):
             visible = list(ReadingList.objects.visible_to(reading_list_editor_user))
         assert metron_private_reading_list in visible
+
+    def test_adding_user_to_group_clears_cached_answer(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+        group, _created = Group.objects.get_or_create(name=READING_LIST_EDITOR_GROUP)
+        reading_list_user.groups.add(group)
+        assert is_reading_list_editor(reading_list_user)
+
+    def test_removing_user_from_group_clears_cached_answer(self, reading_list_editor_user):
+        assert is_reading_list_editor(reading_list_editor_user)
+        reading_list_editor_user.groups.clear()
+        assert not is_reading_list_editor(reading_list_editor_user)
+
+    def test_staff_flag_is_not_cached(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+        reading_list_user.is_staff = True
+        assert is_reading_list_editor(reading_list_user)

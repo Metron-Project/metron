@@ -212,7 +212,21 @@ class TestReadingListItemsLoadMore:
             client.get(url, {"offset": 50})
         assert len(ten_items) == len(five_items)
 
-    @pytest.mark.parametrize("offset", ["abc", "-1", "1.5", "²", ""])
+    @pytest.mark.parametrize(
+        "offset",
+        [
+            "abc",
+            "-1",
+            "1.5",
+            "²",
+            "",
+            # Past PostgreSQL's bigint OFFSET, alone or once the page size is added
+            str(2**63 - 1),
+            "99999999999999999999",
+            # Past Python's int() digit limit
+            "9" * 5000,
+        ],
+    )
     def test_load_more_invalid_offset_is_bad_request(
         self, client, reading_list_with_many_issues, offset
     ):

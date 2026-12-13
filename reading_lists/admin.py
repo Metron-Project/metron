@@ -1,5 +1,4 @@
 from django.contrib import admin
-from django.db.models import Count
 
 from reading_lists.models import ReadingList, ReadingListItem
 
@@ -34,7 +33,7 @@ class ReadingListAdmin(admin.ModelAdmin):
     list_select_related = ("user",)
 
     def get_queryset(self, request):
-        return super().get_queryset(request).annotate(issue_count=Count("reading_list_items"))
+        return super().get_queryset(request).with_issue_count()
 
     @admin.display(description="Issues", ordering="issue_count")
     def issue_count(self, obj):
