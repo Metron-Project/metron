@@ -2,10 +2,17 @@
 
 from datetime import date
 
+from django.contrib.auth.models import AnonymousUser, Group
 from django.urls import reverse
 
 from comicsdb.models.issue import Issue
-from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.models import (
+    READING_LIST_EDITOR_GROUP,
+    ReadingList,
+    ReadingListItem,
+    is_reading_list_editor,
+)
+from users.models import CustomUser
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
@@ -283,3 +290,75 @@ class TestReadingListEditorGroupPermissions:
         # Attribution should remain unchanged
         assert metron_reading_list.attribution_source == ReadingList.AttributionSource.CBRO
         assert metron_reading_list.attribution_url == "https://example.com/original"
+
+
+class TestIsReadingListEditor:
+    """Tests for the shared is_reading_list_editor() check."""
+
+    def test_anonymous_user_is_not_editor(self):
+        assert not is_reading_list_editor(AnonymousUser())
+
+    def test_regular_user_is_not_editor(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+
+    def test_group_member_is_editor(self, reading_list_editor_user):
+        assert is_reading_list_editor(reading_list_editor_user)
+
+    def test_staff_is_editor(self, admin_user):
+        assert is_reading_list_editor(admin_user)
+
+    def test_group_query_runs_once_per_user_object(
+        self, reading_list_editor_user, django_assert_num_queries
+    ):
+        with django_assert_num_queries(1):
+            assert is_reading_list_editor(reading_list_editor_user)
+            assert is_reading_list_editor(reading_list_editor_user)
+
+    def test_editor_sees_metron_list_without_metron_user_lookup(
+        self, reading_list_editor_user, metron_private_reading_list, django_assert_num_queries
+    ):
+        """visible_to() filters on the owner's username instead of fetching the Metron user."""
+        is_reading_list_editor(reading_list_editor_user)  # warm the cache
+        with django_assert_num_queries(1):
+            visible = list(ReadingList.objects.visible_to(reading_list_editor_user))
+        assert metron_private_reading_list in visible
+
+    def test_adding_user_to_group_clears_cached_answer(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+        group, _created = Group.objects.get_or_create(name=READING_LIST_EDITOR_GROUP)
+        reading_list_user.groups.add(group)
+        assert is_reading_list_editor(reading_list_user)
+
+    def test_removing_user_from_group_clears_cached_answer(self, reading_list_editor_user):
+        assert is_reading_list_editor(reading_list_editor_user)
+        reading_list_editor_user.groups.clear()
+        assert not is_reading_list_editor(reading_list_editor_user)
+
+    def test_adding_user_from_group_side_clears_cached_answer(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+        group, _created = Group.objects.get_or_create(name=READING_LIST_EDITOR_GROUP)
+        group.user_set.add(reading_list_user)
+        assert is_reading_list_editor(reading_list_user)
+
+    def test_change_through_another_copy_of_user_clears_cached_answer(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+        group, _created = Group.objects.get_or_create(name=READING_LIST_EDITOR_GROUP)
+        CustomUser.objects.get(pk=reading_list_user.pk).groups.add(group)
+        assert is_reading_list_editor(reading_list_user)
+
+    def test_deleting_group_clears_cached_answer(self, reading_list_editor_user):
+        assert is_reading_list_editor(reading_list_editor_user)
+        Group.objects.get(name=READING_LIST_EDITOR_GROUP).delete()
+        assert not is_reading_list_editor(reading_list_editor_user)
+
+    def test_renaming_group_clears_cached_answer(self, reading_list_editor_user):
+        assert is_reading_list_editor(reading_list_editor_user)
+        group = Group.objects.get(name=READING_LIST_EDITOR_GROUP)
+        group.name = "former reading list editors"
+        group.save()
+        assert not is_reading_list_editor(reading_list_editor_user)
+
+    def test_staff_flag_is_not_cached(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+        reading_list_user.is_staff = True
+        assert is_reading_list_editor(reading_list_user)

@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Avg, Count, Max, Min, Q
+from django.db.models import Avg, Count, FloatField, IntegerField, Max, Min, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce, ExtractYear
 from django.db.models.signals import pre_save
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
@@ -8,11 +9,33 @@ from sorl.thumbnail import ImageField
 
 from comicsdb.models.common import AbstractRating, CommonInfo, pre_save_slug
 from comicsdb.models.issue import Issue
-from comicsdb.models.publisher import Publisher
+from reading_lists.signals import EDITOR_GROUP_CACHE_ATTR, editor_cache_generation
 from users.models import CustomUser
 
 READING_LIST_EDITOR_GROUP = "reading list editor"
 METRON_USERNAME = "Metron"
+
+
+def is_reading_list_editor(user) -> bool:
+    """Whether ``user`` may manage the Metron account's reading lists.
+
+    True for staff and members of the 'reading list editor' group. Group
+    membership is cached on the user object, so the group query runs at most
+    once per request. Any change to group membership, or to the groups
+    themselves, makes the cached value stale (see
+    invalidate_reading_list_editor_cache).
+    """
+    if not user.is_authenticated:
+        return False
+    if user.is_staff:
+        return True
+    generation = editor_cache_generation()
+    cached = getattr(user, EDITOR_GROUP_CACHE_ATTR, None)
+    if cached is not None and cached[0] == generation:
+        return cached[1]
+    in_group = user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
+    setattr(user, EDITOR_GROUP_CACHE_ATTR, (generation, in_group))
+    return in_group
 
 
 class ReadingListQuerySet(models.QuerySet):
@@ -28,13 +51,10 @@ class ReadingListQuerySet(models.QuerySet):
         if not user.is_authenticated:
             return self.filter(is_private=False)
 
-        is_editor = user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
-        if is_editor:
-            metron_user = CustomUser.objects.filter(username=METRON_USERNAME).first()
-            if metron_user:
-                return self.filter(Q(is_private=False) | Q(user=user) | Q(user=metron_user))
-
-        return self.filter(Q(is_private=False) | Q(user=user))
+        visible = Q(is_private=False) | Q(user=user)
+        if is_reading_list_editor(user):
+            visible |= Q(user__username=METRON_USERNAME)
+        return self.filter(visible)
 
     def manageable_by(self, user):
         """Restrict to reading lists the given user is allowed to edit.
@@ -46,21 +66,48 @@ class ReadingListQuerySet(models.QuerySet):
         if not user.is_authenticated:
             return self.none()
 
-        is_editor = user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
-        if is_editor:
+        if is_reading_list_editor(user):
             return self.filter(Q(user=user) | Q(user__username=METRON_USERNAME))
 
         return self.filter(user=user)
 
-    def with_list_stats(self):
-        """Annotate with issue count, rating stats, and cover-date year range."""
+    def with_rating_stats(self):
+        """Annotate with the average rating and the number of ratings."""
         return self.annotate(
-            issue_count=Count("issues", distinct=True),
-            average_rating=Avg("ratings__rating"),
-            rating_count=Count("ratings", distinct=True),
-            start_year_annotated=Min("reading_list_items__issue__cover_date__year"),
-            end_year_annotated=Max("reading_list_items__issue__cover_date__year"),
+            average_rating=_per_list(ReadingListRating, Avg("rating"), FloatField()),
+            rating_count=Coalesce(_per_list(ReadingListRating, Count("pk"), IntegerField()), 0),
         )
+
+    def with_issue_count(self):
+        """Annotate with the number of issues in each list."""
+        return self.annotate(
+            issue_count=Coalesce(_per_list(ReadingListItem, Count("pk"), IntegerField()), 0)
+        )
+
+    def with_list_stats(self):
+        """Annotate with issue count, rating stats, and cover-date year range.
+
+        Each value is a correlated subquery rather than an aggregate over joins:
+        joining a list's items and ratings in one GROUP BY multiplies them
+        (items x ratings rows per list), and the aggregate has to be computed
+        for every list before a page can be cut. Postgres evaluates these only
+        for the rows returned, and Django leaves them out of pagination counts.
+        """
+        cover_year = ExtractYear("issue__cover_date")
+        return (
+            self.with_rating_stats()
+            .with_issue_count()
+            .annotate(
+                start_year_annotated=_per_list(ReadingListItem, Min(cover_year), IntegerField()),
+                end_year_annotated=_per_list(ReadingListItem, Max(cover_year), IntegerField()),
+            )
+        )
+
+
+def _per_list(model, aggregate, output_field):
+    """Subquery computing ``aggregate`` over ``model``'s rows for the outer reading list."""
+    rows = model.objects.filter(reading_list=OuterRef("pk")).order_by().values("reading_list")
+    return Subquery(rows.annotate(value=aggregate).values("value"), output_field=output_field)
 
 
 class ReadingList(CommonInfo):
@@ -198,6 +245,11 @@ class ReadingList(CommonInfo):
     def get_absolute_url(self):
         return reverse("reading-list:detail", args=[self.slug])
 
+    @property
+    def is_owned_by_metron(self) -> bool:
+        """Whether the shared Metron account owns this list."""
+        return self.user.username == METRON_USERNAME
+
     def get_visible_nav(self, user) -> tuple[ReadingList | None, ReadingList | None]:
         """Return (previous, next), with any list ``user`` isn't allowed to see as None.
 
@@ -215,31 +267,6 @@ class ReadingList(CommonInfo):
         previous = self.previous if self.previous_id in visible_ids else None
         next_list = self.next if self.next_id in visible_ids else None
         return previous, next_list
-
-    @property
-    def start_year(self) -> int | None:
-        """Get the earliest year from the reading list's issues."""
-        earliest_issue = (
-            self.reading_list_items.select_related("issue").order_by("issue__cover_date").first()
-        )
-        return earliest_issue.issue.cover_date.year if earliest_issue else None
-
-    @property
-    def end_year(self) -> int | None:
-        """Get the latest year from the reading list's issues."""
-        latest_issue = (
-            self.reading_list_items.select_related("issue").order_by("-issue__cover_date").first()
-        )
-        return latest_issue.issue.cover_date.year if latest_issue else None
-
-    @property
-    def publishers(self):
-        """Get all unique publishers from the reading list's issues."""
-        return (
-            Publisher.objects.filter(series__issues__reading_list_items__reading_list=self)
-            .distinct()
-            .order_by("name")
-        )
 
 
 class ReadingListItem(models.Model):
@@ -292,6 +319,8 @@ class ReadingListRating(AbstractRating):
         ReadingList,
         on_delete=models.CASCADE,
         related_name="ratings",
+        # The (reading_list, user) unique index serves lookups by list.
+        db_index=False,
     )
     user = models.ForeignKey(
         CustomUser,
@@ -300,10 +329,8 @@ class ReadingListRating(AbstractRating):
     )
 
     class Meta:
+        # Its unique index also serves lookups by list and user, so no separate index.
         unique_together = ["reading_list", "user"]
-        indexes = [
-            models.Index(fields=["reading_list", "user"]),
-        ]
 
     def __str__(self) -> str:
         return f"{self.user.username} - {self.reading_list.name}: {self.rating}"

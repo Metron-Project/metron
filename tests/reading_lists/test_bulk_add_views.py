@@ -651,3 +651,76 @@ def test_add_from_series_issue_deleted_meanwhile(
     assert resp.status_code == HTTP_200_OK
     assert "were deleted while you were adding them" in str(resp.context["form"].non_field_errors())
     assert not public_reading_list.reading_list_items.exists()
+
+
+class TestAddIssuesMessages:
+    """The series and arc views share their messages; check what each reports."""
+
+    @staticmethod
+    def _post_messages(client, url, data):
+        resp = client.post(url, data=data, follow=True)
+        assert resp.status_code == HTTP_200_OK
+        return [str(message) for message in resp.context["messages"]]
+
+    @pytest.mark.parametrize(
+        ("position", "where"), [("end", "at the end of"), ("beginning", "at the beginning of")]
+    )
+    def test_series_added_message(
+        self,
+        client,
+        reading_list_user,
+        public_reading_list,
+        series_with_multiple_issues,
+        test_password,
+        position,
+        where,
+    ):
+        series, _issues = series_with_multiple_issues
+        client.login(username=reading_list_user.username, password=test_password)
+        url = reverse("reading-list:add-from-series", kwargs={"slug": public_reading_list.slug})
+        data = {"series": series.pk, "range_type": "all", "position": position}
+        assert self._post_messages(client, url, data) == [
+            f"Added 10 issues from {series} {where} '{public_reading_list.name}'!"
+        ]
+
+    def test_arc_added_then_already_in_list_messages(
+        self,
+        client,
+        reading_list_user,
+        public_reading_list,
+        arc_with_multiple_issues,
+        test_password,
+    ):
+        arc, _issues = arc_with_multiple_issues
+        client.login(username=reading_list_user.username, password=test_password)
+        url = reverse("reading-list:add-from-arc", kwargs={"slug": public_reading_list.slug})
+        data = {"arc": arc.pk, "position": "end"}
+        assert self._post_messages(client, url, data) == [
+            f"Added 8 issues from {arc} at the end of '{public_reading_list.name}'!"
+        ]
+        assert self._post_messages(client, url, data) == [
+            f"No new issues to add. All issues from {arc} are already in the list."
+        ]
+
+    def test_series_range_matching_nothing_message(
+        self,
+        client,
+        reading_list_user,
+        public_reading_list,
+        series_with_multiple_issues,
+        test_password,
+    ):
+        series, _issues = series_with_multiple_issues
+        client.login(username=reading_list_user.username, password=test_password)
+        url = reverse("reading-list:add-from-series", kwargs={"slug": public_reading_list.slug})
+        data = {
+            "series": series.pk,
+            "range_type": "range",
+            "start_number": "50",
+            "end_number": "60",
+            "position": "end",
+        }
+        assert self._post_messages(client, url, data) == [
+            f"No issues from {series} match that range."
+        ]
+        assert not public_reading_list.reading_list_items.exists()
