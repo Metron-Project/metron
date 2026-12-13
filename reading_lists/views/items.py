@@ -206,32 +206,31 @@ class AddIssueWithAutocompleteView(
         return context
 
 
-class AddIssuesFromSeriesView(
+class AddIssuesFromSourceView(
     ManageReadingListMixin, LoginRequiredMixin, UserPassesTestMixin, FormView
 ):
-    """Add multiple issues from a series to a reading list."""
+    """Add the issues of a series or story arc to a reading list, at its beginning or end.
 
-    form_class = AddIssuesFromSeriesForm
-    template_name = "reading_lists/add_issues_from_series.html"
+    Subclasses set ``source_field``, the form field holding the series or arc,
+    and implement ``get_issues()``.
+    """
+
+    source_field: str
+
+    def get_issues(self, form):
+        """Return the issues to add, in reading order."""
+        raise NotImplementedError
+
+    def get_no_issues_message(self, form):
+        """Message shown when ``get_issues()`` finds nothing, or None to carry on."""
 
     def form_valid(self, form):
-        series = form.cleaned_data["series"]
-        range_type = form.cleaned_data["range_type"]
-        start_number = form.cleaned_data.get("start_number")
-        end_number = form.cleaned_data.get("end_number")
+        source = form.cleaned_data[self.source_field]
         position = form.cleaned_data["position"]
 
-        if range_type == "range":
-            issues_to_add = issues_in_publication_order(series.issues, start_number, end_number)
-        else:
-            issues_to_add = issues_in_publication_order(series.issues)
-
-        if not issues_to_add:
-            if range_type == "range":
-                message = _("No issues from %(series)s match that range.")
-            else:
-                message = _("%(series)s has no issues.")
-            messages.info(self.request, message % {"series": series})
+        issues_to_add = self.get_issues(form)
+        if not issues_to_add and (message := self.get_no_issues_message(form)):
+            messages.info(self.request, message)
             return redirect(self.get_success_url())
 
         try:
@@ -242,72 +241,61 @@ class AddIssuesFromSeriesView(
         if added_count == 0:
             messages.info(
                 self.request,
-                _("No new issues to add. All issues from %(series)s are already in the list.")
-                % {"series": series},
+                _("No new issues to add. All issues from %(source)s are already in the list.")
+                % {"source": source},
             )
             return redirect(self.get_success_url())
 
         if position == "beginning":
             message = ngettext(
-                "Added %(count)d issue from %(series)s at the beginning of '%(name)s'!",
-                "Added %(count)d issues from %(series)s at the beginning of '%(name)s'!",
+                "Added %(count)d issue from %(source)s at the beginning of '%(name)s'!",
+                "Added %(count)d issues from %(source)s at the beginning of '%(name)s'!",
                 added_count,
             )
         else:
             message = ngettext(
-                "Added %(count)d issue from %(series)s at the end of '%(name)s'!",
-                "Added %(count)d issues from %(series)s at the end of '%(name)s'!",
+                "Added %(count)d issue from %(source)s at the end of '%(name)s'!",
+                "Added %(count)d issues from %(source)s at the end of '%(name)s'!",
                 added_count,
             )
         messages.success(
             self.request,
-            message % {"count": added_count, "series": series, "name": self.reading_list.name},
+            message % {"count": added_count, "source": source, "name": self.reading_list.name},
         )
-
         return redirect(self.get_success_url())
 
 
-class AddIssuesFromArcView(
-    ManageReadingListMixin, LoginRequiredMixin, UserPassesTestMixin, FormView
-):
+class AddIssuesFromSeriesView(AddIssuesFromSourceView):
+    """Add all of a series' issues, or a range of them, to a reading list."""
+
+    form_class = AddIssuesFromSeriesForm
+    template_name = "reading_lists/add_issues_from_series.html"
+    source_field = "series"
+
+    def get_issues(self, form):
+        series = form.cleaned_data["series"]
+        if form.cleaned_data["range_type"] == "range":
+            return issues_in_publication_order(
+                series.issues,
+                form.cleaned_data.get("start_number"),
+                form.cleaned_data.get("end_number"),
+            )
+        return issues_in_publication_order(series.issues)
+
+    def get_no_issues_message(self, form):
+        if form.cleaned_data["range_type"] == "range":
+            message = _("No issues from %(series)s match that range.")
+        else:
+            message = _("%(series)s has no issues.")
+        return message % {"series": form.cleaned_data["series"]}
+
+
+class AddIssuesFromArcView(AddIssuesFromSourceView):
     """Add all issues from a story arc to a reading list."""
 
     form_class = AddIssuesFromArcForm
     template_name = "reading_lists/add_issues_from_arc.html"
+    source_field = "arc"
 
-    def form_valid(self, form):
-        arc = form.cleaned_data["arc"]
-        position = form.cleaned_data["position"]
-
-        issues_to_add = issues_in_publication_order(arc.issues)
-        try:
-            added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
-        except MissingIssuesError:
-            return missing_issues_response(self, form)
-
-        if added_count == 0:
-            messages.info(
-                self.request,
-                _("No new issues to add. All issues from %(arc)s are already in the list.")
-                % {"arc": arc},
-            )
-            return redirect(self.get_success_url())
-
-        if position == "beginning":
-            message = ngettext(
-                "Added %(count)d issue from %(arc)s at the beginning of '%(name)s'!",
-                "Added %(count)d issues from %(arc)s at the beginning of '%(name)s'!",
-                added_count,
-            )
-        else:
-            message = ngettext(
-                "Added %(count)d issue from %(arc)s at the end of '%(name)s'!",
-                "Added %(count)d issues from %(arc)s at the end of '%(name)s'!",
-                added_count,
-            )
-        messages.success(
-            self.request,
-            message % {"count": added_count, "arc": arc, "name": self.reading_list.name},
-        )
-
-        return redirect(self.get_success_url())
+    def get_issues(self, form):
+        return issues_in_publication_order(form.cleaned_data["arc"].issues)
