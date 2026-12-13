@@ -232,3 +232,42 @@ class TestAdminChangelists:
 
         after = {name: self._changelist_queries(client, name) for name in url_names}
         assert after == before
+
+
+class TestMissingIssuesDetail:
+    def test_counts_come_with_the_series_query(
+        self, client, collection_user, collection_item, collection_issue_2, test_password
+    ):
+        client.login(username=collection_user.username, password=test_password)
+        url = reverse(
+            "user_collection:missing-detail",
+            kwargs={"series_id": collection_item.issue.series_id},
+        )
+
+        with CaptureQueriesContext(connection) as captured:
+            resp = client.get(url)
+
+        assert resp.status_code == HTTP_200_OK
+        assert (resp.context["total_issues"], resp.context["owned_issues"]) == (2, 1)
+        assert resp.context["missing_count"] == 1
+        assert resp.context["completion_percentage"] == 50.0
+        # Only the paginator's count; the totals are computed in the series query.
+        top_level_counts = [
+            q for q in captured.captured_queries if q["sql"].startswith("SELECT COUNT(*)")
+        ]
+        assert len(top_level_counts) == 1
+
+    def test_unknown_series_is_404(self, client, collection_user, test_password):
+        client.login(username=collection_user.username, password=test_password)
+
+        resp = client.get(reverse("user_collection:missing-detail", kwargs={"series_id": 999999}))
+
+        assert resp.status_code == 404
+
+
+def test_api_missing_issues_non_numeric_series_is_404(api_client, collection_user):
+    api_client.force_authenticate(user=collection_user)
+
+    resp = api_client.get("/api/collection/missing_issues/abc/")
+
+    assert resp.status_code == status.HTTP_404_NOT_FOUND

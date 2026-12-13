@@ -30,7 +30,12 @@ from comicsdb.views.issue_list_helpers import issues_in_publication_order
 from comicsdb.views.ratings import parse_rating_action
 from user_collection.forms import AddIssuesFromSeriesForm, CollectionItemForm
 from user_collection.models import GRADE_CHOICES, CollectionItem, ReadDate
-from user_collection.services import add_issues_to_collection
+from user_collection.services import (
+    add_issues_to_collection,
+    missing_issues_in_series,
+    series_with_missing_issues,
+    with_issue_counts,
+)
 from user_collection.stats import collection_charts, collection_summary, top_series
 
 
@@ -282,22 +287,7 @@ class MissingIssuesListView(LoginRequiredMixin, ListView):
     paginate_by = 50
 
     def get_queryset(self):
-        user = self.request.user
-
-        # Annotate all series with total and owned issue counts
-        # Then filter to only show series with missing issues
-        return (
-            Series.objects.annotate(
-                total_issues=Count("issues", distinct=True),
-                owned_issues=Count(
-                    "issues", filter=models.Q(issues__in_collections__user=user), distinct=True
-                ),
-            )
-            .annotate(missing_count=F("total_issues") - F("owned_issues"))
-            .filter(owned_issues__gt=0, missing_count__gt=0)
-            .select_related("publisher", "series_type", "imprint")
-            .order_by("-missing_count", "sort_name")
-        )
+        return series_with_missing_issues(self.request.user)
 
 
 class MissingIssuesDetailView(LoginRequiredMixin, ListView):
@@ -309,49 +299,31 @@ class MissingIssuesDetailView(LoginRequiredMixin, ListView):
     paginate_by = 50
 
     def get_queryset(self):
-        user = self.request.user
-        series_id = self.kwargs["series_id"]
-
-        # Get user's owned issue IDs for this series
-        owned_issue_ids = CollectionItem.objects.filter(
-            user=user, issue__series_id=series_id
-        ).values_list("issue_id", flat=True)
-
-        # Get all issues from series that user doesn't own
-        return (
-            Issue.objects.filter(series_id=series_id)
-            .exclude(id__in=owned_issue_ids)
-            .select_related("series", "series__publisher", "series__series_type")
-            .order_by("cover_date", "number")
+        # Fetched first so an unknown series is a 404 before any issue is queried.
+        self.series = get_object_or_404(
+            with_issue_counts(
+                Series.objects.select_related("publisher", "series_type", "imprint"),
+                self.request.user,
+            ),
+            id=self.kwargs["series_id"],
         )
+        return missing_issues_in_series(self.request.user, self.series.id)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        series_id = self.kwargs["series_id"]
-        user = self.request.user
-
-        # Get series object with related data
-        series = get_object_or_404(
-            Series.objects.select_related("publisher", "series_type", "imprint"),
-            id=series_id,
+        series = self.series
+        completion_pct = (
+            series.owned_issues / series.total_issues * 100 if series.total_issues else 0
         )
-
-        # Calculate ownership stats
-        total_issues = series.issues.count()
-        owned_issues = CollectionItem.objects.filter(user=user, issue__series=series).count()
-        missing_count = total_issues - owned_issues
-        completion_pct = (owned_issues / total_issues * 100) if total_issues > 0 else 0
-
         context.update(
             {
                 "series": series,
-                "total_issues": total_issues,
-                "owned_issues": owned_issues,
-                "missing_count": missing_count,
+                "total_issues": series.total_issues,
+                "owned_issues": series.owned_issues,
+                "missing_count": series.missing_count,
                 "completion_percentage": round(completion_pct, 1),
             }
         )
-
         return context
 
 
