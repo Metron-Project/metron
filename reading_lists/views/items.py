@@ -1,6 +1,7 @@
 """Views that add issues to, or remove them from, a reading list."""
 
 import re
+from decimal import Decimal
 from itertools import groupby
 from operator import attrgetter
 
@@ -38,8 +39,13 @@ NUMERIC_ISSUE_NUMBER = Case(
 )
 
 
-def issues_in_publication_order(issues):
-    issues = issues.order_by("cover_date", NUMERIC_ISSUE_NUMBER, "number", "pk")
+def issues_in_publication_order(issues, start=None, end=None):
+    issues = issues.annotate(numeric_number=NUMERIC_ISSUE_NUMBER).order_by(
+        "cover_date", "numeric_number", "number", "pk"
+    )
+    if start or end:
+        issues = issues_in_range(issues, start, end)
+
     ordered = []
     for _cover_date, issues_on_date in groupby(issues, key=attrgetter("cover_date")):
         # Keep undated issues in their number positions and sort the rest by release.
@@ -52,14 +58,27 @@ def issues_in_publication_order(issues):
 
 def issues_in_range(issues, start, end):
     if any(bound and not re.fullmatch(ISSUE_NUMBER_PATTERN, bound) for bound in (start, end)):
-        return filter_issues_by_number_range(issues_in_publication_order(issues), start, end)
+        return filter_issues_by_number_range(issues, start, end)
 
-    issues = issues.alias(numeric_number=NUMERIC_ISSUE_NUMBER)
-    if start:
-        issues = issues.filter(numeric_number__gte=start)
-    if end:
-        issues = issues.filter(numeric_number__lte=end)
-    return issues_in_publication_order(issues)
+    lower = Decimal(start) if start else Decimal("-Infinity")
+    upper = Decimal(end) if end else Decimal("Infinity")
+    selected = []
+    first = last = None
+    for issue in issues:
+        if issue.numeric_number is None:
+            selected.append(issue)
+            continue
+        if not lower <= issue.numeric_number <= upper:
+            continue
+        if first is None:
+            first = len(selected)
+        selected.append(issue)
+        last = len(selected)
+
+    if first is None:
+        return []
+    # Keep labels between matching issues and through either open end.
+    return selected[first if start else None : last if end else None]
 
 
 def missing_issues_response(view, form):
@@ -257,7 +276,7 @@ class AddIssuesFromSeriesView(
         position = form.cleaned_data["position"]
 
         if range_type == "range":
-            issues_to_add = issues_in_range(series.issues, start_number, end_number)
+            issues_to_add = issues_in_publication_order(series.issues, start_number, end_number)
         else:
             issues_to_add = issues_in_publication_order(series.issues)
 

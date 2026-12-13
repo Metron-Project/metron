@@ -25,6 +25,13 @@ DAREDEVIL_ISSUES = [
     ("11", date(2019, 11, 1), None),
     ("12", date(2019, 12, 1), None),
 ]
+ISSUES_WITH_LABELS = [
+    ("1", date(2019, 9, 1), None),
+    ("2", OCTOBER_COVER, LATE_RELEASE),
+    ("2.MU", OCTOBER_COVER, EARLY_RELEASE),
+    ("3", date(2019, 11, 1), None),
+    ("Annual", date(2019, 12, 1), None),
+]
 MIXED_STORE_DATES = [
     ("12", OCTOBER_COVER, None),
     ("10", OCTOBER_COVER, LATE_RELEASE),
@@ -165,11 +172,14 @@ class TestAddIssuesFromSeriesView:
         [
             (DAREDEVIL_ISSUES, "9", "11", ["9", "10", "11"]),
             (DAREDEVIL_ISSUES, "10", "12", ["10", "11", "12"]),
+            (ISSUES_WITH_LABELS, "1", "3", ["1", "2.MU", "2", "3"]),
+            (ISSUES_WITH_LABELS, "1", "3.0", ["1", "2.MU", "2", "3"]),
+            (ISSUES_WITH_LABELS, "2", "2.MU", ["2.MU", "2"]),
+            (ISSUES_WITH_LABELS, "3", "", ["3", "Annual"]),
             (MIXED_STORE_DATES, "9", "10", ["9", "10"]),
             (OUT_OF_ORDER_ISSUES, "9", "11", ["11", "9", "10"]),
-            (OUT_OF_ORDER_ISSUES, "10", "", ["11", "10"]),
+            (OUT_OF_ORDER_ISSUES, "10", "", ["11", "10", "Annual"]),
             (OUT_OF_ORDER_ISSUES, "", "10", ["9", "10"]),
-            (OUT_OF_ORDER_ISSUES, "9", "Annual", ["9", "10", "Annual"]),
         ],
     )
     def test_add_issue_range_from_series(
