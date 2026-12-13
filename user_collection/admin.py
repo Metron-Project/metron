@@ -35,6 +35,7 @@ class CollectionItemAdmin(admin.ModelAdmin):
         "purchase_store",
         "storage_location",
     )
+    list_select_related = ("user", "issue__series")
     readonly_fields = ("created_on", "modified")
     autocomplete_fields = ["user", "issue"]
     inlines = [ReadDateInline]
@@ -65,6 +66,7 @@ class ReadDateAdmin(admin.ModelAdmin):
     """Admin interface for read dates."""
 
     list_display = ("collection_item", "read_date", "created_on")
+    list_select_related = ("collection_item__user", "collection_item__issue__series")
     list_filter = ("read_date", "created_on")
     search_fields = (
         "collection_item__user__username",

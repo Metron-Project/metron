@@ -34,6 +34,21 @@ from user_collection.services import add_issues_to_collection
 from user_collection.stats import collection_charts, collection_summary, top_series
 
 
+class OwnedCollectionItemMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """Restrict a single-item view to the item's owner (403 for anyone else).
+
+    The object is cached so the permission check and the view share one query.
+    """
+
+    def get_object(self, queryset=None):
+        if not hasattr(self, "_owned_object"):
+            self._owned_object = super().get_object(queryset)
+        return self._owned_object
+
+    def test_func(self):
+        return self.get_object().user_id == self.request.user.id
+
+
 class CollectionListView(LoginRequiredMixin, ListView):
     """Display the current user's collection items."""
 
@@ -70,7 +85,7 @@ class CollectionListView(LoginRequiredMixin, ListView):
         return context
 
 
-class CollectionDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
+class CollectionDetailView(OwnedCollectionItemMixin, DetailView):
     """Display details of a single collection item."""
 
     model = CollectionItem
@@ -84,11 +99,6 @@ class CollectionDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
             "issue__series",
             "issue__series__publisher",
         )
-
-    def test_func(self):
-        """Only allow the owner to view their collection item."""
-        item = self.get_object()
-        return item.user == self.request.user
 
 
 class CollectionCreateView(LoginRequiredMixin, CreateView):
@@ -120,17 +130,12 @@ class CollectionCreateView(LoginRequiredMixin, CreateView):
         return reverse("user_collection:list")
 
 
-class CollectionUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
+class CollectionUpdateView(OwnedCollectionItemMixin, UpdateView):
     """Update an existing collection item."""
 
     model = CollectionItem
     form_class = CollectionItemForm
     template_name = "user_collection/collection_form.html"
-
-    def test_func(self):
-        """Only allow the owner to edit their collection item."""
-        item = self.get_object()
-        return item.user == self.request.user
 
     def get_form_kwargs(self):
         """Pass the current user to the form for validation."""
@@ -152,18 +157,13 @@ class CollectionUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
         return reverse("user_collection:detail", kwargs={"pk": self.object.pk})
 
 
-class CollectionDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
+class CollectionDeleteView(OwnedCollectionItemMixin, DeleteView):
     """Delete a collection item."""
 
     model = CollectionItem
     template_name = "user_collection/collection_confirm_delete.html"
     context_object_name = "item"
     success_url = reverse_lazy("user_collection:list")
-
-    def test_func(self):
-        """Only allow the owner to delete their collection item."""
-        item = self.get_object()
-        return item.user == self.request.user
 
     def form_valid(self, form):
         messages.success(self.request, _("Item removed from your collection."))
@@ -263,7 +263,7 @@ def update_rating(request, pk):
     if action is not None:
         kind, rating = action
         item.rating = rating if kind == "set" else None
-        item.save(update_fields=["rating"])
+        item.save(update_fields=["rating", "modified"])
 
     # Return the updated star rating partial
     return render(
@@ -298,12 +298,6 @@ class MissingIssuesListView(LoginRequiredMixin, ListView):
             .select_related("publisher", "series_type", "imprint")
             .order_by("-missing_count", "sort_name")
         )
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        # Add total count of series with missing issues
-        context["series_with_missing_count"] = self.get_queryset().count()
-        return context
 
 
 class MissingIssuesDetailView(LoginRequiredMixin, ListView):
@@ -387,33 +381,36 @@ class ReadingHistoryListView(LoginRequiredMixin, ListView):
         )
 
 
+def _parse_read_date(value):
+    """Return the submitted read date as an aware datetime, or ``None`` for "now".
+
+    Accepts Bulma Calendar's ``yyyy-MM-dd HH:mm`` and anything ``parse_datetime``
+    understands; a blank or unparseable value falls back to ``None``. Naive values
+    are taken to be in the current time zone.
+    """
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%d %H:%M")
+    except ValueError:
+        try:
+            parsed = parse_datetime(value)
+        except ValueError:
+            return None
+        if parsed is None:
+            return None
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed)
+    return parsed
+
+
 @login_required
 @require_POST
 def add_read_date(request, pk):
     """HTMX view to add a new read date to a collection item."""
     item = get_object_or_404(CollectionItem, pk=pk, user=request.user)
-
-    read_date_str = request.POST.get("read_date", "").strip()
-    if read_date_str:
-        try:
-            # Try parsing Bulma Calendar format (yyyy-MM-dd HH:mm)
-            read_date = datetime.strptime(read_date_str, "%Y-%m-%d %H:%M")
-            # Make it timezone-aware
-            read_date = timezone.make_aware(read_date)
-            item.add_read_date(read_date)
-        except ValueError:
-            # Fall back to Django's parse_datetime for other formats
-            try:
-                read_date = parse_datetime(read_date_str)
-                if read_date:
-                    item.add_read_date(read_date)
-                else:
-                    item.add_read_date()  # Invalid format, use current time
-            except ValueError, TypeError:
-                item.add_read_date()  # Use current time on error
-    else:
-        item.add_read_date()  # Use current time if empty
-
+    item.add_read_date(_parse_read_date(request.POST.get("read_date", "")))
     return render(request, "user_collection/partials/read_dates_list.html", {"item": item})
 
 
@@ -423,18 +420,5 @@ def delete_read_date(request, pk, read_date_pk):
     """HTMX view to delete a specific read date."""
     item = get_object_or_404(CollectionItem, pk=pk, user=request.user)
     read_date = get_object_or_404(ReadDate, pk=read_date_pk, collection_item=item)
-
-    read_date.delete()
-
-    # Update backward compatibility fields
-    latest = item.get_latest_read_date()
-    if latest:
-        item.is_read = True
-        item.date_read = latest
-        item.save(update_fields=["is_read", "date_read"])
-    else:
-        item.is_read = False
-        item.date_read = None
-        item.save(update_fields=["is_read", "date_read"])
-
+    item.remove_read_date(read_date)
     return render(request, "user_collection/partials/read_dates_list.html", {"item": item})

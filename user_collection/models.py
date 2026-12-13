@@ -163,16 +163,29 @@ class CollectionItem(models.Model):
         return latest.read_date if latest else None
 
     def add_read_date(self, read_date=None):
-        """Add a new read date entry and sync backward compatibility fields."""
+        """Add a new read date entry and sync backward compatibility fields.
+
+        ``date_read`` only moves forward: adding a read older than the latest one
+        (e.g. a backdated entry) records it without changing ``date_read``.
+        """
         if read_date is None:
             read_date = timezone.now()
 
         ReadDate.objects.create(collection_item=self, read_date=read_date)
 
-        # Update backward compatibility fields
         self.is_read = True
-        self.date_read = read_date
-        self.save(update_fields=["is_read", "date_read"])
+        if self.date_read is None or read_date > self.date_read:
+            self.date_read = read_date
+        # ``modified`` must be listed: auto_now is skipped when update_fields omits it.
+        self.save(update_fields=["is_read", "date_read", "modified"])
+
+    def remove_read_date(self, read_date):
+        """Delete ``read_date`` and resync ``is_read``/``date_read`` from the reads left."""
+        read_date.delete()
+
+        self.date_read = self.get_latest_read_date()
+        self.is_read = self.date_read is not None
+        self.save(update_fields=["is_read", "date_read", "modified"])
 
 
 class ReadDate(models.Model):

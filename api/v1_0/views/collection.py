@@ -286,7 +286,7 @@ class CollectionViewSet(
         # Update rating if provided
         if rating is not None:
             collection_item.rating = rating
-            collection_item.save(update_fields=["rating"])
+            collection_item.save(update_fields=["rating", "modified"])
 
         # Return appropriate status code and response
         response_serializer = ScrobbleResponseSerializer(
