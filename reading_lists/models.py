@@ -312,10 +312,8 @@ class ReadingListRating(AbstractRating):
     )
 
     class Meta:
+        # Its unique index also serves lookups by list and user, so no separate index.
         unique_together = ["reading_list", "user"]
-        indexes = [
-            models.Index(fields=["reading_list", "user"]),
-        ]
 
     def __str__(self) -> str:
         return f"{self.user.username} - {self.reading_list.name}: {self.rating}"
