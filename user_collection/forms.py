@@ -92,19 +92,32 @@ class CollectionItemForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
     def clean_issue(self):
-        """Validate that the issue isn't already in the user's collection."""
+        """Validate that the issue isn't already in the user's collection.
+
+        On an update the item itself is excluded, so keeping its issue is fine but
+        switching to another issue the user already owns is rejected.
+        """
         issue = self.cleaned_data.get("issue")
-
-        # Only validate on create (not update)
-        if (
-            not self.instance.pk
-            and self.user
-            and issue
-            and CollectionItem.objects.filter(user=self.user, issue=issue).exists()
-        ):
-            raise forms.ValidationError(_("This issue is already in your collection."))
-
+        if self.user and issue:
+            duplicates = CollectionItem.objects.filter(user=self.user, issue=issue)
+            if self.instance.pk:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                raise forms.ValidationError(_("This issue is already in your collection."))
         return issue
+
+    def clean_is_read(self):
+        """Refuse to mark an item unread while it still has read dates.
+
+        Read dates are the record of reads, so they're managed on the detail page;
+        unticking the box here would otherwise contradict them.
+        """
+        is_read = self.cleaned_data.get("is_read")
+        if not is_read and self.instance.pk and self.instance.read_dates.exists():
+            raise forms.ValidationError(
+                _("This item has read dates. Remove them on its detail page to mark it as unread.")
+            )
+        return is_read
 
 
 class AddIssuesFromSeriesForm(forms.Form):

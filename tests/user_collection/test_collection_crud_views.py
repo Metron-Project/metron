@@ -499,3 +499,67 @@ class TestCollectionPagination:
         assert resp.context["is_paginated"] is True
         assert len(resp.context["collection_items"]) == 5  # Remaining items
         assert resp.context["page_obj"].number == 2
+
+
+class TestCollectionFormMessagesAndReadDates:
+    """Success messages and the read date recorded when the form marks an item read."""
+
+    @staticmethod
+    def _messages(resp):
+        return [str(m) for m in resp.wsgi_request._messages]
+
+    def test_create_shows_success_message(
+        self, client, collection_user, collection_issue_1, test_password
+    ):
+        client.login(username=collection_user.username, password=test_password)
+
+        resp = client.post(
+            reverse("user_collection:create"),
+            {"issue": collection_issue_1.pk, "quantity": 1, "book_format": "PRINT"},
+        )
+
+        assert resp.status_code == HTTP_302_FOUND
+        assert resp.url == reverse("user_collection:list")
+        assert self._messages(resp) == ["Item added to your collection!"]
+
+    def test_update_shows_success_message(
+        self, client, collection_user, collection_item, test_password
+    ):
+        client.login(username=collection_user.username, password=test_password)
+
+        resp = client.post(
+            reverse("user_collection:update", kwargs={"pk": collection_item.pk}),
+            {"issue": collection_item.issue.pk, "quantity": 2, "book_format": "PRINT"},
+        )
+
+        assert resp.url == reverse("user_collection:detail", kwargs={"pk": collection_item.pk})
+        assert self._messages(resp) == ["Collection item updated!"]
+
+    def test_delete_shows_success_message(
+        self, client, collection_user, collection_item, test_password
+    ):
+        client.login(username=collection_user.username, password=test_password)
+
+        resp = client.post(reverse("user_collection:delete", kwargs={"pk": collection_item.pk}))
+
+        assert resp.url == reverse("user_collection:list")
+        assert self._messages(resp) == ["Item removed from your collection."]
+        assert not CollectionItem.objects.filter(pk=collection_item.pk).exists()
+
+    def test_update_of_read_item_does_not_add_another_read_date(
+        self, client, collection_user, collection_item, test_password
+    ):
+        collection_item.add_read_date(datetime(2024, 6, 15, 12, 0, tzinfo=UTC))
+        client.login(username=collection_user.username, password=test_password)
+
+        client.post(
+            reverse("user_collection:update", kwargs={"pk": collection_item.pk}),
+            {
+                "issue": collection_item.issue.pk,
+                "quantity": 1,
+                "book_format": "PRINT",
+                "is_read": True,
+            },
+        )
+
+        assert collection_item.read_dates.count() == 1

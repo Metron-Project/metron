@@ -3,6 +3,7 @@ from datetime import datetime
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.contrib.messages.views import SuccessMessageMixin
 from django.db import models
 from django.db.models import Count, F
 from django.db.models.functions import TruncDate
@@ -10,7 +11,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.utils.translation import gettext as _, ngettext
+from django.utils.translation import gettext as _, gettext_lazy, ngettext
 from django.views.decorators.http import require_POST
 from django.views.generic import (
     CreateView,
@@ -30,8 +31,28 @@ from comicsdb.views.issue_list_helpers import issues_in_publication_order
 from comicsdb.views.ratings import parse_rating_action
 from user_collection.forms import AddIssuesFromSeriesForm, CollectionItemForm
 from user_collection.models import GRADE_CHOICES, CollectionItem, ReadDate
-from user_collection.services import add_issues_to_collection
+from user_collection.services import (
+    add_issues_to_collection,
+    missing_issues_in_series,
+    series_with_missing_issues,
+    with_issue_counts,
+)
 from user_collection.stats import collection_charts, collection_summary, top_series
+
+
+class OwnedCollectionItemMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """Restrict a single-item view to the item's owner (403 for anyone else).
+
+    The object is cached so the permission check and the view share one query.
+    """
+
+    def get_object(self, queryset=None):
+        if not hasattr(self, "_owned_object"):
+            self._owned_object = super().get_object(queryset)
+        return self._owned_object
+
+    def test_func(self):
+        return self.get_object().user_id == self.request.user.id
 
 
 class CollectionListView(LoginRequiredMixin, ListView):
@@ -50,7 +71,7 @@ class CollectionListView(LoginRequiredMixin, ListView):
                 "issue__series__publisher",
                 "issue__series__imprint",
             )
-            .order_by("issue__series__sort_name", "issue__cover_date")
+            .order_by("issue__series__sort_name", "issue__cover_date", "pk")
         )
         # Apply filters
         filtered = CollectionViewFilter(self.request.GET, queryset=queryset)
@@ -64,13 +85,13 @@ class CollectionListView(LoginRequiredMixin, ListView):
         context["book_formats"] = CollectionItem.BookFormat.choices
         context["grade_choices"] = GRADE_CHOICES
         context["grading_companies"] = CollectionItem.GradingCompany.choices
-        context["rating_choices"] = [(i, i) for i in range(1, 6)]
+        context["rating_choices"] = CollectionItem._meta.get_field("rating").choices
         # Check if any filters are active (excluding page parameter)
         context["has_active_filters"] = any(key != "page" for key in self.request.GET)
         return context
 
 
-class CollectionDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
+class CollectionDetailView(OwnedCollectionItemMixin, DetailView):
     """Display details of a single collection item."""
 
     model = CollectionItem
@@ -85,89 +106,63 @@ class CollectionDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
             "issue__series__publisher",
         )
 
-    def test_func(self):
-        """Only allow the owner to view their collection item."""
-        item = self.get_object()
-        return item.user == self.request.user
+
+class CollectionItemFormMixin(SuccessMessageMixin):
+    """Shared setup for the create and update views' collection item form."""
+
+    model = CollectionItem
+    form_class = CollectionItemForm
+    template_name = "user_collection/collection_form.html"
+
+    def get_form_kwargs(self):
+        """Pass the current user to the form, which rejects issues already collected."""
+        return {**super().get_form_kwargs(), "user": self.request.user}
+
+    def form_valid(self, form):
+        if not form.instance.is_read:
+            # Only reachable without read dates (see clean_is_read), so any
+            # date_read left over is stale.
+            form.instance.date_read = None
+        response = super().form_valid(form)
+        # Newly marking an item read records a read date, unless it has one. Items
+        # already read without dates (e.g. bulk-added as read) keep having none.
+        if (
+            self.object.is_read
+            and "is_read" in form.changed_data
+            and not self.object.read_dates.exists()
+        ):
+            self.object.add_read_date()
+        return response
 
 
-class CollectionCreateView(LoginRequiredMixin, CreateView):
+class CollectionCreateView(LoginRequiredMixin, CollectionItemFormMixin, CreateView):
     """Create a new collection item."""
 
-    model = CollectionItem
-    form_class = CollectionItemForm
-    template_name = "user_collection/collection_form.html"
-
-    def get_form_kwargs(self):
-        """Pass the current user to the form for validation."""
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        return kwargs
+    success_url = reverse_lazy("user_collection:list")
+    success_message = gettext_lazy("Item added to your collection!")
 
     def form_valid(self, form):
-        """Set the user to the current user before saving."""
         form.instance.user = self.request.user
-        response = super().form_valid(form)
-
-        # If is_read is checked and there are no read dates, add one
-        if form.instance.is_read and not form.instance.read_dates.exists():
-            form.instance.add_read_date()
-
-        messages.success(self.request, _("Item added to your collection!"))
-        return response
-
-    def get_success_url(self):
-        return reverse("user_collection:list")
+        return super().form_valid(form)
 
 
-class CollectionUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
+class CollectionUpdateView(OwnedCollectionItemMixin, CollectionItemFormMixin, UpdateView):
     """Update an existing collection item."""
 
-    model = CollectionItem
-    form_class = CollectionItemForm
-    template_name = "user_collection/collection_form.html"
-
-    def test_func(self):
-        """Only allow the owner to edit their collection item."""
-        item = self.get_object()
-        return item.user == self.request.user
-
-    def get_form_kwargs(self):
-        """Pass the current user to the form for validation."""
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        return kwargs
-
-    def form_valid(self, form):
-        response = super().form_valid(form)
-
-        # If is_read is checked and there are no read dates, add one
-        if form.instance.is_read and not form.instance.read_dates.exists():
-            form.instance.add_read_date()
-
-        messages.success(self.request, _("Collection item updated!"))
-        return response
+    success_message = gettext_lazy("Collection item updated!")
 
     def get_success_url(self):
         return reverse("user_collection:detail", kwargs={"pk": self.object.pk})
 
 
-class CollectionDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
+class CollectionDeleteView(OwnedCollectionItemMixin, SuccessMessageMixin, DeleteView):
     """Delete a collection item."""
 
     model = CollectionItem
     template_name = "user_collection/collection_confirm_delete.html"
     context_object_name = "item"
     success_url = reverse_lazy("user_collection:list")
-
-    def test_func(self):
-        """Only allow the owner to delete their collection item."""
-        item = self.get_object()
-        return item.user == self.request.user
-
-    def form_valid(self, form):
-        messages.success(self.request, _("Item removed from your collection."))
-        return super().form_valid(form)
+    success_message = gettext_lazy("Item removed from your collection.")
 
 
 class CollectionStatsView(LoginRequiredMixin, TemplateView):
@@ -263,7 +258,7 @@ def update_rating(request, pk):
     if action is not None:
         kind, rating = action
         item.rating = rating if kind == "set" else None
-        item.save(update_fields=["rating"])
+        item.save(update_fields=["rating", "modified"])
 
     # Return the updated star rating partial
     return render(
@@ -282,28 +277,7 @@ class MissingIssuesListView(LoginRequiredMixin, ListView):
     paginate_by = 50
 
     def get_queryset(self):
-        user = self.request.user
-
-        # Annotate all series with total and owned issue counts
-        # Then filter to only show series with missing issues
-        return (
-            Series.objects.annotate(
-                total_issues=Count("issues", distinct=True),
-                owned_issues=Count(
-                    "issues", filter=models.Q(issues__in_collections__user=user), distinct=True
-                ),
-            )
-            .annotate(missing_count=F("total_issues") - F("owned_issues"))
-            .filter(owned_issues__gt=0, missing_count__gt=0)
-            .select_related("publisher", "series_type", "imprint")
-            .order_by("-missing_count", "sort_name")
-        )
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        # Add total count of series with missing issues
-        context["series_with_missing_count"] = self.get_queryset().count()
-        return context
+        return series_with_missing_issues(self.request.user)
 
 
 class MissingIssuesDetailView(LoginRequiredMixin, ListView):
@@ -315,49 +289,31 @@ class MissingIssuesDetailView(LoginRequiredMixin, ListView):
     paginate_by = 50
 
     def get_queryset(self):
-        user = self.request.user
-        series_id = self.kwargs["series_id"]
-
-        # Get user's owned issue IDs for this series
-        owned_issue_ids = CollectionItem.objects.filter(
-            user=user, issue__series_id=series_id
-        ).values_list("issue_id", flat=True)
-
-        # Get all issues from series that user doesn't own
-        return (
-            Issue.objects.filter(series_id=series_id)
-            .exclude(id__in=owned_issue_ids)
-            .select_related("series", "series__publisher", "series__series_type")
-            .order_by("cover_date", "number")
+        # Fetched first so an unknown series is a 404 before any issue is queried.
+        self.series = get_object_or_404(
+            with_issue_counts(
+                Series.objects.select_related("publisher", "series_type", "imprint"),
+                self.request.user,
+            ),
+            id=self.kwargs["series_id"],
         )
+        return missing_issues_in_series(self.request.user, self.series.id)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        series_id = self.kwargs["series_id"]
-        user = self.request.user
-
-        # Get series object with related data
-        series = get_object_or_404(
-            Series.objects.select_related("publisher", "series_type", "imprint"),
-            id=series_id,
+        series = self.series
+        completion_pct = (
+            series.owned_issues / series.total_issues * 100 if series.total_issues else 0
         )
-
-        # Calculate ownership stats
-        total_issues = series.issues.count()
-        owned_issues = CollectionItem.objects.filter(user=user, issue__series=series).count()
-        missing_count = total_issues - owned_issues
-        completion_pct = (owned_issues / total_issues * 100) if total_issues > 0 else 0
-
         context.update(
             {
                 "series": series,
-                "total_issues": total_issues,
-                "owned_issues": owned_issues,
-                "missing_count": missing_count,
+                "total_issues": series.total_issues,
+                "owned_issues": series.owned_issues,
+                "missing_count": series.missing_count,
                 "completion_percentage": round(completion_pct, 1),
             }
         )
-
         return context
 
 
@@ -383,8 +339,32 @@ class ReadingHistoryListView(LoginRequiredMixin, ListView):
                     filter=models.Q(read_dates__read_date__date=TruncDate(F("date_read"))),
                 )
             )
-            .order_by("-date_read", "-modified")
+            .order_by("-date_read", "-modified", "-pk")
         )
+
+
+def _parse_read_date(value):
+    """Return the submitted read date as an aware datetime, or ``None`` for "now".
+
+    Accepts Bulma Calendar's ``yyyy-MM-dd HH:mm`` and anything ``parse_datetime``
+    understands; a blank or unparseable value falls back to ``None``. Naive values
+    are taken to be in the current time zone.
+    """
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%d %H:%M")
+    except ValueError:
+        try:
+            parsed = parse_datetime(value)
+        except ValueError:
+            return None
+        if parsed is None:
+            return None
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed)
+    return parsed
 
 
 @login_required
@@ -392,28 +372,7 @@ class ReadingHistoryListView(LoginRequiredMixin, ListView):
 def add_read_date(request, pk):
     """HTMX view to add a new read date to a collection item."""
     item = get_object_or_404(CollectionItem, pk=pk, user=request.user)
-
-    read_date_str = request.POST.get("read_date", "").strip()
-    if read_date_str:
-        try:
-            # Try parsing Bulma Calendar format (yyyy-MM-dd HH:mm)
-            read_date = datetime.strptime(read_date_str, "%Y-%m-%d %H:%M")
-            # Make it timezone-aware
-            read_date = timezone.make_aware(read_date)
-            item.add_read_date(read_date)
-        except ValueError:
-            # Fall back to Django's parse_datetime for other formats
-            try:
-                read_date = parse_datetime(read_date_str)
-                if read_date:
-                    item.add_read_date(read_date)
-                else:
-                    item.add_read_date()  # Invalid format, use current time
-            except ValueError, TypeError:
-                item.add_read_date()  # Use current time on error
-    else:
-        item.add_read_date()  # Use current time if empty
-
+    item.add_read_date(_parse_read_date(request.POST.get("read_date", "")))
     return render(request, "user_collection/partials/read_dates_list.html", {"item": item})
 
 
@@ -423,18 +382,5 @@ def delete_read_date(request, pk, read_date_pk):
     """HTMX view to delete a specific read date."""
     item = get_object_or_404(CollectionItem, pk=pk, user=request.user)
     read_date = get_object_or_404(ReadDate, pk=read_date_pk, collection_item=item)
-
-    read_date.delete()
-
-    # Update backward compatibility fields
-    latest = item.get_latest_read_date()
-    if latest:
-        item.is_read = True
-        item.date_read = latest
-        item.save(update_fields=["is_read", "date_read"])
-    else:
-        item.is_read = False
-        item.date_read = None
-        item.save(update_fields=["is_read", "date_read"])
-
+    item.remove_read_date(read_date)
     return render(request, "user_collection/partials/read_dates_list.html", {"item": item})

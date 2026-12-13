@@ -1,10 +1,9 @@
-from django.db import models
-from django.db.models import Count, F
 from django.utils import timezone
 from djmoney.money import Money
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -22,6 +21,7 @@ from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveMode
 from comicsdb.filters.collection import CollectionFilter
 from comicsdb.models import Issue, Series
 from user_collection.models import CollectionItem
+from user_collection.services import missing_issues_in_series, series_with_missing_issues
 from user_collection.stats import collection_summary
 
 
@@ -72,6 +72,7 @@ class CollectionViewSet(
             CollectionItem.objects.filter(user=self.request.user)
             .select_related("issue__series__series_type", "issue__series__publisher")
             .prefetch_related("read_dates")
+            .order_by("issue__series__sort_name", "issue__cover_date", "pk")
         )
 
     @extend_schema(
@@ -160,22 +161,7 @@ class CollectionViewSet(
     @action(detail=False, methods=["get"])
     def missing_series(self, request):
         """Return series where the user has some issues but is missing others."""
-        user = request.user
-
-        # Annotate all series with total and owned issue counts
-        # Then filter to only show series with missing issues
-        queryset = (
-            Series.objects.annotate(
-                total_issues=Count("issues", distinct=True),
-                owned_issues=Count(
-                    "issues", filter=models.Q(issues__in_collections__user=user), distinct=True
-                ),
-            )
-            .annotate(missing_count=F("total_issues") - F("owned_issues"))
-            .filter(owned_issues__gt=0, missing_count__gt=0)
-            .select_related("publisher", "series_type", "imprint")
-            .order_by("-missing_count", "sort_name")
-        )
+        queryset = series_with_missing_issues(request.user)
 
         page = self.paginate_queryset(queryset)
         if page is not None:
@@ -186,7 +172,7 @@ class CollectionViewSet(
         return Response(serializer.data)
 
     @extend_schema(
-        responses={200: MissingIssueSerializer(many=True)},
+        responses={200: MissingIssueSerializer(many=True), 404: {"type": "object"}},
         parameters=[
             OpenApiParameter(
                 name="series_id",
@@ -197,23 +183,12 @@ class CollectionViewSet(
         ],
         filters=False,
     )
-    @action(detail=False, methods=["get"], url_path="missing_issues/(?P<series_id>[^/.]+)")
+    @action(detail=False, methods=["get"], url_path=r"missing_issues/(?P<series_id>\d+)")
     def missing_issues(self, request, series_id=None):
-        """Return specific missing issues for a series."""
-        user = request.user
-
-        # Get user's owned issue IDs for this series
-        owned_issue_ids = CollectionItem.objects.filter(
-            user=user, issue__series_id=series_id
-        ).values_list("issue_id", flat=True)
-
-        # Get all issues from series that user doesn't own
-        queryset = (
-            Issue.objects.filter(series_id=series_id)
-            .exclude(id__in=owned_issue_ids)
-            .select_related("series", "series__publisher", "series__series_type")
-            .order_by("cover_date", "number")
-        )
+        """Return specific missing issues for a series (404 if there's no such series)."""
+        if not Series.objects.filter(pk=series_id).exists():
+            raise NotFound(f"Series with id {series_id} not found.")
+        queryset = missing_issues_in_series(request.user, series_id)
 
         page = self.paginate_queryset(queryset)
         if page is not None:
@@ -286,7 +261,7 @@ class CollectionViewSet(
         # Update rating if provided
         if rating is not None:
             collection_item.rating = rating
-            collection_item.save(update_fields=["rating"])
+            collection_item.save(update_fields=["rating", "modified"])
 
         # Return appropriate status code and response
         response_serializer = ScrobbleResponseSerializer(
