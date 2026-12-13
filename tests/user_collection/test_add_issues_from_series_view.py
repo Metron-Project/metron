@@ -491,22 +491,6 @@ class TestAddIssuesFromSeriesView:
         assert item.book_format == CollectionItem.BookFormat.BOTH
         assert item.is_read is True
 
-    def _create_issues(self, collection_issue_1, collection_user, numbers, store_dates=None):
-        """Create issues numbered ``numbers`` sharing collection_issue_1's cover date."""
-        store_dates = store_dates or {}
-        return {
-            number: Issue.objects.create(
-                series=collection_issue_1.series,
-                number=number,
-                slug=f"test-series-2023-{number}",
-                cover_date=collection_issue_1.cover_date,
-                store_date=store_dates.get(number),
-                edited_by=collection_user,
-                created_by=collection_user,
-            )
-            for number in numbers
-        }
-
     def _post_range(self, client, collection_user, test_password, series, start, end):
         client.login(username=collection_user.username, password=test_password)
         data = {
@@ -515,43 +499,61 @@ class TestAddIssuesFromSeriesView:
             "start_number": start,
             "end_number": end,
         }
-        resp = client.post(reverse("user_collection:add-from-series"), data)
-        assert resp.status_code == HTTP_302_FOUND
-        return set(
-            CollectionItem.objects.filter(user=collection_user).values_list(
-                "issue__number", flat=True
-            )
-        )
+        return client.post(reverse("user_collection:add-from-series"), data, follow=True)
+
+    def _added_numbers(self, user):
+        return set(CollectionItem.objects.filter(user=user).values_list("issue__number", flat=True))
 
     def test_add_range_compares_issue_numbers_numerically(
-        self, client, collection_user, collection_issue_1, test_password
+        self, client, collection_user, collection_series, create_collection_issue, test_password
     ):
         """#9-#11 sharing a cover date: as text they would sort 10, 11, 9."""
-        self._create_issues(collection_issue_1, collection_user, ["9", "10", "11", "12"])
+        for number in ["9", "10", "11", "12"]:
+            create_collection_issue(number)
 
-        added = self._post_range(
-            client, collection_user, test_password, collection_issue_1.series, "9", "11"
-        )
+        self._post_range(client, collection_user, test_password, collection_series, "9", "11")
 
-        assert added == {"9", "10", "11"}
+        assert self._added_numbers(collection_user) == {"9", "10", "11"}
 
     def test_add_range_when_end_issue_released_before_start_issue(
-        self, client, collection_user, collection_issue_1, test_password
+        self, client, collection_user, collection_series, create_collection_issue, test_password
     ):
         """The range is chosen by number, even if the end issue came out first."""
-        self._create_issues(
-            collection_issue_1,
-            collection_user,
-            ["9", "10", "11"],
-            store_dates={
-                "9": date(2023, 3, 1),
-                "10": date(2023, 2, 1),
-                "11": date(2023, 1, 1),
-            },
+        create_collection_issue("9", store_date=date(2023, 3, 1))
+        create_collection_issue("10", store_date=date(2023, 2, 1))
+        create_collection_issue("11", store_date=date(2023, 1, 1))
+
+        self._post_range(client, collection_user, test_password, collection_series, "9", "10")
+
+        assert self._added_numbers(collection_user) == {"9", "10"}
+
+    def test_add_reversed_range_is_rejected(
+        self, client, collection_user, collection_series, create_collection_issue, test_password
+    ):
+        """A start number greater than the end number is a form error."""
+        for number in ["5", "10"]:
+            create_collection_issue(number)
+
+        resp = self._post_range(
+            client, collection_user, test_password, collection_series, "10", "5"
         )
 
-        added = self._post_range(
-            client, collection_user, test_password, collection_issue_1.series, "9", "10"
+        assert resp.status_code == HTTP_200_OK
+        assert resp.context["form"].non_field_errors() == [
+            "The start issue number must not be greater than the end issue number."
+        ]
+        assert not CollectionItem.objects.filter(user=collection_user).exists()
+
+    def test_add_range_matching_nothing_says_so(
+        self, client, collection_user, collection_series, create_collection_issue, test_password
+    ):
+        """An empty range is not reported as issues already in the collection."""
+        create_collection_issue("1")
+
+        resp = self._post_range(
+            client, collection_user, test_password, collection_series, "#9", "#11"
         )
 
-        assert added == {"9", "10"}
+        texts = [str(message) for message in resp.context["messages"]]
+        assert texts == [f"No issues from {collection_series} match that range."]
+        assert not CollectionItem.objects.filter(user=collection_user).exists()

@@ -233,6 +233,13 @@ class AddIssuesFromSeriesView(LoginRequiredMixin, FormView):
         else:
             issues_to_add = issues_in_publication_order(issues)
 
+        if not issues_to_add:
+            messages.info(
+                self.request,
+                _("No issues from %(series)s match that range.") % {"series": series},
+            )
+            return super().form_valid(form)
+
         added_count, skipped_count = add_issues_to_collection(
             self.request.user,
             issues_to_add,

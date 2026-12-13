@@ -226,6 +226,13 @@ class AddIssuesFromSeriesView(
         else:
             issues_to_add = issues_in_publication_order(series.issues)
 
+        if not issues_to_add:
+            messages.info(
+                self.request,
+                _("No issues from %(series)s match that range.") % {"series": series},
+            )
+            return redirect(self.get_success_url())
+
         try:
             added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
         except MissingIssuesError:

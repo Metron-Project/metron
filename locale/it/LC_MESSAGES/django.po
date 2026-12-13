@@ -4247,6 +4247,12 @@ msgstr "Aggiungi albi"
 msgid "Please specify at least a start or end issue number for the range."
 msgstr "Specifica almeno un numero di albo iniziale o finale per l'intervallo."
 
+msgid "The start issue number must not be greater than the end issue number."
+msgstr "Il numero iniziale non può essere maggiore del numero finale."
+
+msgid "No issues from %(series)s match that range."
+msgstr "Nessun albo di %(series)s corrisponde a questo intervallo."
+
 #: reading_lists/forms.py:200
 msgid "Search for a story arc..."
 msgstr "Cerca un arco narrativo..."

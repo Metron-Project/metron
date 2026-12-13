@@ -1,9 +1,11 @@
-"""Shared helpers for issue list views: result sorting, active-filter chips and
-issue-number range filtering.
+"""Shared helpers for issue lists: result sorting, active-filter chips, issue-number
+ranges and publication order.
 
-Kept in its own module so the four issue list views
-(IssueList, WeekList, NextWeekList, FutureList) can share one definition and the
-diff to ``views/issue.py`` stays small. No new dependencies.
+Sorting and filter chips are shared by the four issue list views (IssueList,
+WeekList, NextWeekList, FutureList). Publication order and range selection
+(``issues_in_publication_order``) are shared by the bulk-add views of reading lists
+(``reading_lists/views/items.py``) and the collection (``user_collection/views.py``),
+and ``is_reversed_range`` by their forms.
 """
 
 import re
@@ -145,6 +147,15 @@ NUMERIC_ISSUE_NUMBER = Case(
 )
 
 
+def is_reversed_range(start, end):
+    """Return whether numeric bounds ``start`` and ``end`` are given in reverse order."""
+    if not (start and end):
+        return False
+    if not all(re.fullmatch(ISSUE_NUMBER_PATTERN, bound) for bound in (start, end)):
+        return False
+    return Decimal(start) > Decimal(end)
+
+
 def issues_in_publication_order(issues, start=None, end=None):
     """Return ``issues`` (a queryset) in publication order, optionally limited to a range.
 
@@ -174,6 +185,8 @@ def issues_in_range(issues, start, end):
 
     Numeric bounds are compared by value; a non-numeric bound falls back to matching
     the issue number label in the given order.
+    Issue numbers are unique within a series, so each number in the range matches
+    at most one issue.
     """
     if any(bound and not re.fullmatch(ISSUE_NUMBER_PATTERN, bound) for bound in (start, end)):
         return filter_issues_by_number_range(issues, start, end)
