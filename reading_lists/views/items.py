@@ -1,5 +1,9 @@
 """Views that add issues to, or remove them from, a reading list."""
 
+import re
+from itertools import groupby
+from operator import attrgetter
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
@@ -28,13 +32,34 @@ from reading_lists.services import (
 )
 from reading_lists.views.mixins import ManageReadingListMixin
 
-PUBLICATION_ORDER = (
-    "cover_date",
-    "store_date",
-    Case(When(number__regex=r"^-?[0-9]+(\.[0-9]+)?$", then=Cast("number", DecimalField()))),
-    "number",
-    "pk",
+ISSUE_NUMBER_PATTERN = r"^-?[0-9]+(\.[0-9]+)?$"
+NUMERIC_ISSUE_NUMBER = Case(
+    When(number__regex=ISSUE_NUMBER_PATTERN, then=Cast("number", DecimalField()))
 )
+
+
+def issues_in_publication_order(issues):
+    issues = issues.order_by("cover_date", NUMERIC_ISSUE_NUMBER, "number", "pk")
+    ordered = []
+    for _cover_date, issues_on_date in groupby(issues, key=attrgetter("cover_date")):
+        # Keep undated issues in their number positions and sort the rest by release.
+        group = list(issues_on_date)
+        dated = sorted((issue for issue in group if issue.store_date), key=attrgetter("store_date"))
+        releases = iter(dated)
+        ordered.extend(next(releases) if issue.store_date else issue for issue in group)
+    return ordered
+
+
+def issues_in_range(issues, start, end):
+    if any(bound and not re.fullmatch(ISSUE_NUMBER_PATTERN, bound) for bound in (start, end)):
+        return filter_issues_by_number_range(issues_in_publication_order(issues), start, end)
+
+    issues = issues.alias(numeric_number=NUMERIC_ISSUE_NUMBER)
+    if start:
+        issues = issues.filter(numeric_number__gte=start)
+    if end:
+        issues = issues.filter(numeric_number__lte=end)
+    return issues_in_publication_order(issues)
 
 
 def missing_issues_response(view, form):
@@ -231,11 +256,10 @@ class AddIssuesFromSeriesView(
         end_number = form.cleaned_data.get("end_number")
         position = form.cleaned_data["position"]
 
-        issues_queryset = series.issues.order_by(*PUBLICATION_ORDER)
         if range_type == "range":
-            issues_to_add = filter_issues_by_number_range(issues_queryset, start_number, end_number)
+            issues_to_add = issues_in_range(series.issues, start_number, end_number)
         else:
-            issues_to_add = list(issues_queryset)
+            issues_to_add = issues_in_publication_order(series.issues)
 
         try:
             added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
@@ -282,7 +306,7 @@ class AddIssuesFromArcView(
         arc = form.cleaned_data["arc"]
         position = form.cleaned_data["position"]
 
-        issues_to_add = list(arc.issues.order_by(*PUBLICATION_ORDER))
+        issues_to_add = issues_in_publication_order(arc.issues)
         try:
             added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)
         except MissingIssuesError:
