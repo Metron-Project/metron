@@ -1,5 +1,7 @@
 """Tests for adding a range of issues from a series to a collection."""
 
+from datetime import date
+
 from django.urls import reverse
 
 from comicsdb.models.issue import Issue
@@ -488,3 +490,68 @@ class TestAddIssuesFromSeriesView:
         item = CollectionItem.objects.get(user=collection_user, issue=collection_issue_1)
         assert item.book_format == CollectionItem.BookFormat.BOTH
         assert item.is_read is True
+
+    def _create_issues(self, collection_issue_1, collection_user, numbers, store_dates=None):
+        """Create issues numbered ``numbers`` sharing collection_issue_1's cover date."""
+        store_dates = store_dates or {}
+        return {
+            number: Issue.objects.create(
+                series=collection_issue_1.series,
+                number=number,
+                slug=f"test-series-2023-{number}",
+                cover_date=collection_issue_1.cover_date,
+                store_date=store_dates.get(number),
+                edited_by=collection_user,
+                created_by=collection_user,
+            )
+            for number in numbers
+        }
+
+    def _post_range(self, client, collection_user, test_password, series, start, end):
+        client.login(username=collection_user.username, password=test_password)
+        data = {
+            "series": series.pk,
+            "range_type": "range",
+            "start_number": start,
+            "end_number": end,
+        }
+        resp = client.post(reverse("user_collection:add-from-series"), data)
+        assert resp.status_code == HTTP_302_FOUND
+        return set(
+            CollectionItem.objects.filter(user=collection_user).values_list(
+                "issue__number", flat=True
+            )
+        )
+
+    def test_add_range_compares_issue_numbers_numerically(
+        self, client, collection_user, collection_issue_1, test_password
+    ):
+        """#9-#11 sharing a cover date: as text they would sort 10, 11, 9."""
+        self._create_issues(collection_issue_1, collection_user, ["9", "10", "11", "12"])
+
+        added = self._post_range(
+            client, collection_user, test_password, collection_issue_1.series, "9", "11"
+        )
+
+        assert added == {"9", "10", "11"}
+
+    def test_add_range_when_end_issue_released_before_start_issue(
+        self, client, collection_user, collection_issue_1, test_password
+    ):
+        """The range is chosen by number, even if the end issue came out first."""
+        self._create_issues(
+            collection_issue_1,
+            collection_user,
+            ["9", "10", "11"],
+            store_dates={
+                "9": date(2023, 3, 1),
+                "10": date(2023, 2, 1),
+                "11": date(2023, 1, 1),
+            },
+        )
+
+        added = self._post_range(
+            client, collection_user, test_password, collection_issue_1.series, "9", "10"
+        )
+
+        assert added == {"9", "10"}
