@@ -58,6 +58,8 @@ class CollectionItem(models.Model):
         CustomUser,
         on_delete=models.CASCADE,
         related_name="collection_items",
+        # Covered by the (user, issue) unique constraint, which leads with user.
+        db_index=False,
         help_text=_("The user who owns this collection item"),
     )
     issue = models.ForeignKey(
@@ -137,7 +139,6 @@ class CollectionItem(models.Model):
         ordering = ["user", "issue__series__sort_name", "issue__cover_date"]
         unique_together = ["user", "issue"]
         indexes = [
-            models.Index(fields=["user", "issue"], name="user_issue_idx"),
             models.Index(fields=["user", "purchase_date"], name="user_purchase_date_idx"),
             models.Index(fields=["user", "book_format"], name="user_format_idx"),
             models.Index(fields=["user", "is_read"], name="user_is_read_idx"),
@@ -195,6 +196,8 @@ class ReadDate(models.Model):
         CollectionItem,
         on_delete=models.CASCADE,
         related_name="read_dates",
+        # Covered by collection_read_date_idx, which leads with collection_item.
+        db_index=False,
         help_text=_("The collection item this read date belongs to"),
     )
     read_date = models.DateTimeField(help_text=_("Date and time when the issue was read"))
