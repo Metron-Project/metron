@@ -14,6 +14,23 @@ READING_LIST_EDITOR_GROUP = "reading list editor"
 METRON_USERNAME = "Metron"
 
 
+def is_reading_list_editor(user) -> bool:
+    """Whether ``user`` may manage the Metron account's reading lists.
+
+    True for staff and members of the 'reading list editor' group. The answer is
+    cached on the user object, so the group query runs at most once per request.
+    """
+    if not user.is_authenticated:
+        return False
+    try:
+        return user._is_reading_list_editor
+    except AttributeError:
+        user._is_reading_list_editor = (
+            user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
+        )
+        return user._is_reading_list_editor
+
+
 class ReadingListQuerySet(models.QuerySet):
     """Shared filtering/annotation logic used by multiple reading list views."""
 
@@ -27,13 +44,10 @@ class ReadingListQuerySet(models.QuerySet):
         if not user.is_authenticated:
             return self.filter(is_private=False)
 
-        is_editor = user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
-        if is_editor:
-            metron_user = CustomUser.objects.filter(username=METRON_USERNAME).first()
-            if metron_user:
-                return self.filter(Q(is_private=False) | Q(user=user) | Q(user=metron_user))
-
-        return self.filter(Q(is_private=False) | Q(user=user))
+        visible = Q(is_private=False) | Q(user=user)
+        if is_reading_list_editor(user):
+            visible |= Q(user__username=METRON_USERNAME)
+        return self.filter(visible)
 
     def manageable_by(self, user):
         """Restrict to reading lists the given user is allowed to edit.
@@ -45,8 +59,7 @@ class ReadingListQuerySet(models.QuerySet):
         if not user.is_authenticated:
             return self.none()
 
-        is_editor = user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
-        if is_editor:
+        if is_reading_list_editor(user):
             return self.filter(Q(user=user) | Q(user__username=METRON_USERNAME))
 
         return self.filter(user=user)
@@ -196,6 +209,11 @@ class ReadingList(CommonInfo):
 
     def get_absolute_url(self):
         return reverse("reading-list:detail", args=[self.slug])
+
+    @property
+    def is_owned_by_metron(self) -> bool:
+        """Whether the shared Metron account owns this list."""
+        return self.user.username == METRON_USERNAME
 
     def get_visible_nav(self, user) -> tuple[ReadingList | None, ReadingList | None]:
         """Return (previous, next), with any list ``user`` isn't allowed to see as None.

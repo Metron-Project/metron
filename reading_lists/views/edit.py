@@ -12,7 +12,7 @@ from django.views import View
 from django.views.generic import CreateView, DeleteView, UpdateView
 
 from reading_lists.forms import ReadingListForm
-from reading_lists.models import ReadingList
+from reading_lists.models import METRON_USERNAME, ReadingList
 from reading_lists.services import (
     can_assign_reading_list_to_metron,
     can_manage_reading_list,
@@ -154,7 +154,7 @@ class AssignReadingListToMetronView(
         return can_assign_reading_list_to_metron(self.request.user)
 
     def get(self, request, *args, **kwargs):
-        if self.reading_list.user.username == "Metron":
+        if self.reading_list.is_owned_by_metron:
             return redirect(self.reading_list.get_absolute_url())
         return render(
             request,
@@ -164,7 +164,7 @@ class AssignReadingListToMetronView(
 
     def post(self, request, *args, **kwargs):
         try:
-            metron_user = CustomUser.objects.get(username="Metron")
+            metron_user = CustomUser.objects.get(username=METRON_USERNAME)
         except CustomUser.DoesNotExist:
             messages.error(request, _("The 'Metron' user account does not exist."))
             return redirect(self.reading_list.get_absolute_url())

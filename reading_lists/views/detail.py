@@ -68,7 +68,7 @@ class ReadingListDetailView(DetailView):
         # Check if user can manage this reading list
         if self.request.user.is_authenticated:
             context["is_owner"] = can_manage_reading_list(self.request.user, reading_list)
-            context["can_assign_to_metron"] = reading_list.user.username != "Metron" and (
+            context["can_assign_to_metron"] = not reading_list.is_owned_by_metron and (
                 can_assign_reading_list_to_metron(self.request.user)
             )
         else:

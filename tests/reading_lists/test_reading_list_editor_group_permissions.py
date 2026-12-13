@@ -2,10 +2,11 @@
 
 from datetime import date
 
+from django.contrib.auth.models import AnonymousUser
 from django.urls import reverse
 
 from comicsdb.models.issue import Issue
-from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.models import ReadingList, ReadingListItem, is_reading_list_editor
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
@@ -283,3 +284,35 @@ class TestReadingListEditorGroupPermissions:
         # Attribution should remain unchanged
         assert metron_reading_list.attribution_source == ReadingList.AttributionSource.CBRO
         assert metron_reading_list.attribution_url == "https://example.com/original"
+
+
+class TestIsReadingListEditor:
+    """Tests for the shared is_reading_list_editor() check."""
+
+    def test_anonymous_user_is_not_editor(self):
+        assert not is_reading_list_editor(AnonymousUser())
+
+    def test_regular_user_is_not_editor(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+
+    def test_group_member_is_editor(self, reading_list_editor_user):
+        assert is_reading_list_editor(reading_list_editor_user)
+
+    def test_staff_is_editor(self, admin_user):
+        assert is_reading_list_editor(admin_user)
+
+    def test_group_query_runs_once_per_user_object(
+        self, reading_list_editor_user, django_assert_num_queries
+    ):
+        with django_assert_num_queries(1):
+            assert is_reading_list_editor(reading_list_editor_user)
+            assert is_reading_list_editor(reading_list_editor_user)
+
+    def test_editor_sees_metron_list_without_metron_user_lookup(
+        self, reading_list_editor_user, metron_private_reading_list, django_assert_num_queries
+    ):
+        """visible_to() filters on the owner's username instead of fetching the Metron user."""
+        is_reading_list_editor(reading_list_editor_user)  # warm the cache
+        with django_assert_num_queries(1):
+            visible = list(ReadingList.objects.visible_to(reading_list_editor_user))
+        assert metron_private_reading_list in visible

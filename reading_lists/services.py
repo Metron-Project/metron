@@ -12,7 +12,7 @@ from comicsdb.models.character import Character
 from comicsdb.models.creator import Creator
 from comicsdb.models.credits import ARTIST_ROLE_NAMES, WRITER_ROLE_NAMES, Credits, Role
 from comicsdb.models.issue import Issue
-from reading_lists.models import READING_LIST_EDITOR_GROUP, ReadingList, ReadingListItem
+from reading_lists.models import ReadingList, ReadingListItem, is_reading_list_editor
 
 _ISSUE_TYPE_META = {
     "CORE": (_("Core"), "#3273dc"),
@@ -40,14 +40,9 @@ def can_manage_reading_list(user, reading_list):
     - Staff editing a Metron list
     - Member of 'reading list editor' group editing a Metron list
     """
-    is_owner = reading_list.user == user
-
-    if reading_list.user.username == "Metron":
-        is_staff = user.is_staff
-        is_editor_group = user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
-        return is_owner or is_staff or is_editor_group
-
-    return is_owner
+    if reading_list.user_id == user.pk:
+        return True
+    return reading_list.is_owned_by_metron and is_reading_list_editor(user)
 
 
 def can_assign_reading_list_to_metron(user):
@@ -55,7 +50,7 @@ def can_assign_reading_list_to_metron(user):
 
     Allowed for staff or members of the 'reading list editor' group.
     """
-    return user.is_staff or user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
+    return is_reading_list_editor(user)
 
 
 class MissingIssuesError(Exception):
