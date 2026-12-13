@@ -12,6 +12,7 @@ from reading_lists.models import (
     ReadingListItem,
     is_reading_list_editor,
 )
+from users.models import CustomUser
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
@@ -331,6 +332,30 @@ class TestIsReadingListEditor:
     def test_removing_user_from_group_clears_cached_answer(self, reading_list_editor_user):
         assert is_reading_list_editor(reading_list_editor_user)
         reading_list_editor_user.groups.clear()
+        assert not is_reading_list_editor(reading_list_editor_user)
+
+    def test_adding_user_from_group_side_clears_cached_answer(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+        group, _created = Group.objects.get_or_create(name=READING_LIST_EDITOR_GROUP)
+        group.user_set.add(reading_list_user)
+        assert is_reading_list_editor(reading_list_user)
+
+    def test_change_through_another_copy_of_user_clears_cached_answer(self, reading_list_user):
+        assert not is_reading_list_editor(reading_list_user)
+        group, _created = Group.objects.get_or_create(name=READING_LIST_EDITOR_GROUP)
+        CustomUser.objects.get(pk=reading_list_user.pk).groups.add(group)
+        assert is_reading_list_editor(reading_list_user)
+
+    def test_deleting_group_clears_cached_answer(self, reading_list_editor_user):
+        assert is_reading_list_editor(reading_list_editor_user)
+        Group.objects.get(name=READING_LIST_EDITOR_GROUP).delete()
+        assert not is_reading_list_editor(reading_list_editor_user)
+
+    def test_renaming_group_clears_cached_answer(self, reading_list_editor_user):
+        assert is_reading_list_editor(reading_list_editor_user)
+        group = Group.objects.get(name=READING_LIST_EDITOR_GROUP)
+        group.name = "former reading list editors"
+        group.save()
         assert not is_reading_list_editor(reading_list_editor_user)
 
     def test_staff_flag_is_not_cached(self, reading_list_user):

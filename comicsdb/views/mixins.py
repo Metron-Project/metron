@@ -383,11 +383,12 @@ class LazyLoadMixin(View):
     def get_offset(self):
         """Parse the ``offset`` query parameter; a missing one is 0.
 
+        Like ``int()``, surrounding whitespace and a leading ``+`` are allowed.
         Raises BadRequest (400) for anything but a non-negative integer small
         enough that ``offset + limit`` fits the database's bigint OFFSET/LIMIT.
         Anything else would fail as a 500 when converted or used to slice.
         """
-        raw = self.request.GET.get("offset", "0")
+        raw = self.request.GET.get("offset", "0").strip().removeprefix("+")
         # The length check keeps int() well inside Python's digit limit.
         if not (raw.isascii() and raw.isdigit()) or len(raw) > len(str(MAX_SQL_OFFSET)):
             raise BadRequest(_OFFSET_ERROR)

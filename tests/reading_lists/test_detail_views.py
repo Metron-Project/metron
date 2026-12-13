@@ -235,6 +235,16 @@ class TestReadingListItemsLoadMore:
         resp = client.get(url, {"offset": offset})
         assert resp.status_code == HTTP_400_BAD_REQUEST
 
+    @pytest.mark.parametrize("offset", ["50", " 50 ", "+50"])
+    def test_load_more_accepts_offsets_int_accepts(
+        self, client, reading_list_with_many_issues, offset
+    ):
+        """Surrounding whitespace and a leading + are allowed, as int() allows them."""
+        url = reverse("reading-list:items-load-more", args=[reading_list_with_many_issues.slug])
+        resp = client.get(url, {"offset": offset})
+        assert resp.status_code == HTTP_200_OK
+        assert resp.context["reading_list_items"][0].order == 51
+
     def test_load_more_without_offset_starts_at_beginning(
         self, client, reading_list_with_many_issues
     ):

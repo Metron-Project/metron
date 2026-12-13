@@ -9,7 +9,7 @@ from sorl.thumbnail import ImageField
 
 from comicsdb.models.common import AbstractRating, CommonInfo, pre_save_slug
 from comicsdb.models.issue import Issue
-from reading_lists.signals import EDITOR_GROUP_CACHE_ATTR
+from reading_lists.signals import EDITOR_GROUP_CACHE_ATTR, editor_cache_generation
 from users.models import CustomUser
 
 READING_LIST_EDITOR_GROUP = "reading list editor"
@@ -21,19 +21,21 @@ def is_reading_list_editor(user) -> bool:
 
     True for staff and members of the 'reading list editor' group. Group
     membership is cached on the user object, so the group query runs at most
-    once per request; changing the user's groups through ``user.groups`` clears
-    it (see clear_reading_list_editor_cache).
+    once per request. Any change to group membership, or to the groups
+    themselves, makes the cached value stale (see
+    invalidate_reading_list_editor_cache).
     """
     if not user.is_authenticated:
         return False
     if user.is_staff:
         return True
-    try:
-        return getattr(user, EDITOR_GROUP_CACHE_ATTR)
-    except AttributeError:
-        in_group = user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
-        setattr(user, EDITOR_GROUP_CACHE_ATTR, in_group)
-        return in_group
+    generation = editor_cache_generation()
+    cached = getattr(user, EDITOR_GROUP_CACHE_ATTR, None)
+    if cached is not None and cached[0] == generation:
+        return cached[1]
+    in_group = user.groups.filter(name=READING_LIST_EDITOR_GROUP).exists()
+    setattr(user, EDITOR_GROUP_CACHE_ATTR, (generation, in_group))
+    return in_group
 
 
 class ReadingListQuerySet(models.QuerySet):
