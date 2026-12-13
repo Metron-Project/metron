@@ -76,7 +76,7 @@ class SearchReadingListListView(SearchMixin, ReadingListListView):
     """Search reading lists by name, user, or attribution source."""
 
     def get_search_fields(self):
-        """Search across name, username, and attribution source display text."""
+        """Search across list name, owner username and attribution source code (e.g. CBRO)."""
         return ["name__icontains", "user__username__icontains", "attribution_source__icontains"]
 
     def get_queryset(self):

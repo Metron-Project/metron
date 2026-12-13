@@ -6,6 +6,7 @@ import logging
 import operator
 from functools import reduce
 
+from django.core.exceptions import BadRequest
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponseRedirect
@@ -350,6 +351,7 @@ class LazyLoadMixin(View):
     - slug_context_name: Key for parent slug in template context (e.g., "universe_slug")
 
     Override methods for custom behavior:
+    - get_parent_object(): Customize how the parent is looked up (e.g. to restrict access)
     - get_queryset(): Customize the queryset (useful for complex queries with annotations)
     - get_total_count(): Customize how total count is calculated
     - get_limit(): Change pagination size (defaults to DETAIL_PAGINATE_BY)
@@ -372,6 +374,22 @@ class LazyLoadMixin(View):
     def get_limit(self):
         """Get the pagination limit. Override to customize."""
         return DETAIL_PAGINATE_BY
+
+    def get_offset(self):
+        """Parse the ``offset`` query parameter; a missing one is 0.
+
+        Raises BadRequest (400) for anything but a non-negative integer, which
+        would otherwise fail as a 500 when converted or used to slice.
+        """
+        raw = self.request.GET.get("offset", "0")
+        if not (raw.isascii() and raw.isdigit()):
+            msg = "offset must be a non-negative integer"
+            raise BadRequest(msg)
+        return int(raw)
+
+    def get_parent_object(self, slug):
+        """Look up the parent object. Override to restrict which objects are served."""
+        return get_object_or_404(self.model, slug=slug)
 
     def get_queryset(self, parent_object, offset, limit):
         """
@@ -428,8 +446,8 @@ class LazyLoadMixin(View):
                 f"{self.__class__.__name__} must define 'template_name' attribute"
             )
 
-        parent_object = get_object_or_404(self.model, slug=slug)
-        offset = int(request.GET.get("offset", 0))
+        parent_object = self.get_parent_object(slug)
+        offset = self.get_offset()
         limit = self.get_limit()
 
         items = self.get_queryset(parent_object, offset, limit)

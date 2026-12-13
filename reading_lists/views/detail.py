@@ -1,7 +1,7 @@
 """Reading list detail view and its lazy-loaded items."""
 
 from django.db.models import Prefetch
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
 from django.views import View
 from django.views.generic import DetailView
 
@@ -115,24 +115,10 @@ class ReadingListItemsLoadMore(LazyLoadMixin, View):
     context_object_name = "reading_list_items"
     slug_context_name = "reading_list_slug"
 
-    def get(self, request, slug):
-        """Handle GET request with privacy filtering."""
-        # Apply same privacy filtering as ReadingListDetailView
-        queryset = ReadingList.objects.visible_to(request.user)
-
-        # Get the reading list with privacy filter applied
-        parent_object = get_object_or_404(queryset, slug=slug)
-
-        # Call the parent get method logic
-        offset = int(request.GET.get("offset", 0))
-        limit = self.get_limit()
-
-        items = self.get_queryset(parent_object, offset, limit)
-        total_count = self.get_total_count(parent_object)
-        has_more = total_count > offset + limit
-
-        context = self.get_context_data(parent_object, items, has_more, offset + limit, slug)
-        return render(request, self.template_name, context)
+    def get_parent_object(self, slug):
+        """Only serve items of lists the user can see, as ReadingListDetailView does."""
+        visible = ReadingList.objects.select_related("user").visible_to(self.request.user)
+        return get_object_or_404(visible, slug=slug)
 
     def get_queryset(self, parent_object, offset, limit):
         """Get paginated reading list items with related data."""

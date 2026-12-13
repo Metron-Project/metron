@@ -17,6 +17,7 @@ from reading_lists.services import build_reading_list_breakdown_context
 from users.models import CustomUser
 
 HTTP_200_OK = 200
+HTTP_400_BAD_REQUEST = 400
 HTTP_404_NOT_FOUND = 404
 
 
@@ -192,6 +193,23 @@ class TestReadingListItemsLoadMore:
         with CaptureQueriesContext(connection) as ten_items:
             client.get(url, {"offset": 50})
         assert len(ten_items) == len(five_items)
+
+    @pytest.mark.parametrize("offset", ["abc", "-1", "1.5", "²", ""])
+    def test_load_more_invalid_offset_is_bad_request(
+        self, client, reading_list_with_many_issues, offset
+    ):
+        """A malformed offset is a 400, not a 500."""
+        url = reverse("reading-list:items-load-more", args=[reading_list_with_many_issues.slug])
+        resp = client.get(url, {"offset": offset})
+        assert resp.status_code == HTTP_400_BAD_REQUEST
+
+    def test_load_more_without_offset_starts_at_beginning(
+        self, client, reading_list_with_many_issues
+    ):
+        url = reverse("reading-list:items-load-more", args=[reading_list_with_many_issues.slug])
+        resp = client.get(url)
+        assert resp.status_code == HTTP_200_OK
+        assert resp.context["reading_list_items"][0].order == 1
 
     def test_load_more_items_has_more_false(self, client, reading_list_with_many_issues):
         """Test that has_more is False when no more items remain."""
