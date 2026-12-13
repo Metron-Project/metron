@@ -165,3 +165,22 @@ def collection_item_user_graded(collection_user, collection_issue_1, create_user
         grade=Decimal("8.5"),
         # grading_company not specified - uses default="" for user-assessed grades
     )
+
+
+@pytest.fixture
+def create_collection_issue(create_user, collection_series):
+    """Return a factory that adds an issue to ``collection_series``."""
+    user = create_user()
+
+    def _create(number, cover_date=date(2023, 1, 1), store_date=None):
+        return Issue.objects.create(
+            series=collection_series,
+            number=number,
+            slug=f"collection-series-{number}",
+            cover_date=cover_date,
+            store_date=store_date,
+            edited_by=user,
+            created_by=user,
+        )
+
+    return _create

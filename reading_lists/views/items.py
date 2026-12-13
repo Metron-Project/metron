@@ -1,15 +1,8 @@
 """Views that add issues to, or remove them from, a reading list."""
 
-import re
-from decimal import Decimal
-from itertools import groupby
-from operator import attrgetter
-
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
-from django.db.models import Case, DecimalField, When
-from django.db.models.functions import Cast
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -17,7 +10,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _, ngettext
 from django.views.generic import DeleteView, FormView
 
-from comicsdb.views.issue_list_helpers import filter_issues_by_number_range
+from comicsdb.views.issue_list_helpers import issues_in_publication_order
 from reading_lists.forms import (
     AddIssuesFromArcForm,
     AddIssuesFromSeriesForm,
@@ -32,53 +25,6 @@ from reading_lists.services import (
     remove_reading_list_item,
 )
 from reading_lists.views.mixins import ManageReadingListMixin
-
-ISSUE_NUMBER_PATTERN = r"^-?[0-9]+(\.[0-9]+)?$"
-NUMERIC_ISSUE_NUMBER = Case(
-    When(number__regex=ISSUE_NUMBER_PATTERN, then=Cast("number", DecimalField()))
-)
-
-
-def issues_in_publication_order(issues, start=None, end=None):
-    issues = issues.annotate(numeric_number=NUMERIC_ISSUE_NUMBER).order_by(
-        "cover_date", "numeric_number", "number", "pk"
-    )
-    if start or end:
-        issues = issues_in_range(issues, start, end)
-
-    ordered = []
-    for _cover_date, issues_on_date in groupby(issues, key=attrgetter("cover_date")):
-        # Keep undated issues in their number positions and sort the rest by release.
-        group = list(issues_on_date)
-        dated = sorted((issue for issue in group if issue.store_date), key=attrgetter("store_date"))
-        releases = iter(dated)
-        ordered.extend(next(releases) if issue.store_date else issue for issue in group)
-    return ordered
-
-
-def issues_in_range(issues, start, end):
-    if any(bound and not re.fullmatch(ISSUE_NUMBER_PATTERN, bound) for bound in (start, end)):
-        return filter_issues_by_number_range(issues, start, end)
-
-    lower = Decimal(start) if start else Decimal("-Infinity")
-    upper = Decimal(end) if end else Decimal("Infinity")
-    selected = []
-    first = last = None
-    for issue in issues:
-        if issue.numeric_number is None:
-            selected.append(issue)
-            continue
-        if not lower <= issue.numeric_number <= upper:
-            continue
-        if first is None:
-            first = len(selected)
-        selected.append(issue)
-        last = len(selected)
-
-    if first is None:
-        return []
-    # Keep labels between matching issues and through either open end.
-    return selected[first if start else None : last if end else None]
 
 
 def missing_issues_response(view, form):
@@ -279,6 +225,14 @@ class AddIssuesFromSeriesView(
             issues_to_add = issues_in_publication_order(series.issues, start_number, end_number)
         else:
             issues_to_add = issues_in_publication_order(series.issues)
+
+        if not issues_to_add:
+            if range_type == "range":
+                message = _("No issues from %(series)s match that range.")
+            else:
+                message = _("%(series)s has no issues.")
+            messages.info(self.request, message % {"series": series})
+            return redirect(self.get_success_url())
 
         try:
             added_count = add_issues_to_reading_list(self.reading_list, issues_to_add, position)

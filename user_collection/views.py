@@ -26,7 +26,7 @@ from comicsdb.filters.collection import CollectionViewFilter
 from comicsdb.models.issue import Issue
 from comicsdb.models.publisher import Publisher
 from comicsdb.models.series import Series, SeriesType
-from comicsdb.views.issue_list_helpers import filter_issues_by_number_range
+from comicsdb.views.issue_list_helpers import issues_in_publication_order
 from comicsdb.views.ratings import parse_rating_action
 from user_collection.forms import AddIssuesFromSeriesForm, CollectionItemForm
 from user_collection.models import GRADE_CHOICES, CollectionItem, ReadDate
@@ -227,13 +227,19 @@ class AddIssuesFromSeriesView(LoginRequiredMixin, FormView):
         default_format = form.cleaned_data.get("default_format") or CollectionItem.BookFormat.PRINT
         mark_as_read = form.cleaned_data.get("mark_as_read", False)
 
-        # Get all issues from the series, ordered by cover date
-        issues_queryset = Issue.objects.filter(series=series).order_by("cover_date", "number")
-
+        issues = Issue.objects.filter(series=series)
         if range_type == "range":
-            issues_to_add = filter_issues_by_number_range(issues_queryset, start_number, end_number)
+            issues_to_add = issues_in_publication_order(issues, start_number, end_number)
         else:
-            issues_to_add = list(issues_queryset)
+            issues_to_add = issues_in_publication_order(issues)
+
+        if not issues_to_add:
+            if range_type == "range":
+                message = _("No issues from %(series)s match that range.")
+            else:
+                message = _("%(series)s has no issues.")
+            messages.info(self.request, message % {"series": series})
+            return super().form_valid(form)
 
         added_count, skipped_count = add_issues_to_collection(
             self.request.user,

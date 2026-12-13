@@ -5,6 +5,7 @@ from izaya import LookupWidget
 from comicsdb.forms.widgets import BulmaMoneyWidget
 from comicsdb.lookups import IssueLookup, SeriesLookup
 from comicsdb.models.series import Series
+from comicsdb.views.issue_list_helpers import is_reversed_range
 from user_collection.models import CollectionItem
 
 
@@ -171,3 +172,20 @@ class AddIssuesFromSeriesForm(forms.Form):
         label=_("Mark as read"),
         help_text=_("Check this to mark all added issues as read"),
     )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("range_type") != "range":
+            return cleaned_data
+
+        start_number = cleaned_data.get("start_number")
+        end_number = cleaned_data.get("end_number")
+        if not start_number and not end_number:
+            raise forms.ValidationError(
+                _("Please specify at least a start or end issue number for the range.")
+            )
+        if is_reversed_range(start_number, end_number):
+            raise forms.ValidationError(
+                _("The start issue number must not be greater than the end issue number.")
+            )
+        return cleaned_data
