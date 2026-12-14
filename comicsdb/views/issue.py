@@ -54,7 +54,7 @@ LOGGER = logging.getLogger(__name__)
 
 
 def _issue_credits(issue: Issue):
-    """The issue's credits, one per creator, by creator name, with their roles."""
+    """The issue's credits (one per creator) by creator name, with their roles."""
     return (
         Credits.objects.filter(issue=issue)
         .select_related("creator")
@@ -68,8 +68,8 @@ def _issue_credits(issue: Issue):
             "creator__death",
             "creator__alias",
         )
-        .order_by("creator__name")
-        .distinct("creator__name")
+        # Ordered by id too: creator names aren't unique, and pages must not overlap.
+        .order_by("creator__name", "creator_id")
         .prefetch_related(
             Prefetch("role", queryset=Role.objects.defer("order", "notes", "modified"))
         )

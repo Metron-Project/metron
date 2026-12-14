@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
+from django.core.cache import cache
 from django.core.management import call_command
 from rest_framework.throttling import SimpleRateThrottle
 
@@ -67,11 +68,29 @@ def isolated_upload_throttle():
 
 @pytest.fixture(autouse=True)
 def isolated_statistics_cache():
-    """Give each test its own statistics cache keys. The page caches counts from the
-    test database in the shared Redis cache, where other xdist workers (each with its own
-    database) and the local dev server would otherwise read them."""
-    with patch("comicsdb.views.statistics.CACHE_PREFIX", f"statistics:test:{uuid.uuid4().hex}:"):
+    """Give each test its own statistics cache keys, and delete them afterwards. The page
+    caches counts from the test database in the shared Redis cache, where other xdist
+    workers (each with its own database) and the local dev server would otherwise read
+    them."""
+    written = []
+
+    class RecordingCache:
+        """The cache, noting each key the statistics page sets so it can be removed."""
+
+        def __getattr__(self, name):
+            return getattr(cache, name)
+
+        def set(self, key, *args, **kwargs):
+            written.append(key)
+            return cache.set(key, *args, **kwargs)
+
+    with (
+        patch("comicsdb.views.statistics.CACHE_PREFIX", f"statistics:test:{uuid.uuid4().hex}:"),
+        patch("comicsdb.views.statistics.cache", RecordingCache()),
+    ):
         yield
+    # Don't leave them in the shared cache (also the dev server's) until they expire.
+    cache.delete_many(written)
 
 
 CLEAN_EMAIL_VERDICT = {

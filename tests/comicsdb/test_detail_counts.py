@@ -4,7 +4,7 @@ import datetime as dt
 
 from django.urls import reverse
 
-from comicsdb.models import Character, Issue
+from comicsdb.models import Character, Creator, Credits, Issue
 from tests.comicsdb.helpers import make_issue
 
 
@@ -56,3 +56,21 @@ def test_first_appearance_breaks_cover_date_ties(create_user, superman, fc_serie
         issue.characters.add(superman)
 
     assert superman.first_appearance == first
+
+
+def test_issue_detail_lists_creators_who_share_a_name(client, create_user, basic_issue):
+    """Two different creators with the same name are both credited."""
+    user = create_user()
+    for slug in ("john-smith", "john-smith-1"):
+        creator = Creator.objects.create(
+            name="John Smith", slug=slug, edited_by=user, created_by=user
+        )
+        Credits.objects.create(issue=basic_issue, creator=creator)
+
+    resp = client.get(reverse("issue:detail", args=[basic_issue.slug]))
+
+    assert resp.context["credits_count"] == 2
+    assert [credit.creator.slug for credit in resp.context["credits"]] == [
+        "john-smith",
+        "john-smith-1",
+    ]
