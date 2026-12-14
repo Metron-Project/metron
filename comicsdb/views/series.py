@@ -13,15 +13,19 @@ from comicsdb.forms.series import SeriesForm
 from comicsdb.models import Issue, Series, SeriesType
 from comicsdb.views.constants import PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
-from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
     AttributionUpdateMixin,
     SlugRedirectView,
     SortableIssueListMixin,
 )
-from comicsdb.views.querysets import count_subquery, first_issue_image, series_card_queryset
-from comicsdb.views.rating_annotations import annotate_issue_ratings, annotate_series_ratings
+from comicsdb.views.querysets import (
+    count_subquery,
+    first_issue_image,
+    issue_card_queryset,
+    series_card_queryset,
+)
+from comicsdb.views.rating_annotations import annotate_series_ratings
 from comicsdb.views.series_list_helpers import build_active_filters
 from moderation.mixins import ModerationMixin
 from pull_list.models import PullListSeries
@@ -55,8 +59,7 @@ class SeriesIssueList(SortableIssueListMixin, ListView):
 
     def get_queryset(self):
         self.series = get_object_or_404(Series, slug=self.kwargs["slug"])
-        queryset = annotate_issue_ratings(self.series.issues.all())
-        return apply_sort(queryset, self.request)
+        return issue_card_queryset(self.series.issues.all(), self.request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

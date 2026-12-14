@@ -11,7 +11,6 @@ from comicsdb.forms.character import CharacterForm
 from comicsdb.models import Character, Issue, Series
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
-from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
     AttributionUpdateMixin,
@@ -21,8 +20,7 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
-from comicsdb.views.querysets import count_subquery
-from comicsdb.views.rating_annotations import annotate_issue_ratings
+from comicsdb.views.querysets import count_subquery, issue_card_queryset
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
@@ -36,10 +34,8 @@ class CharacterSeriesList(SortableIssueListMixin, ListView):
         self.series = get_object_or_404(Series, slug=self.kwargs["series"])
         self.character = get_object_or_404(Character, slug=self.kwargs["character"])
 
-        queryset = Issue.objects.select_related("series").filter(
-            characters=self.character, series=self.series
-        )
-        return apply_sort(annotate_issue_ratings(queryset), self.request)
+        queryset = Issue.objects.filter(characters=self.character, series=self.series)
+        return issue_card_queryset(queryset, self.request)
 
 
 class CharacterList(ListView):
@@ -54,8 +50,7 @@ class CharacterIssueList(SortableIssueListMixin, ListView):
 
     def get_queryset(self):
         self.character = get_object_or_404(Character, slug=self.kwargs["slug"])
-        queryset = self.character.issues.all().select_related("series", "series__series_type")
-        return apply_sort(annotate_issue_ratings(queryset), self.request)
+        return issue_card_queryset(self.character.issues.all(), self.request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

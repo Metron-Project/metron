@@ -11,7 +11,6 @@ from comicsdb.models.arc import Arc
 from comicsdb.models.issue import Issue
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
-from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
     AttributionUpdateMixin,
@@ -21,11 +20,17 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
-from comicsdb.views.querysets import count_subquery
-from comicsdb.views.rating_annotations import annotate_issue_ratings
+from comicsdb.views.querysets import count_subquery, issue_card_queryset
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _arc_issues(arc: Arc):
+    """The arc's issues in reading order, for its detail page and load-more."""
+    return arc.issues.order_by(
+        "cover_date", "store_date", "series__sort_name", "number", "id"
+    ).select_related("series")
 
 
 class ArcList(ListView):
@@ -40,8 +45,7 @@ class ArcIssueList(SortableIssueListMixin, ListView):
 
     def get_queryset(self):
         self.arc = get_object_or_404(Arc, slug=self.kwargs["slug"])
-        queryset = self.arc.issues.all().select_related("series", "series__series_type")
-        return apply_sort(annotate_issue_ratings(queryset), self.request)
+        return issue_card_queryset(self.arc.issues.all(), self.request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -61,10 +65,7 @@ class ArcDetail(NavigationMixin, DetailView):
 
         context["issue_count"] = arc.issue_count
         if arc.issue_count:
-            issues_qs = arc.issues.order_by(
-                "cover_date", "store_date", "series__sort_name", "number"
-            ).select_related("series")
-            context["issues"] = issues_qs[:DETAIL_PAGINATE_BY]
+            context["issues"] = _arc_issues(arc)[:DETAIL_PAGINATE_BY]
 
         return context
 
@@ -114,11 +115,7 @@ class ArcIssuesLoadMore(LazyLoadMixin):
     slug_context_name = "arc_slug"
 
     def get_queryset(self, parent_object, offset, limit):
-        """Custom query with ordering and select_related."""
-        issues_qs = parent_object.issues.order_by(
-            "cover_date", "store_date", "series__sort_name", "number"
-        ).select_related("series")
-        return issues_qs[offset : offset + limit]
+        return _arc_issues(parent_object)[offset : offset + limit]
 
     def get_total_count(self, parent_object):
         """Get total count of issues."""

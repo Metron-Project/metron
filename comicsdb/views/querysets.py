@@ -4,7 +4,8 @@ from django.db.models import Count, IntegerField, Model, OuterRef, QuerySet, Sub
 from django.db.models.functions import Coalesce
 
 from comicsdb.models.issue import Issue
-from comicsdb.views.rating_annotations import annotate_series_ratings
+from comicsdb.views.issue_list_helpers import apply_sort
+from comicsdb.views.rating_annotations import annotate_issue_ratings, annotate_series_ratings
 
 
 def count_subquery(model: type[Model], lookup: str) -> Coalesce:
@@ -35,6 +36,16 @@ def first_issue_image() -> Subquery:
         .order_by("cover_date", "store_date", "number", "id")
         .values("image")[:1]
     )
+
+
+def issue_card_queryset(queryset: QuerySet, request) -> QuerySet:
+    """Prepare an Issue queryset for ``partials/issue_card_grid.html``, sorted for ``request``.
+
+    Loads what the card shows (series, its type and publisher) and the rating annotations,
+    then applies the sort chosen in the issue sort dropdown.
+    """
+    queryset = queryset.select_related("series", "series__series_type", "series__publisher")
+    return apply_sort(annotate_issue_ratings(queryset), request)
 
 
 def series_card_queryset(queryset: QuerySet) -> QuerySet:
