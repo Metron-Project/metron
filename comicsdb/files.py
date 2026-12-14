@@ -3,11 +3,14 @@
 Kept free of model imports, so ``comicsdb.signals`` can use it before models load.
 """
 
+import logging
 from pathlib import Path
 
 from django.db import transaction
 from django.utils.crypto import get_random_string
 from sorl.thumbnail import delete as delete_image
+
+LOGGER = logging.getLogger(__name__)
 
 #: Callables ``(instance, origin=None) -> bool``. When any returns True, a file an edit
 #: of ``instance`` replaces or deletes is kept: the review system registers one, so an
@@ -76,3 +79,57 @@ def avoid_overwrite(instance, field_name="image"):
     if field.storage.exists(field.generate_filename(instance, file.name)):
         path = Path(file.name)
         file.name = f"{path.stem}_{get_random_string(7).lower()}{path.suffix}"
+
+
+def stored_file_name(instance, field_name="image"):
+    """The file name ``instance``'s row has stored in ``field_name``, or ``None`` if the
+    row doesn't exist (yet)."""
+    if instance.pk is None:
+        return None
+    return (
+        type(instance)
+        ._base_manager.filter(pk=instance.pk)
+        # By pk: a default ordering on another table (Issue's) would add a join.
+        .order_by("pk")
+        .values_list(field_name, flat=True)
+        .first()
+    )
+
+
+class ReplaceImageMixin:
+    """Model mixin for an ``image`` field: on save, a new upload never overwrites another
+    file, and the image it replaces is deleted once the save commits.
+
+    Put it before the model base class, e.g. ``class Arc(ReplaceImageMixin, CommonInfo)``.
+    While saving, ``_stored_image_name`` holds the image name the row had before the save
+    (``None`` for a new object), so ``pre_save`` receivers needn't look it up again.
+    """
+
+    def _replaced_image(self):
+        """The stored image this save replaces, as a file of this object, or ``None``."""
+        stored = self._stored_image_name
+        if not stored or stored == self.image.name:
+            return None
+        if self.image:
+            LOGGER.info("Replacing '%s' with '%s'", stored, self.image)
+        else:
+            LOGGER.info("Replacing '%s' with 'None'.", stored)
+        field = self._meta.get_field("image")
+        return field.attr_class(self, field, stored)
+
+    def save(self, *args, **kwargs) -> None:
+        update_fields = kwargs.get("update_fields")
+        replaced = None
+        # A save that doesn't write the image can't replace it.
+        if update_fields is None or "image" in update_fields:
+            self._stored_image_name = stored_file_name(self)
+            replaced = self._replaced_image()
+        try:
+            avoid_overwrite(self)
+            super().save(*args, **kwargs)
+        finally:
+            self.__dict__.pop("_stored_image_name", None)
+        # Only once the row is written: outside a transaction the deletion runs at once,
+        # and it skips a file still in use, as the old row's would be.
+        if replaced:
+            delete_file_on_commit(replaced, self)

@@ -1,4 +1,3 @@
-import contextlib
 import itertools
 import logging
 from datetime import date
@@ -6,7 +5,7 @@ from datetime import date
 import imagehash
 from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.postgres.fields import ArrayField
-from django.core.exceptions import ObjectDoesNotExist, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.functions import Upper
 from django.db.models.signals import pre_save
@@ -17,7 +16,7 @@ from djmoney.models.fields import MoneyField
 from PIL import Image
 from sorl.thumbnail import ImageField
 
-from comicsdb.files import avoid_overwrite, delete_file_on_commit
+from comicsdb.files import ReplaceImageMixin, stored_file_name
 from comicsdb.models.arc import Arc
 from comicsdb.models.attribution import Attribution
 from comicsdb.models.character import Character
@@ -65,7 +64,7 @@ class HexToBigint(models.Func):
     output_field = models.BigIntegerField()
 
 
-class Issue(CommonInfo):
+class Issue(ReplaceImageMixin, CommonInfo):
     series = models.ForeignKey(Series, on_delete=models.CASCADE, related_name="issues")
     name = ArrayField(models.CharField(_("Story Title"), max_length=150), blank=True, default=list)
     title = models.CharField(_("Collection Title"), max_length=255, blank=True)
@@ -177,24 +176,6 @@ class Issue(CommonInfo):
         if errors:
             raise ValidationError({"cover_date": errors})
 
-    def save(self, *args, **kwargs) -> None:
-        # Let's delete the original image if we're replacing it by uploading a new one.
-        replaced = None
-        with contextlib.suppress(ObjectDoesNotExist):
-            this: Issue = Issue.objects.get(id=self.id)
-            if this.image and this.image != self.image:
-                if self.image:
-                    LOGGER.info("Replacing '%s' with '%s'", this.image, self.image)
-                else:
-                    LOGGER.info("Replacing '%s' with 'None'.", this.image)
-                replaced = this.image
-        avoid_overwrite(self)
-        super().save(*args, **kwargs)
-        # Only once the row is written: outside a transaction the deletion runs at once,
-        # and it skips a file still in use, as the old row's would be.
-        if replaced:
-            delete_file_on_commit(replaced, self)
-
     def __str__(self) -> str:
         match self.series.series_type_id:
             case SeriesType.DIGITAL_CHAPTERS:
@@ -276,16 +257,21 @@ def generate_cover_hash(instance: Issue) -> str:
         return ""
 
 
+# Marks the stored image name as not yet read, as it can itself be None.
+_UNREAD = object()
+
+
 def pre_save_cover_hash(sender, instance: Issue, *args, **kwargs) -> None:
     if instance.image:
         # Skip S3 download if the image field hasn't changed
-        if instance.pk:
-            try:
-                old_image = Issue.objects.filter(pk=instance.pk).values_list("image", flat=True)[0]
-                if old_image == instance.image.name and instance.cover_hash:
-                    return
-            except IndexError:
-                pass
+        if instance.pk and instance.cover_hash:
+            # Issue.save() (ReplaceImageMixin) has already read the stored name; a save
+            # that bypasses it, e.g. loading a fixture, looks it up here.
+            old_image = instance.__dict__.get("_stored_image_name", _UNREAD)
+            if old_image is _UNREAD:
+                old_image = stored_file_name(instance)
+            if old_image == instance.image.name:
+                return
         ch = generate_cover_hash(instance)
         if instance.cover_hash != ch:
             LOGGER.info(
