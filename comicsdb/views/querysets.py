@@ -1,6 +1,6 @@
 """Queryset building blocks shared by the comicsdb views."""
 
-from django.db.models import Count, IntegerField, Model, OuterRef, QuerySet, Subquery
+from django.db.models import Count, F, IntegerField, Model, OuterRef, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
 from comicsdb.models.issue import Issue
@@ -60,3 +60,28 @@ def series_card_queryset(queryset: QuerySet) -> QuerySet:
             first_issue_image=first_issue_image(),
         )
     )
+
+
+def series_appearances(issues: QuerySet) -> QuerySet:
+    """Group ``issues`` by series: one dict per series, with its issue count.
+
+    Each row has ``name``, ``year_began``, ``slug``, ``series_type`` (the type's id) and
+    ``issue_count``, ordered as series are listed elsewhere.
+    """
+    return (
+        issues.order_by()
+        .values("series")
+        .annotate(
+            name=F("series__name"),
+            year_began=F("series__year_began"),
+            slug=F("series__slug"),
+            series_type=F("series__series_type"),
+            issue_count=Count("id"),
+        )
+        .order_by("series__sort_name", "series__year_began", "series")
+    )
+
+
+def series_appearance_count(issues: QuerySet) -> int:
+    """How many rows ``series_appearances(issues)`` has."""
+    return issues.order_by().values("series").distinct().count()

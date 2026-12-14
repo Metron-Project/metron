@@ -1,21 +1,21 @@
 {% load i18n %}
 {% for series in credits %}
     <li>
-        <a href="{% url 'series:detail' slug=series.issue__series__slug %}">
-            {{ series.issue__series__name }}
-            {% if series.issue__series__series_type == 10 %}
+        <a href="{% url 'series:detail' slug=series.slug %}">
+            {{ series.name }}
+            {% if series.series_type == 10 %}
                 TPB
-            {% elif series.issue__series__series_type == 9 %}
+            {% elif series.series_type == 9 %}
                 GN
-            {% elif series.issue__series__series_type == 8 %}
+            {% elif series.series_type == 8 %}
                 HC
-            {% elif series.issue__series__series_type == 12 %}
+            {% elif series.series_type == 12 %}
                 {% trans "Digital" %}
             {% endif %}
-            ({{ series.issue__series__year_began }})
+            ({{ series.year_began }})
         </a>:
-        <a href="{% url 'creator:series' creator=creator_slug series=series.issue__series__slug %}">
-            {% blocktrans count counter=series.issue__count %}{{ counter }} issue{% plural %}{{ counter }} issues{% endblocktrans %}
+        <a href="{% url 'creator:series' creator=creator_slug series=series.slug %}">
+            {% blocktrans count counter=series.issue_count %}{{ counter }} issue{% plural %}{{ counter }} issues{% endblocktrans %}
         </a>
     </li>
 {% endfor %}

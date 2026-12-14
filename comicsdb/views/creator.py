@@ -1,7 +1,6 @@
 import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
@@ -20,7 +19,12 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
-from comicsdb.views.querysets import count_subquery, issue_card_queryset
+from comicsdb.views.querysets import (
+    count_subquery,
+    issue_card_queryset,
+    series_appearance_count,
+    series_appearances,
+)
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
@@ -67,26 +71,9 @@ class CreatorDetail(NavigationMixin, DetailView):
         context = super().get_context_data(**kwargs)
         creator = context["object"]
 
-        series_issues = (
-            Credits.objects.filter(creator=creator)
-            .values(
-                "issue__series__name",
-                "issue__series__year_began",
-                "issue__series__slug",
-                "issue__series__series_type",
-                "issue__series__sort_name",  # Include for ordering
-            )
-            .annotate(issue__count=Count("issue"))
-            .order_by("issue__series__sort_name", "issue__series__year_began")
-        )
-
-        # Get total count for pagination
-        total_series_count = series_issues.count()
-        context["series_count"] = total_series_count
-
-        # Only get first batch for initial load
-        context["credits"] = series_issues[:DETAIL_PAGINATE_BY]
-
+        issues = Issue.objects.filter(creators=creator)
+        context["series_count"] = series_appearance_count(issues)
+        context["credits"] = series_appearances(issues)[:DETAIL_PAGINATE_BY]
         return context
 
 
@@ -139,31 +126,8 @@ class CreatorSeriesLoadMore(LazyLoadMixin):
     slug_context_name = "creator_slug"
 
     def get_queryset(self, parent_object, offset, limit):
-        """Custom query with annotations."""
-        series_issues = (
-            Credits.objects.filter(creator=parent_object)
-            .values(
-                "issue__series__name",
-                "issue__series__year_began",
-                "issue__series__slug",
-                "issue__series__series_type",
-                "issue__series__sort_name",  # Include for ordering
-            )
-            .annotate(issue__count=Count("issue"))
-            .order_by("issue__series__sort_name", "issue__series__year_began")
-        )
-        return series_issues[offset : offset + limit]
+        issues = Issue.objects.filter(creators=parent_object)
+        return series_appearances(issues)[offset : offset + limit]
 
     def get_total_count(self, parent_object):
-        """Get count of series credits."""
-        return (
-            Credits.objects.filter(creator=parent_object)
-            .values(
-                "issue__series__name",
-                "issue__series__year_began",
-                "issue__series__slug",
-                "issue__series__series_type",
-            )
-            .annotate(issue__count=Count("issue"))
-            .count()
-        )
+        return series_appearance_count(Issue.objects.filter(creators=parent_object))
