@@ -1,0 +1,43 @@
+"""Counts the comicsdb detail pages show."""
+
+from django.urls import reverse
+
+from comicsdb.models import Character
+from tests.comicsdb.helpers import make_issue
+
+
+def test_publisher_detail_shows_series_count(client, dc_comics, fc_series, sandman_series):
+    resp = client.get(reverse("publisher:detail", args=[dc_comics.slug]))
+    assert resp.context["object"].series_count == 2
+    assert "Number of Series:" in resp.content.decode()
+
+
+def test_imprint_detail_shows_series_count(client, vertigo_imprint, sandman_series):
+    resp = client.get(reverse("imprint:detail", args=[vertigo_imprint.slug]))
+    assert resp.context["object"].series_count == 1
+    assert "Number of Series:" in resp.content.decode()
+
+
+def test_universe_detail_shows_issue_count(client, create_user, earth_2_universe, fc_series):
+    user = create_user()
+    for number in range(3):
+        make_issue(fc_series, number, user).universes.add(earth_2_universe)
+    resp = client.get(reverse("universe:detail", args=[earth_2_universe.slug]))
+    content = resp.content.decode()
+    assert "Number of Issues:" in content
+    assert "First Appearance:" in content
+    assert resp.context["series_count"] == 1
+
+
+def test_team_detail_loads_one_page_of_members(client, create_user, teen_titans):
+    user = create_user()
+    for index in range(35):
+        character = Character.objects.create(
+            name=f"Member {index:02}", slug=f"member-{index}", edited_by=user, created_by=user
+        )
+        character.teams.add(teen_titans)
+
+    resp = client.get(reverse("team:detail", args=[teen_titans.slug]))
+
+    assert resp.context["member_count"] == 35
+    assert len(resp.context["members"]) == 30

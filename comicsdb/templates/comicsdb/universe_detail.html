@@ -323,10 +323,10 @@
                     <dd class="mb-3">
                         <a href="{% url 'publisher:detail' universe.publisher.slug %}">{{ universe.publisher }}</a>
                     </dd>
-                    {% if universe.total_issue_count > 0 %}
+                    {% if universe.issue_count > 0 %}
                         <dt class="has-text-weight-bold">{% trans "Number of Issues:" %}</dt>
                         <dd class="mb-3">
-                            {{ universe.total_issue_count|intcomma }}
+                            {{ universe.issue_count|intcomma }}
                         </dd>
                         {% with first=universe.first_appearance %}
                             <dt class="has-text-weight-bold">{% trans "First Appearance:" %}</dt>

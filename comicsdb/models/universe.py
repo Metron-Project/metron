@@ -33,7 +33,7 @@ class Universe(ReplaceImageMixin, CommonInfo):
 
     @property
     def first_appearance(self):
-        return self.issues.order_by("cover_date").all().first
+        return self.issues.select_related("series").order_by("cover_date").first()
 
     @property
     def wikipedia(self):

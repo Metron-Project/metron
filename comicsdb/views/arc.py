@@ -1,7 +1,6 @@
 import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count, OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
@@ -22,23 +21,17 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
+from comicsdb.views.querysets import count_subquery
 from comicsdb.views.rating_annotations import annotate_issue_ratings
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
 
-_issue_count_sq = (
-    Issue.objects.filter(arcs=OuterRef("pk"))
-    .values("arcs")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
-
 
 class ArcList(ListView):
     model = Arc
     paginate_by = PAGINATE_BY
-    queryset = Arc.objects.annotate(issue_count=Subquery(_issue_count_sq)).order_by("name")
+    queryset = Arc.objects.annotate(issue_count=count_subquery(Issue, "arcs")).order_by("name")
 
 
 class ArcIssueList(SortableIssueListMixin, ListView):
@@ -59,17 +52,15 @@ class ArcIssueList(SortableIssueListMixin, ListView):
 class ArcDetail(NavigationMixin, DetailView):
     model = Arc
     queryset = Arc.objects.select_related("edited_by").annotate(
-        issue_count=Subquery(_issue_count_sq)
+        issue_count=count_subquery(Issue, "arcs")
     )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         arc = context["object"]
 
-        issue_count = arc.issue_count or 0
-        context["issue_count"] = issue_count
-
-        if issue_count > 0:
+        context["issue_count"] = arc.issue_count
+        if arc.issue_count:
             issues_qs = arc.issues.order_by(
                 "cover_date", "store_date", "series__sort_name", "number"
             ).select_related("series")

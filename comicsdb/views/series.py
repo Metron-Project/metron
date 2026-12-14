@@ -2,7 +2,7 @@ import logging
 
 from django.conf import global_settings
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
@@ -21,19 +21,13 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
+from comicsdb.views.querysets import count_subquery
 from comicsdb.views.rating_annotations import annotate_issue_ratings, annotate_series_ratings
 from comicsdb.views.series_list_helpers import build_active_filters
 from moderation.mixins import ModerationMixin
 from pull_list.models import PullListSeries
 
 LOGGER = logging.getLogger(__name__)
-
-_issue_count_sq = (
-    Issue.objects.filter(series=OuterRef("pk"))
-    .values("series")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
 
 
 class SeriesList(ListView):
@@ -44,7 +38,7 @@ class SeriesList(ListView):
         queryset = (
             Series.objects.select_related("series_type", "publisher", "imprint")
             .prefetch_related("issues")
-            .annotate(issue_count=Subquery(_issue_count_sq))
+            .annotate(issue_count=count_subquery(Issue, "series"))
         )
         queryset = annotate_series_ratings(queryset)
         # Apply filters
@@ -83,7 +77,7 @@ class SeriesDetail(DetailView):
     queryset = annotate_series_ratings(
         Series.objects.select_related("publisher", "imprint", "edited_by", "series_type")
         .prefetch_related("issues")
-        .annotate(issue_count=Subquery(_issue_count_sq))
+        .annotate(issue_count=count_subquery(Issue, "series"))
     )
 
     def get_context_data(self, **kwargs):

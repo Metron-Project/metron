@@ -1,7 +1,7 @@
 import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
@@ -23,31 +23,11 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
+from comicsdb.views.querysets import count_subquery
 from comicsdb.views.rating_annotations import annotate_issue_ratings
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
-
-_issue_count_sq = (
-    Issue.objects.filter(universes=OuterRef("pk"))
-    .values("universes")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
-
-_character_count_sq = (
-    Character.objects.filter(universes=OuterRef("pk"))
-    .values("universes")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
-
-_team_count_sq = (
-    Team.objects.filter(universes=OuterRef("pk"))
-    .values("universes")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
 
 
 class UniverseSeriesList(SortableIssueListMixin, ListView):
@@ -67,7 +47,7 @@ class UniverseSeriesList(SortableIssueListMixin, ListView):
 class UniverseList(ListView):
     model = Universe
     paginate_by = PAGINATE_BY
-    queryset = Universe.objects.annotate(issue_count=Subquery(_issue_count_sq))
+    queryset = Universe.objects.annotate(issue_count=count_subquery(Issue, "universes"))
 
 
 class UniverseIssueList(SortableIssueListMixin, ListView):
@@ -88,21 +68,15 @@ class UniverseIssueList(SortableIssueListMixin, ListView):
 class UniverseDetail(NavigationMixin, DetailView):
     model = Universe
     queryset = Universe.objects.select_related("edited_by", "publisher").annotate(
-        issue_count=Subquery(_issue_count_sq),
-        character_count=Subquery(_character_count_sq),
-        team_count=Subquery(_team_count_sq),
+        issue_count=count_subquery(Issue, "universes"),
+        character_count=count_subquery(Character, "universes"),
+        team_count=count_subquery(Team, "universes"),
     )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         universe = self.object
-
-        total_issue_count = universe.issue_count or 0
-        context["character_count"] = universe.character_count or 0
-        context["team_count"] = universe.team_count or 0
-        context["total_issue_count"] = total_issue_count
-
-        if total_issue_count:
+        if universe.issue_count:
             series_issues = (
                 Issue.objects.filter(universes=universe)
                 .values(

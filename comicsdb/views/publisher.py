@@ -1,8 +1,6 @@
 import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count, OuterRef, Subquery
-from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
@@ -24,58 +22,29 @@ from comicsdb.views.mixins import (
     SearchMixin,
     SlugRedirectView,
 )
+from comicsdb.views.querysets import count_subquery
 from comicsdb.views.rating_annotations import annotate_series_ratings
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
 
-_issue_count_sq = (
-    Issue.objects.filter(series=OuterRef("pk"))
-    .values("series")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
 
-_series_count_sq = (
-    Series.objects.filter(publisher=OuterRef("pk"))
-    .values("publisher")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
+def _imprints(publisher: Publisher):
+    """The publisher's imprints, each with its ``series_count``."""
+    return publisher.imprints.annotate(series_count=count_subquery(Series, "imprint"))
 
-_imprint_count_sq = (
-    Imprint.objects.filter(publisher=OuterRef("pk"))
-    .values("publisher")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
 
-_universe_count_sq = (
-    Universe.objects.filter(publisher=OuterRef("pk"))
-    .values("publisher")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
-
-_imprint_series_count_sq = (
-    Series.objects.filter(imprint=OuterRef("pk"))
-    .values("imprint")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
-
-_universe_issue_count_sq = (
-    Issue.objects.filter(universes=OuterRef("pk"))
-    .values("universes")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
+def _universes(publisher: Publisher):
+    """The publisher's universes, each with its ``issue_count``."""
+    return publisher.universes.annotate(issue_count=count_subquery(Issue, "universes"))
 
 
 class PublisherList(ListView):
     model = Publisher
     paginate_by = PAGINATE_BY
-    queryset = Publisher.objects.annotate(series_count=Subquery(_series_count_sq)).order_by("name")
+    queryset = Publisher.objects.annotate(
+        series_count=count_subquery(Series, "publisher")
+    ).order_by("name")
 
 
 class PublisherSeriesList(ListView):
@@ -88,7 +57,7 @@ class PublisherSeriesList(ListView):
             Series.objects.select_related("series_type")
             .filter(publisher=self.publisher)
             .prefetch_related("issues")
-            .annotate(issue_count=Subquery(_issue_count_sq))
+            .annotate(issue_count=count_subquery(Issue, "series"))
         )
 
     def get_context_data(self, **kwargs):
@@ -99,33 +68,23 @@ class PublisherSeriesList(ListView):
 
 class PublisherDetail(NavigationMixin, DetailView):
     model = Publisher
-    # Don't prefetch - we'll paginate imprints and universes
+    # Imprints and universes are paginated: only their counts and first page are loaded.
     queryset = Publisher.objects.select_related("edited_by").annotate(
-        imprint_count=Subquery(_imprint_count_sq),
-        universe_count=Subquery(_universe_count_sq),
+        series_count=count_subquery(Series, "publisher"),
+        imprint_count=count_subquery(Imprint, "publisher"),
+        universe_count=count_subquery(Universe, "publisher"),
     )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         publisher = context["object"]
 
-        imprint_count = publisher.imprint_count or 0
-        universe_count = publisher.universe_count or 0
-
-        context["imprint_count"] = imprint_count
-        context["universe_count"] = universe_count
-
-        # Paginate imprints - only load first batch
-        if imprint_count > 0:
-            context["imprints"] = publisher.imprints.annotate(
-                series_count=Coalesce(Subquery(_imprint_series_count_sq), 0)
-            )[:DETAIL_PAGINATE_BY]
-
-        # Paginate universes - only load first batch
-        if universe_count > 0:
-            context["universes"] = publisher.universes.annotate(
-                issue_count=Coalesce(Subquery(_universe_issue_count_sq), 0)
-            )[:DETAIL_PAGINATE_BY]
+        context["imprint_count"] = publisher.imprint_count
+        context["universe_count"] = publisher.universe_count
+        if publisher.imprint_count:
+            context["imprints"] = _imprints(publisher)[:DETAIL_PAGINATE_BY]
+        if publisher.universe_count:
+            context["universes"] = _universes(publisher)[:DETAIL_PAGINATE_BY]
 
         return context
 
@@ -176,9 +135,7 @@ class PublisherImprintsLoadMore(LazyLoadMixin):
     slug_context_name = "publisher_slug"
 
     def get_queryset(self, parent_object, offset, limit):
-        return parent_object.imprints.annotate(
-            series_count=Coalesce(Subquery(_imprint_series_count_sq), 0)
-        )[offset : offset + limit]
+        return _imprints(parent_object)[offset : offset + limit]
 
 
 class PublisherUniversesLoadMore(LazyLoadMixin):
@@ -191,6 +148,4 @@ class PublisherUniversesLoadMore(LazyLoadMixin):
     slug_context_name = "publisher_slug"
 
     def get_queryset(self, parent_object, offset, limit):
-        return parent_object.universes.annotate(
-            issue_count=Coalesce(Subquery(_universe_issue_count_sq), 0)
-        )[offset : offset + limit]
+        return _universes(parent_object)[offset : offset + limit]

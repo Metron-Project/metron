@@ -1,7 +1,7 @@
 import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
@@ -21,6 +21,7 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
+from comicsdb.views.querysets import count_subquery
 from comicsdb.views.rating_annotations import annotate_issue_ratings
 from moderation.mixins import ModerationMixin
 
@@ -41,18 +42,10 @@ class CharacterSeriesList(SortableIssueListMixin, ListView):
         return apply_sort(annotate_issue_ratings(queryset), self.request)
 
 
-_issue_count_qs = (
-    Issue.objects.filter(characters=OuterRef("pk"))
-    .values("characters")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
-
-
 class CharacterList(ListView):
     model = Character
     paginate_by = PAGINATE_BY
-    queryset = Character.objects.annotate(issue_count=Subquery(_issue_count_qs))
+    queryset = Character.objects.annotate(issue_count=count_subquery(Issue, "characters"))
 
 
 class CharacterIssueList(SortableIssueListMixin, ListView):
@@ -73,7 +66,7 @@ class CharacterIssueList(SortableIssueListMixin, ListView):
 class CharacterDetail(NavigationMixin, DetailView):
     model = Character
     queryset = Character.objects.select_related("edited_by").annotate(
-        issue_count=Subquery(_issue_count_qs)
+        issue_count=count_subquery(Issue, "characters")
     )
 
     def get_context_data(self, **kwargs):
