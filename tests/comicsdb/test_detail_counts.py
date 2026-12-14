@@ -1,8 +1,10 @@
 """Counts the comicsdb detail pages show."""
 
+import datetime as dt
+
 from django.urls import reverse
 
-from comicsdb.models import Character
+from comicsdb.models import Character, Issue
 from tests.comicsdb.helpers import make_issue
 
 
@@ -41,3 +43,16 @@ def test_team_detail_loads_one_page_of_members(client, create_user, teen_titans)
 
     assert resp.context["member_count"] == 35
     assert len(resp.context["members"]) == 30
+
+
+def test_first_appearance_breaks_cover_date_ties(create_user, superman, fc_series):
+    """Issues sharing a cover date are ordered by store date, then number."""
+    user = create_user()
+    later = make_issue(fc_series, 2, user)
+    first = make_issue(fc_series, 1, user)
+    Issue.objects.filter(pk=later.pk).update(store_date=dt.date(2020, 1, 15))
+    Issue.objects.filter(pk=first.pk).update(store_date=dt.date(2020, 1, 8))
+    for issue in (later, first):
+        issue.characters.add(superman)
+
+    assert superman.first_appearance == first

@@ -2,7 +2,7 @@ import logging
 
 from django.conf import global_settings
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
@@ -80,17 +80,22 @@ class SeriesDetail(DetailView):
         context = super().get_context_data(**kwargs)
         series = self.object
 
-        # Neighbours in (sort_name, year_began) order: a series with the same name from
-        # another year comes before one with the next name.
-        qs = Series.objects.order_by("sort_name", "year_began")
+        # Neighbours in (sort_name, year_began, id) order: a series with the same name
+        # comes before one with the next name, and id breaks a tie on name and year (e.g.
+        # a single-issue and a TPB series of the same name begun the same year).
+        qs = Series.objects.order_by("sort_name", "year_began", "id")
         same_name = qs.filter(sort_name=series.sort_name)
+        later = Q(year_began__gt=series.year_began) | Q(
+            year_began=series.year_began, id__gt=series.id
+        )
+        earlier = Q(year_began__lt=series.year_began) | Q(
+            year_began=series.year_began, id__lt=series.id
+        )
         next_series = (
-            same_name.filter(year_began__gt=series.year_began).first()
-            or qs.filter(sort_name__gt=series.sort_name).first()
+            same_name.filter(later).first() or qs.filter(sort_name__gt=series.sort_name).first()
         )
         previous_series = (
-            same_name.filter(year_began__lt=series.year_began).last()
-            or qs.filter(sort_name__lt=series.sort_name).last()
+            same_name.filter(earlier).last() or qs.filter(sort_name__lt=series.sort_name).last()
         )
 
         # Top 10 creator credits for series. Might be worthwhile to exclude editors, etc.

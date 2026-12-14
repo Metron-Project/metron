@@ -37,8 +37,19 @@ def test_saving_an_issue_looks_up_its_image_once(create_user, fc_series):
     with CaptureQueriesContext(connection) as ctx:
         issue.save()
 
-    print([q["sql"][:150] for q in ctx.captured_queries])
     # One read, shared by save() and the cover hash; the unchanged cover isn't re-hashed.
     assert len(_image_lookups(ctx, "comicsdb_issue")) == 1
     issue.refresh_from_db()
     assert issue.cover_hash == "ff00ff00ff00ff00"
+
+
+def test_update_fields_may_be_a_generator(create_user, fc_series):
+    """update_fields is read once, so a generator still reaches Model.save() whole."""
+    issue = make_issue(fc_series, 1, create_user())
+    issue.title = "New title"
+    issue.desc = "New desc"
+
+    issue.save(update_fields=(field for field in ["title", "desc"]))
+
+    issue.refresh_from_db()
+    assert (issue.title, issue.desc) == ("New title", "New desc")

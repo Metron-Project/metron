@@ -24,9 +24,9 @@ def make_series(name, publisher, series_type, user, **kwargs):
     return Series.objects.create(
         name=name,
         sort_name=name,
-        slug=name.lower().replace(" ", "-"),
+        slug=kwargs.pop("slug", name.lower().replace(" ", "-")),
         publisher=publisher,
-        volume=1,
+        volume=kwargs.pop("volume", 1),
         year_began=kwargs.pop("year_began", 2000),
         series_type=series_type,
         edited_by=user,

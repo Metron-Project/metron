@@ -65,6 +65,15 @@ def isolated_upload_throttle():
         yield
 
 
+@pytest.fixture(autouse=True)
+def isolated_statistics_cache():
+    """Give each test its own statistics cache keys. The page caches counts from the
+    test database in the shared Redis cache, where other xdist workers (each with its own
+    database) and the local dev server would otherwise read them."""
+    with patch("comicsdb.views.statistics.CACHE_PREFIX", f"statistics:test:{uuid.uuid4().hex}:"):
+        yield
+
+
 CLEAN_EMAIL_VERDICT = {
     "disposable": False,
     "spam": False,

@@ -57,16 +57,8 @@ def test_series_detail_navigation(client, create_user, dc_comics, single_issue_t
     user = create_user()
     first = make_series("Aquaman", dc_comics, single_issue_type, user, year_began=1962)
     middle = make_series("Batman", dc_comics, single_issue_type, user, year_began=1940)
-    Series.objects.create(
-        name="Batman",
-        sort_name="Batman",
-        slug="batman-2011",
-        publisher=dc_comics,
-        volume=2,
-        year_began=2011,
-        series_type=single_issue_type,
-        edited_by=user,
-        created_by=user,
+    make_series(
+        "Batman", dc_comics, single_issue_type, user, slug="batman-2011", volume=2, year_began=2011
     )
     last = make_series("Catwoman", dc_comics, single_issue_type, user, year_began=1993)
 
@@ -77,3 +69,26 @@ def test_series_detail_navigation(client, create_user, dc_comics, single_issue_t
     nav = client.get(reverse("series:detail", args=["batman-2011"])).context["navigation"]
     assert nav["previous_series"] == middle
     assert nav["next_series"] == last
+
+
+def test_series_detail_navigation_same_name_and_year(
+    client, create_user, dc_comics, single_issue_type, trade_paperback_type
+):
+    """Series that tie on name and year are ordered by id, not skipped."""
+    user = create_user()
+    first = make_series("Aquaman", dc_comics, single_issue_type, user, year_began=2011)
+    single = make_series(
+        "Batman", dc_comics, single_issue_type, user, slug="batman-single", year_began=2011
+    )
+    tpb = make_series(
+        "Batman", dc_comics, trade_paperback_type, user, slug="batman-tpb", year_began=2011
+    )
+    last = make_series("Catwoman", dc_comics, single_issue_type, user, year_began=2011)
+
+    def navigation(series):
+        nav = client.get(reverse("series:detail", args=[series.slug])).context["navigation"]
+        return nav["previous_series"], nav["next_series"]
+
+    assert navigation(single) == (first, tpb)
+    assert navigation(tpb) == (single, last)
+    assert navigation(last) == (tpb, None)

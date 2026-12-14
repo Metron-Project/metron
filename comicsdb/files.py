@@ -119,6 +119,10 @@ class ReplaceImageMixin:
 
     def save(self, *args, **kwargs) -> None:
         update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            # Any iterable is allowed: read it once, so the check below can't use up a
+            # generator before Model.save() gets it.
+            update_fields = kwargs["update_fields"] = frozenset(update_fields)
         replaced = None
         # A save that doesn't write the image can't replace it.
         if update_fields is None or "image" in update_fields:
