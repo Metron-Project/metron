@@ -1,7 +1,6 @@
 import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count, OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
@@ -11,7 +10,6 @@ from comicsdb.forms.character import CharacterForm
 from comicsdb.models import Character, Issue, Series
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
-from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
     AttributionUpdateMixin,
@@ -21,7 +19,12 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
-from comicsdb.views.rating_annotations import annotate_issue_ratings
+from comicsdb.views.querysets import (
+    count_subquery,
+    issue_card_queryset,
+    series_appearance_count,
+    series_appearances,
+)
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
@@ -35,24 +38,14 @@ class CharacterSeriesList(SortableIssueListMixin, ListView):
         self.series = get_object_or_404(Series, slug=self.kwargs["series"])
         self.character = get_object_or_404(Character, slug=self.kwargs["character"])
 
-        queryset = Issue.objects.select_related("series").filter(
-            characters=self.character, series=self.series
-        )
-        return apply_sort(annotate_issue_ratings(queryset), self.request)
-
-
-_issue_count_qs = (
-    Issue.objects.filter(characters=OuterRef("pk"))
-    .values("characters")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
+        queryset = Issue.objects.filter(characters=self.character, series=self.series)
+        return issue_card_queryset(queryset, self.request)
 
 
 class CharacterList(ListView):
     model = Character
     paginate_by = PAGINATE_BY
-    queryset = Character.objects.annotate(issue_count=Subquery(_issue_count_qs))
+    queryset = Character.objects.annotate(issue_count=count_subquery(Issue, "characters"))
 
 
 class CharacterIssueList(SortableIssueListMixin, ListView):
@@ -61,8 +54,7 @@ class CharacterIssueList(SortableIssueListMixin, ListView):
 
     def get_queryset(self):
         self.character = get_object_or_404(Character, slug=self.kwargs["slug"])
-        queryset = self.character.issues.all().select_related("series", "series__series_type")
-        return apply_sort(annotate_issue_ratings(queryset), self.request)
+        return issue_card_queryset(self.character.issues.all(), self.request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -73,50 +65,18 @@ class CharacterIssueList(SortableIssueListMixin, ListView):
 class CharacterDetail(NavigationMixin, DetailView):
     model = Character
     queryset = Character.objects.select_related("edited_by").annotate(
-        issue_count=Subquery(_issue_count_qs)
+        issue_count=count_subquery(Issue, "characters")
     )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        character = context["object"]  # Use the object from context, not get_object()
-
-        # Run this context queryset if the issue count is greater than 0.
+        character = self.object
         if character.issue_count:
-            series_issues = (
-                Issue.objects.filter(characters=character)
-                .values(
-                    "series__name",
-                    "series__year_began",
-                    "series__slug",
-                    "series__series_type",
-                    "series__sort_name",  # Include for ordering
-                )
-                .annotate(issues__count=Count("id"))
-                .order_by("series__sort_name", "series__year_began")
-            )
-
-            # Get total count for pagination
-            total_series_count = series_issues.count()
-            context["series_count"] = total_series_count
-
-            # Only get first batch for initial load
-            paginated_series = series_issues[:DETAIL_PAGINATE_BY]
-
-            # Rename fields to match template expectations
-            context["appearances"] = [
-                {
-                    "issues__series__name": item["series__name"],
-                    "issues__series__year_began": item["series__year_began"],
-                    "issues__series__slug": item["series__slug"],
-                    "issues__series__series_type": item["series__series_type"],
-                    "issues__count": item["issues__count"],
-                }
-                for item in paginated_series
-            ]
+            issues = Issue.objects.filter(characters=character)
+            context["series_count"] = series_appearance_count(issues)
+            context["appearances"] = series_appearances(issues)[:DETAIL_PAGINATE_BY]
         else:
-            context["appearances"] = ""
             context["series_count"] = 0
-
         return context
 
 
@@ -167,39 +127,8 @@ class CharacterSeriesLoadMore(LazyLoadMixin):
     slug_context_name = "character_slug"
 
     def get_queryset(self, parent_object, offset, limit):
-        """Custom query with annotations and field renaming."""
-        series_issues = (
-            Issue.objects.filter(characters=parent_object)
-            .values(
-                "series__name",
-                "series__year_began",
-                "series__slug",
-                "series__series_type",
-                "series__sort_name",  # Include for ordering
-            )
-            .annotate(issues__count=Count("id"))
-            .order_by("series__sort_name", "series__year_began")
-        )
-
-        paginated_series = series_issues[offset : offset + limit]
-
-        # Rename fields to match template expectations
-        return [
-            {
-                "issues__series__name": item["series__name"],
-                "issues__series__year_began": item["series__year_began"],
-                "issues__series__slug": item["series__slug"],
-                "issues__series__series_type": item["series__series_type"],
-                "issues__count": item["issues__count"],
-            }
-            for item in paginated_series
-        ]
+        issues = Issue.objects.filter(characters=parent_object)
+        return series_appearances(issues)[offset : offset + limit]
 
     def get_total_count(self, parent_object):
-        """Get count of series (not issues)."""
-        return (
-            Issue.objects.filter(characters=parent_object)
-            .values("series__name", "series__year_began", "series__slug", "series__series_type")
-            .annotate(issues__count=Count("id"))
-            .count()
-        )
+        return series_appearance_count(Issue.objects.filter(characters=parent_object))
