@@ -1,5 +1,4 @@
 import itertools
-from typing import TYPE_CHECKING
 
 from django.conf import global_settings
 from django.contrib.contenttypes.fields import GenericRelation
@@ -21,9 +20,6 @@ from comicsdb.models.history import SymmetricalHistoricalRecords
 from comicsdb.models.imprint import Imprint
 from comicsdb.models.publisher import Publisher
 from users.models import CustomUser
-
-if TYPE_CHECKING:
-    from sorl.thumbnail import ImageField
 
 
 class SeriesType(models.Model):
@@ -111,12 +107,6 @@ class Series(CommonInfo):
                 return f"{self.name} GN ({self.year_began})"
             case _:
                 return f"{self.name} ({self.year_began})"
-
-    def first_issue_cover(self) -> ImageField | None:
-        try:
-            return self.issues.first().image
-        except AttributeError:
-            return None
 
     class Meta:
         indexes = [

@@ -10,8 +10,7 @@ from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from comicsdb.filters.series import SeriesViewFilter
 from comicsdb.forms.series import SeriesForm
-from comicsdb.models import Series, SeriesType
-from comicsdb.models.issue import Issue
+from comicsdb.models import Issue, Series, SeriesType
 from comicsdb.views.constants import PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.issue_list_helpers import apply_sort
@@ -21,7 +20,7 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
-from comicsdb.views.querysets import count_subquery
+from comicsdb.views.querysets import count_subquery, first_issue_image, series_card_queryset
 from comicsdb.views.rating_annotations import annotate_issue_ratings, annotate_series_ratings
 from comicsdb.views.series_list_helpers import build_active_filters
 from moderation.mixins import ModerationMixin
@@ -35,15 +34,8 @@ class SeriesList(ListView):
     paginate_by = PAGINATE_BY
 
     def get_queryset(self):
-        queryset = (
-            Series.objects.select_related("series_type", "publisher", "imprint")
-            .prefetch_related("issues")
-            .annotate(issue_count=count_subquery(Issue, "series"))
-        )
-        queryset = annotate_series_ratings(queryset)
-        # Apply filters
-        filtered = SeriesViewFilter(self.request.GET, queryset=queryset)
-        return filtered.qs
+        queryset = series_card_queryset(Series.objects.all())
+        return SeriesViewFilter(self.request.GET, queryset=queryset).qs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -75,40 +67,28 @@ class SeriesIssueList(SortableIssueListMixin, ListView):
 class SeriesDetail(DetailView):
     model = Series
     queryset = annotate_series_ratings(
-        Series.objects.select_related("publisher", "imprint", "edited_by", "series_type")
-        .prefetch_related("issues")
-        .annotate(issue_count=count_subquery(Issue, "series"))
+        Series.objects.select_related("publisher", "imprint", "edited_by", "series_type").annotate(
+            issue_count=count_subquery(Issue, "series"),
+            first_issue_image=first_issue_image(),
+        )
     )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         series = self.object
 
-        # Set the initial value for the navigation variables
-        next_series = None
-        previous_series = None
-
-        # Create the base queryset with all the series.
+        # Neighbours in (sort_name, year_began) order: a series with the same name from
+        # another year comes before one with the next name.
         qs = Series.objects.order_by("sort_name", "year_began")
-
-        # Determine if there is more than 1 series with the same name
-        series_count = qs.filter(sort_name__gte=series.sort_name).count()
-
-        # If there is more than one series with the same name
-        # let's attempt to get the next and previous items
-        if series_count > 1:
-            next_series = qs.filter(
-                sort_name=series.sort_name, year_began__gt=series.year_began
-            ).first()
-            previous_series = qs.filter(
-                sort_name=series.sort_name, year_began__lt=series.year_began
-            ).last()
-
-        if not next_series:
-            next_series = qs.filter(sort_name__gt=series.sort_name).first()
-
-        if not previous_series:
-            previous_series = qs.filter(sort_name__lt=series.sort_name).last()
+        same_name = qs.filter(sort_name=series.sort_name)
+        next_series = (
+            same_name.filter(year_began__gt=series.year_began).first()
+            or qs.filter(sort_name__gt=series.sort_name).first()
+        )
+        previous_series = (
+            same_name.filter(year_began__lt=series.year_began).last()
+            or qs.filter(sort_name__lt=series.sort_name).last()
+        )
 
         # Top 10 creator credits for series. Might be worthwhile to exclude editors, etc.
         creators = (

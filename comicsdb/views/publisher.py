@@ -22,8 +22,7 @@ from comicsdb.views.mixins import (
     SearchMixin,
     SlugRedirectView,
 )
-from comicsdb.views.querysets import count_subquery
-from comicsdb.views.rating_annotations import annotate_series_ratings
+from comicsdb.views.querysets import count_subquery, series_card_queryset
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
@@ -53,12 +52,7 @@ class PublisherSeriesList(ListView):
 
     def get_queryset(self):
         self.publisher = get_object_or_404(Publisher, slug=self.kwargs["slug"])
-        return annotate_series_ratings(
-            Series.objects.select_related("series_type")
-            .filter(publisher=self.publisher)
-            .prefetch_related("issues")
-            .annotate(issue_count=count_subquery(Issue, "series"))
-        )
+        return series_card_queryset(Series.objects.filter(publisher=self.publisher))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

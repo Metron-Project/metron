@@ -3,7 +3,7 @@
 {% load humanize %}
 {% load i18n %}
 {% comment %}
-    Series-specific card grid (uses first_issue_cover instead of series.image)
+    Series-specific card grid (uses the first_issue_image annotation instead of series.image; see series_card_queryset)
     Usage: {% include "comicsdb/partials/series_card_grid.html" with items=series_list %}
 {% endcomment %}
 <div class="columns is-multiline">
@@ -20,7 +20,7 @@
                     <figure class="image is-2by3">
                         <a href="{% url 'series:detail' series.slug %}"
                            aria-label="{% blocktrans %}View details for {{ series }}{% endblocktrans %}">
-                            {% with cover=series.first_issue_cover %}
+                            {% with cover=series.first_issue_image %}
                                 {% if cover %}
                                     {% thumbnail cover "320x480" crop="center" format="WEBP" as im %}
                                         <img src="{{ im.url }}"

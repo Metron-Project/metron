@@ -140,7 +140,7 @@
         <div class="column is-one-fifth">
             <div class="box">
                 <figure class="image is-2by3">
-                    {% with cover=series.first_issue_cover %}
+                    {% with cover=series.first_issue_image %}
                         {% if cover %}
                             {% thumbnail cover "320x480" crop="center" format="WEBP" as im %}
                                 <img src="{{ im.url }}"
