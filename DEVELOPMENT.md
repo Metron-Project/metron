@@ -77,6 +77,9 @@ python manage.py migrate
 
 ```bash
 python manage.py migrate
+
+# Load required fixtures for a fresh database.
+python manage.py loaddata comicsdb/fixtures/series_type.yaml
 ```
 
 ## Starting and Stopping Containers
