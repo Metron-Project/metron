@@ -209,6 +209,31 @@ def test_approve_with_htmx(changeset, auto_login_user, user_at):
     assert changeset.reviewer == reviewer
 
 
+def test_revert_with_htmx_shows_its_warnings(
+    changeset, edited_issue, auto_login_user, user_at, monkeypatch
+):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+    revert_changeset = review.revert_changeset
+
+    def revert_with_a_warning(*args, **kwargs):
+        return [*revert_changeset(*args, **kwargs), "Something was left as it was."]
+
+    monkeypatch.setattr(review, "revert_changeset", revert_with_a_warning)
+
+    response = client.post(
+        reverse("moderation:revert", args=[changeset.pk]),
+        {"seen_refs": len(changeset.history_refs)},
+        **HTMX,
+    )
+
+    assert response.headers["HX-Refresh"] == "true"
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.REVERTED
+    page = client.get(reverse("moderation:detail", args=[changeset.pk]))
+    assert "Reverted." in page.text
+    assert "Something was left as it was." in page.text
+
+
 def test_revert_without_htmx(changeset, edited_issue, auto_login_user, user_at):
     client, _reviewer = auto_login_user(user_at(Tier.T2))
 

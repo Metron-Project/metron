@@ -277,7 +277,9 @@ class PendingFileView(ChangeSetMixin, View):
 
 
 class ReviewActionView(ChangeSetMixin, View):
-    """POST a review decision; answers HTMX with the updated review panel."""
+    """POST a review decision. Reloads the page on success, the result in its messages;
+    refused, answers HTMX with the review panel and why.
+    """
 
     def act(self, changeset, user, seen_refs):
         """Make the decision; return ``[(level, message), ...]`` for the reviewer."""
