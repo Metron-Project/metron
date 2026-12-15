@@ -38,6 +38,11 @@ def test_team_creation(avengers):
     assert new_slug == expected_slug
 
 
+def test_generate_slug_falls_back_to_model_name(db):
+    """A name with no ASCII letters or digits still gets a usable slug."""
+    assert generate_slug_from_name(Team(name="!!!")) == "team"
+
+
 def test_team_verbose_name_plural(avengers):
     assert str(avengers._meta.verbose_name_plural) == "teams"
 

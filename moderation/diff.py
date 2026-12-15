@@ -20,6 +20,7 @@ from simple_history import utils as history_utils
 from simple_history.models import ModelChange, ModelDelta
 
 from comicsdb import history_diff
+from comicsdb.external_links import external_url
 from moderation import live
 from moderation.models import ChangeSet
 
@@ -49,6 +50,8 @@ class ObjectChanges:
     #: Not the root object or one of its children, but changed by the same edits: the
     #: other side of a link, or a deletion a delete of the root cascaded to.
     secondary: bool = False
+    #: ``delta``'s results, by the history ids of the two records.
+    _deltas: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @property
     def first(self):
@@ -85,6 +88,26 @@ class ObjectChanges:
     def is_own(self, record):
         return tuple(live.history_ref(record)) in self.refs
 
+    def delta(self, previous, record):
+        """``record.diff_against(previous)``, without the bookkeeping fields.
+
+        Each pair is diffed once: ``own_fields``, ``conflicts`` and ``net_changes`` can
+        ask for the same one (e.g. base to last, when the changeset has one record), and
+        each diff reads every M2M field's snapshot of both records.
+        """
+        key = (previous.history_id, record.history_id)
+        if key not in self._deltas:
+            self._deltas[key] = record.diff_against(previous, excluded_fields=EXCLUDED_FIELDS)
+        return self._deltas[key]
+
+    def record_changes(self, previous, record):
+        """What ``record`` changed since ``previous``, as ``_changed_fields`` returns."""
+        if previous is None or "-" in (previous.history_type, record.history_type):
+            return {ALL_FIELDS: None}
+        if record.history_type == "+":
+            return {ALL_FIELDS: None}
+        return _changed_fields(self.model, self.delta(previous, record).changes)
+
     def with_previous(self):
         """``(previous record, record)`` for each record in ``history``."""
         previous = self.base
@@ -109,7 +132,7 @@ class ObjectChanges:
                 continue
             if previous is None and record.history_type == "~":
                 continue  # Tracked only from here: nothing to compare it with.
-            for name, ids in _record_changes(self.model, previous, record).items():
+            for name, ids in self.record_changes(previous, record).items():
                 if ids is None:
                     fields.setdefault(name, None)
                 else:
@@ -134,7 +157,7 @@ class ObjectChanges:
         for previous, record in self.with_previous():
             if self.is_own(record):
                 continue
-            for name, ids in _record_changes(self.model, previous, record).items():
+            for name, ids in self.record_changes(previous, record).items():
                 if name == ALL_FIELDS:
                     return {ALL_FIELDS}
                 theirs.setdefault(name, set()).update(ids or ())
@@ -167,17 +190,6 @@ def _changed_fields(model, changes):
     that isn't M2M).
     """
     return {change.field: _m2m_change_ids(model, change) for change in changes}
-
-
-def _record_changes(model, previous, record):
-    """What ``record`` changed since ``previous``, as ``_changed_fields`` returns."""
-    if previous is None or "-" in (previous.history_type, record.history_type):
-        return {ALL_FIELDS: None}
-    if record.history_type == "+":
-        return {ALL_FIELDS: None}
-    return _changed_fields(
-        model, record.diff_against(previous, excluded_fields=EXCLUDED_FIELDS).changes
-    )
 
 
 def _only_own(model, change, own_fields):
@@ -373,7 +385,7 @@ def net_changes(changes):
         base = changes.first
     else:
         base = changes.base
-    delta = changes.last.diff_against(base, excluded_fields=EXCLUDED_FIELDS)
+    delta = changes.delta(base, changes.last)
     own = (_only_own(changes.model, change, changes.own_fields) for change in delta.changes)
     return [change for change in own if change is not None]
 
@@ -412,6 +424,31 @@ def _with_file_urls(record):
                     change.new,
                     old_url=_file_url(model_field, change.old),
                     new_url=_file_url(model_field, change.new),
+                )
+            )
+        else:
+            changes.append(change)
+    return replace(record.delta, changes=changes)
+
+
+@dataclass(frozen=True)
+class LinkChange(ModelChange):
+    """An external id's change, with the URLs of the pages its ids name (empty if none)."""
+
+    old_link: str = ""
+    new_link: str = ""
+
+
+def _with_external_links(record):
+    """``record``'s delta, its external ids' changes made ``LinkChange``s."""
+    changes = []
+    for change in record.delta.changes:
+        old_link = external_url(record.instance_type, change.field, change.old)
+        new_link = external_url(record.instance_type, change.field, change.new)
+        if old_link or new_link:
+            changes.append(
+                LinkChange(
+                    change.field, change.old, change.new, old_link=old_link, new_link=new_link
                 )
             )
         else:
@@ -465,6 +502,9 @@ def describe(changeset, objects=None):
         pk = getattr(record, root_model._meta.pk.attname)
         record.history_target = f"{verbose_name}: {name or f'#{pk}'}"
     history_diff.resolve_deltas(records)
+    for record in records:
+        if record.delta.changes:
+            record.delta = _with_external_links(record)
     # While it waits, the files it replaced and uploaded are both kept (``files``); once
     # decided, one of them is deleted.
     if changeset.status == ChangeSet.Status.PENDING:

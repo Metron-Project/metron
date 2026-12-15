@@ -120,13 +120,13 @@ class ConditionalRetrieveModelMixin(CachedObjectMixin, mixins.RetrieveModelMixin
         worth doing.
 
         Note: a cache hit returns without calling get_object(), so
-        check_object_permissions() never runs on that path. Every
-        permission class in this project is view-level only (none override
-        has_object_permission), so this is currently inert -- but a future
-        object-level permission class on a cache_model_label-enabled
-        viewset would need get_object_modified() (or this method) to also
-        enforce it explicitly, since DRF's default only calls it from
-        get_object().
+        check_object_permissions() never runs on that path. The only
+        object-level permission class (ReadingListViewSet's
+        CanManageReadingList) is on a viewset without cache_model_label, so
+        this is currently inert -- but an object-level permission class on a
+        cache_model_label-enabled viewset would need get_object_modified()
+        (or this method) to also enforce it explicitly, since DRF's default
+        only calls it from get_object().
         """
         pk, modified = self.get_object_modified()
         if not self.cache_model_label or modified is None:

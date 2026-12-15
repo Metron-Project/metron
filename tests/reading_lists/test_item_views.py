@@ -1,12 +1,17 @@
 """Tests for adding and removing individual reading list issues."""
 
+from django.contrib.messages import get_messages
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.views import items as item_views
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
 HTTP_403_FORBIDDEN = 403
+HTTP_404_NOT_FOUND = 404
 
 
 class TestRemoveIssueFromReadingListView:
@@ -76,6 +81,29 @@ class TestRemoveIssueFromReadingListView:
         assert not ReadingListItem.objects.filter(id=item_id).exists()
         # Check that the reading list still has 2 issues
         assert reading_list_with_issues.reading_list_items.count() == 2
+
+    def test_remove_issue_renumbers_remaining(
+        self, client, reading_list_user, reading_list_with_issues, reading_list_item, test_password
+    ):
+        """Removing an item closes the gap so the remaining orders run 1..n."""
+        client.login(username=reading_list_user.username, password=test_password)
+        url = reverse(
+            "reading-list:remove-issue",
+            kwargs={
+                "slug": reading_list_with_issues.slug,
+                "item_pk": reading_list_item.pk,
+            },
+        )
+        resp = client.post(url, follow=True)
+        assert resp.status_code == HTTP_200_OK
+        orders = list(
+            reading_list_with_issues.reading_list_items.order_by("order").values_list(
+                "order", flat=True
+            )
+        )
+        assert orders == [1, 2]
+        # The success message is still shown after the redirect.
+        assert any("Removed" in str(message) for message in resp.context["messages"])
 
 
 class TestAddIssueWithAutocompleteView:
@@ -272,3 +300,150 @@ class TestAddIssueWithAutocompleteView:
         }
         resp = client.post(url, data)
         assert resp.status_code == HTTP_302_FOUND
+
+
+def test_autocomplete_add_locks_the_list(
+    client, reading_list_user, test_password, public_reading_list, reading_list_issue_1
+):
+    client.login(username=reading_list_user.username, password=test_password)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.post(
+            reverse("reading-list:add-issue", args=[public_reading_list.slug]),
+            {"issues": [reading_list_issue_1.pk], "issue_order": str(reading_list_issue_1.pk)},
+        )
+    assert resp.status_code == HTTP_302_FOUND
+    assert public_reading_list.reading_list_items.count() == 1
+    # The list's row is locked, as the API does, so the two can't interleave.
+    assert any(
+        "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+        for query in ctx.captured_queries
+    )
+
+
+def test_remove_issue_when_list_deleted_meanwhile(
+    client,
+    reading_list_user,
+    test_password,
+    reading_list_with_issues,
+    reading_list_item,
+    monkeypatch,
+):
+    """If the list is gone by the time the lock is taken, 404 instead of a false success."""
+    client.login(username=reading_list_user.username, password=test_password)
+    monkeypatch.setattr(item_views, "lock_reading_list", lambda reading_list: False)
+    url = reverse(
+        "reading-list:remove-issue",
+        kwargs={"slug": reading_list_with_issues.slug, "item_pk": reading_list_item.pk},
+    )
+    resp = client.post(url)
+    assert resp.status_code == HTTP_404_NOT_FOUND
+    assert ReadingListItem.objects.filter(pk=reading_list_item.pk).exists()
+    assert not list(get_messages(resp.wsgi_request))
+
+
+def test_autocomplete_keeps_items_missing_from_submitted_order(
+    client,
+    reading_list_user,
+    test_password,
+    reading_list_with_issues,
+    reading_list_issue_1,
+    reading_list_issue_2,
+    reading_list_issue_3,
+    series_with_multiple_issues,
+):
+    """An item missing from the form's order (e.g. added through the API after the page
+    loaded) goes after the ordered items instead of sharing an order with one."""
+    _series, issues = series_with_multiple_issues
+    new_issue = issues[0]
+    client.login(username=reading_list_user.username, password=test_password)
+    # The form only knew about issues 1 and 2; issue 3 is "new" to it.
+    issue_order = f"{reading_list_issue_2.pk},{reading_list_issue_1.pk},{new_issue.pk}"
+    resp = client.post(
+        reverse("reading-list:add-issue", args=[reading_list_with_issues.slug]),
+        {"issues": [new_issue.pk], "issue_order": issue_order},
+    )
+    assert resp.status_code == HTTP_302_FOUND
+    rows = list(
+        reading_list_with_issues.reading_list_items.order_by("order").values_list(
+            "issue_id", "order"
+        )
+    )
+    assert rows == [
+        (reading_list_issue_2.pk, 1),
+        (reading_list_issue_1.pk, 2),
+        (new_issue.pk, 3),
+        (reading_list_issue_3.pk, 4),
+    ]
+
+
+def test_autocomplete_add_issue_deleted_meanwhile(
+    client,
+    reading_list_user,
+    test_password,
+    public_reading_list,
+    reading_list_issue_1,
+    monkeypatch,
+):
+    """An issue deleted after the form was validated gives a form error, not a 500."""
+    real_lock = item_views.lock_reading_list
+
+    def delete_then_lock(reading_list):
+        reading_list_issue_1.delete()
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(item_views, "lock_reading_list", delete_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    resp = client.post(
+        reverse("reading-list:add-issue", args=[public_reading_list.slug]),
+        {"issues": [reading_list_issue_1.pk], "issue_order": str(reading_list_issue_1.pk)},
+    )
+    assert resp.status_code == HTTP_200_OK
+    assert "were deleted while you were adding them" in str(resp.context["form"].non_field_errors())
+    assert not public_reading_list.reading_list_items.exists()
+
+
+def test_remove_issue_already_removed_meanwhile(
+    client,
+    reading_list_user,
+    test_password,
+    reading_list_with_issues,
+    reading_list_item,
+    monkeypatch,
+):
+    """If another request removed the item first, 404 instead of a false success."""
+    real_lock = item_views.lock_reading_list
+
+    def remove_then_lock(reading_list):
+        ReadingListItem.objects.filter(pk=reading_list_item.pk).delete()
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(item_views, "lock_reading_list", remove_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    url = reverse(
+        "reading-list:remove-issue",
+        kwargs={"slug": reading_list_with_issues.slug, "item_pk": reading_list_item.pk},
+    )
+    resp = client.post(url)
+    assert resp.status_code == HTTP_404_NOT_FOUND
+    assert not list(get_messages(resp.wsgi_request))
+
+
+def test_autocomplete_counts_moved_unplaced_items(
+    client,
+    reading_list_user,
+    test_password,
+    reading_list_with_issues,
+    reading_list_issue_1,
+    reading_list_issue_3,
+):
+    """Moving an item missing from the submitted order is reported as a reorder."""
+    client.login(username=reading_list_user.username, password=test_password)
+    # The form omits issue 2 (at order 2): issue 3 moves up to 2, issue 2 moves to 3.
+    resp = client.post(
+        reverse("reading-list:add-issue", args=[reading_list_with_issues.slug]),
+        {"issue_order": f"{reading_list_issue_1.pk},{reading_list_issue_3.pk}"},
+        follow=True,
+    )
+    assert resp.status_code == HTTP_200_OK
+    texts = [str(message) for message in resp.context["messages"]]
+    assert any("reordered 2 existing issues" in text for text in texts)

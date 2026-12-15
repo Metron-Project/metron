@@ -5,6 +5,7 @@ from izaya import LookupWidget
 from comicsdb.forms.widgets import BulmaMoneyWidget
 from comicsdb.lookups import IssueLookup, SeriesLookup
 from comicsdb.models.series import Series
+from comicsdb.views.issue_list_helpers import is_reversed_range
 from user_collection.models import CollectionItem
 
 
@@ -91,19 +92,32 @@ class CollectionItemForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
     def clean_issue(self):
-        """Validate that the issue isn't already in the user's collection."""
+        """Validate that the issue isn't already in the user's collection.
+
+        On an update the item itself is excluded, so keeping its issue is fine but
+        switching to another issue the user already owns is rejected.
+        """
         issue = self.cleaned_data.get("issue")
-
-        # Only validate on create (not update)
-        if (
-            not self.instance.pk
-            and self.user
-            and issue
-            and CollectionItem.objects.filter(user=self.user, issue=issue).exists()
-        ):
-            raise forms.ValidationError(_("This issue is already in your collection."))
-
+        if self.user and issue:
+            duplicates = CollectionItem.objects.filter(user=self.user, issue=issue)
+            if self.instance.pk:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                raise forms.ValidationError(_("This issue is already in your collection."))
         return issue
+
+    def clean_is_read(self):
+        """Refuse to mark an item unread while it still has read dates.
+
+        Read dates are the record of reads, so they're managed on the detail page;
+        unticking the box here would otherwise contradict them.
+        """
+        is_read = self.cleaned_data.get("is_read")
+        if not is_read and self.instance.pk and self.instance.read_dates.exists():
+            raise forms.ValidationError(
+                _("This item has read dates. Remove them on its detail page to mark it as unread.")
+            )
+        return is_read
 
 
 class AddIssuesFromSeriesForm(forms.Form):
@@ -171,3 +185,20 @@ class AddIssuesFromSeriesForm(forms.Form):
         label=_("Mark as read"),
         help_text=_("Check this to mark all added issues as read"),
     )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("range_type") != "range":
+            return cleaned_data
+
+        start_number = cleaned_data.get("start_number")
+        end_number = cleaned_data.get("end_number")
+        if not start_number and not end_number:
+            raise forms.ValidationError(
+                _("Please specify at least a start or end issue number for the range.")
+            )
+        if is_reversed_range(start_number, end_number):
+            raise forms.ValidationError(
+                _("The start issue number must not be greater than the end issue number.")
+            )
+        return cleaned_data

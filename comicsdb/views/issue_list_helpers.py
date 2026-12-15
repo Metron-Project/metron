@@ -1,11 +1,20 @@
-"""Shared helpers for issue list views: result sorting, active-filter chips and
-issue-number range filtering.
+"""Shared helpers for issue lists: result sorting, active-filter chips, issue-number
+ranges and publication order.
 
-Kept in its own module so the four issue list views
-(IssueList, WeekList, NextWeekList, FutureList) can share one definition and the
-diff to ``views/issue.py`` stays small. No new dependencies.
+Sorting and filter chips are shared by the four issue list views (IssueList,
+WeekList, NextWeekList, FutureList). Publication order and range selection
+(``issues_in_publication_order``) are shared by the bulk-add views of reading lists
+(``reading_lists/views/items.py``) and the collection (``user_collection/views.py``),
+and ``is_reversed_range`` by their forms.
 """
 
+import re
+from decimal import Decimal
+from itertools import groupby
+from operator import attrgetter
+
+from django.db.models import Case, DecimalField, When
+from django.db.models.functions import Cast
 from django.utils.translation import gettext_lazy as _
 
 from comicsdb.views.filter_chips import build_filter_chips, series_type_names
@@ -116,6 +125,8 @@ def filter_issues_by_number_range(issues, start_number, end_number):
 
     Either bound may be omitted to mean "from the beginning" / "through the end".
     Matching is by ``Issue.number`` string equality, in the given iteration order.
+    A bound that matches no issue selects nothing, so a mistyped end number does not
+    run on to the end of the series.
     """
     if not start_number and not end_number:
         return list(issues)
@@ -128,5 +139,76 @@ def filter_issues_by_number_range(issues, start_number, end_number):
         if in_range:
             filtered.append(issue)
         if end_number and issue.number == end_number:
-            break
-    return filtered
+            return filtered
+    return [] if end_number else filtered
+
+
+ISSUE_NUMBER_PATTERN = r"^-?[0-9]+(\.[0-9]+)?$"
+NUMERIC_ISSUE_NUMBER = Case(
+    When(number__regex=ISSUE_NUMBER_PATTERN, then=Cast("number", DecimalField()))
+)
+
+
+def is_reversed_range(start, end):
+    """Return whether numeric bounds ``start`` and ``end`` are given in reverse order."""
+    if not (start and end):
+        return False
+    if not all(re.fullmatch(ISSUE_NUMBER_PATTERN, bound) for bound in (start, end)):
+        return False
+    return Decimal(start) > Decimal(end)
+
+
+def issues_in_publication_order(issues, start=None, end=None):
+    """Return ``issues`` (a queryset) in publication order, optionally limited to a range.
+
+    Issues sort by cover date, then by number compared numerically where it is a
+    number, and within a cover date the issues with a store date follow their release.
+    A range is selected by number before that reordering, so the end issue may come
+    before the start issue in the final order without emptying the range.
+    """
+    issues = issues.annotate(numeric_number=NUMERIC_ISSUE_NUMBER).order_by(
+        "cover_date", "numeric_number", "number", "pk"
+    )
+    if start or end:
+        issues = issues_in_range(issues, start, end)
+
+    ordered = []
+    for _cover_date, issues_on_date in groupby(issues, key=attrgetter("cover_date")):
+        # Keep undated issues in their number positions and sort the rest by release.
+        group = list(issues_on_date)
+        dated = sorted((issue for issue in group if issue.store_date), key=attrgetter("store_date"))
+        releases = iter(dated)
+        ordered.extend(next(releases) if issue.store_date else issue for issue in group)
+    return ordered
+
+
+def issues_in_range(issues, start, end):
+    """Restrict issues annotated with ``numeric_number`` to the range ``start``..``end``.
+
+    Numeric bounds are compared by value; a non-numeric bound falls back to matching
+    the issue number label in the given order.
+    Issue numbers are unique within a series, so each number in the range matches
+    at most one issue.
+    """
+    if any(bound and not re.fullmatch(ISSUE_NUMBER_PATTERN, bound) for bound in (start, end)):
+        return filter_issues_by_number_range(issues, start, end)
+
+    lower = Decimal(start) if start else Decimal("-Infinity")
+    upper = Decimal(end) if end else Decimal("Infinity")
+    selected = []
+    first = last = None
+    for issue in issues:
+        if issue.numeric_number is None:
+            selected.append(issue)
+            continue
+        if not lower <= issue.numeric_number <= upper:
+            continue
+        if first is None:
+            first = len(selected)
+        selected.append(issue)
+        last = len(selected)
+
+    if first is None:
+        return []
+    # Keep labels between matching issues and through either open end.
+    return selected[first if start else None : last if end else None]

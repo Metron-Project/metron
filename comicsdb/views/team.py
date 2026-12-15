@@ -1,18 +1,16 @@
 import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count, OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from comicsdb.forms.team import TeamForm
-from comicsdb.models import Issue
+from comicsdb.models import Character, Issue
 from comicsdb.models.team import Team
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
-from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     AttributionCreateMixin,
     AttributionUpdateMixin,
@@ -22,23 +20,16 @@ from comicsdb.views.mixins import (
     SlugRedirectView,
     SortableIssueListMixin,
 )
-from comicsdb.views.rating_annotations import annotate_issue_ratings
+from comicsdb.views.querysets import count_subquery, issue_card_queryset
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
-
-_issue_count_sq = (
-    Issue.objects.filter(teams=OuterRef("pk"))
-    .values("teams")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
 
 
 class TeamList(ListView):
     model = Team
     paginate_by = PAGINATE_BY
-    queryset = Team.objects.annotate(issue_count=Subquery(_issue_count_sq))
+    queryset = Team.objects.annotate(issue_count=count_subquery(Issue, "teams"))
 
 
 class TeamIssueList(SortableIssueListMixin, ListView):
@@ -47,8 +38,7 @@ class TeamIssueList(SortableIssueListMixin, ListView):
 
     def get_queryset(self):
         self.team = get_object_or_404(Team, slug=self.kwargs["slug"])
-        queryset = self.team.issues.all().select_related("series", "series__series_type")
-        return apply_sort(annotate_issue_ratings(queryset), self.request)
+        return issue_card_queryset(self.team.issues.all(), self.request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -58,22 +48,19 @@ class TeamIssueList(SortableIssueListMixin, ListView):
 
 class TeamDetail(NavigationMixin, DetailView):
     model = Team
-    queryset = (
-        Team.objects.select_related("edited_by")
-        .prefetch_related("characters")
-        .annotate(issue_count=Subquery(_issue_count_sq))
+    queryset = Team.objects.select_related("edited_by").annotate(
+        issue_count=count_subquery(Issue, "teams"),
+        member_count=count_subquery(Character, "teams"),
     )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         team = self.object
 
-        members = list(team.characters.all())
-        member_count = len(members)
-        context["member_count"] = member_count
-
-        if member_count > 0:
-            context["members"] = members[:DETAIL_PAGINATE_BY]
+        # Only the first page of members is loaded; the rest come from TeamMembersLoadMore.
+        context["member_count"] = team.member_count
+        if team.member_count:
+            context["members"] = team.characters.all()[:DETAIL_PAGINATE_BY]
 
         return context
 

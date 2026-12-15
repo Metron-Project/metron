@@ -5,6 +5,8 @@ from django.db.models.functions import Now
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
+from comicsdb.external_links import external_url
+
 MIN_RATING = 1
 MAX_RATING = 5
 RATING_CHOICES = [(i, str(i)) for i in range(MIN_RATING, MAX_RATING + 1)]
@@ -15,6 +17,10 @@ def generate_slug_from_name(instance):
         slugify(f"{instance.name}-slug") if instance.name.isdigit() else slugify(instance.name)
     )
     klass = instance.__class__
+    if not base_slug:
+        # A name with no ASCII letters or digits (e.g. "!!!" or "日本語") slugifies
+        # to "", which no <slug:slug> URL can reverse; fall back to the model name.
+        base_slug = klass._meta.model_name
 
     # Fetch all matching slugs at once to avoid multiple database queries
     existing_slugs = set(
@@ -49,6 +55,16 @@ class CommonInfo(models.Model):
 
     class Meta:
         abstract = True
+
+    @property
+    def cv_url(self):
+        """The Comic Vine page ``cv_id`` names, or "" if there is none."""
+        return external_url(type(self), "cv_id", self.cv_id)
+
+    @property
+    def gcd_url(self):
+        """The GCD page ``gcd_id`` names, or "" if there is none."""
+        return external_url(type(self), "gcd_id", self.gcd_id)
 
 
 class AbstractRating(models.Model):

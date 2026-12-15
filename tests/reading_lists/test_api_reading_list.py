@@ -163,52 +163,6 @@ def test_items_respects_permissions(api_client, create_user):
     assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
-# Read-Only Tests
-def test_post_not_allowed(api_client_with_staff_credentials):
-    """Test that POST is not allowed on reading list endpoint."""
-    data = {
-        "name": "New Reading List",
-        "desc": "Test description",
-        "is_private": False,
-    }
-    resp = api_client_with_staff_credentials.post(reverse("api:reading_list-list"), data=data)
-    # Returns 403 because DjangoModelPermissions checks permissions before method
-    assert resp.status_code == status.HTTP_403_FORBIDDEN
-
-
-def test_put_not_allowed(api_client_with_staff_credentials, public_reading_list):
-    """Test that PUT is not allowed on reading list endpoint."""
-    data = {
-        "name": "Updated Name",
-        "desc": "Updated description",
-        "is_private": False,
-    }
-    resp = api_client_with_staff_credentials.put(
-        reverse("api:reading_list-detail", kwargs={"pk": public_reading_list.pk}), data=data
-    )
-    # Returns 403 because DjangoModelPermissions checks permissions before method
-    assert resp.status_code == status.HTTP_403_FORBIDDEN
-
-
-def test_patch_not_allowed(api_client_with_staff_credentials, public_reading_list):
-    """Test that PATCH is not allowed on reading list endpoint."""
-    data = {"name": "Updated Name"}
-    resp = api_client_with_staff_credentials.patch(
-        reverse("api:reading_list-detail", kwargs={"pk": public_reading_list.pk}), data=data
-    )
-    # Returns 403 because DjangoModelPermissions checks permissions before method
-    assert resp.status_code == status.HTTP_403_FORBIDDEN
-
-
-def test_delete_not_allowed(api_client_with_staff_credentials, public_reading_list):
-    """Test that DELETE is not allowed on reading list endpoint."""
-    resp = api_client_with_staff_credentials.delete(
-        reverse("api:reading_list-detail", kwargs={"pk": public_reading_list.pk})
-    )
-    # Returns 403 because DjangoModelPermissions checks permissions before method
-    assert resp.status_code == status.HTTP_403_FORBIDDEN
-
-
 # Filtering Tests
 def test_filter_by_name(api_client_with_credentials, public_reading_list, reading_list_with_issues):
     """Test filtering reading lists by name."""

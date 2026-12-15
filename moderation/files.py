@@ -17,10 +17,12 @@ from sorl.thumbnail import delete as delete_image
 
 
 def _delete(field, name):
-    file = field.attr_class(None, field, name)
-    if file.storage.exists(name):
-        # Removes its thumbnails as well.
-        delete_image(file)
+    """Delete the file ``name`` of ``field``, and its thumbnails.
+
+    Not checked with ``exists()`` first: deleting a file that isn't there is no error
+    (in local and S3 storage alike), and its thumbnails are still cleaned up.
+    """
+    delete_image(field.attr_class(None, field, name))
 
 
 def _own_files(changes, field, *, approved):

@@ -21,7 +21,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from comicsdb.models.issue import Issue
-from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.models import METRON_USERNAME, ReadingList, ReadingListItem
 from users.models import CustomUser
 
 
@@ -52,9 +52,9 @@ class Command(BaseCommand):
 
         # Get the Metron user
         try:
-            metron_user = CustomUser.objects.get(username="Metron")
+            metron_user = CustomUser.objects.get(username=METRON_USERNAME)
         except CustomUser.DoesNotExist as err:
-            msg = 'User "Metron" does not exist. Please create this user first.'
+            msg = f'User "{METRON_USERNAME}" does not exist. Please create this user first.'
             raise CommandError(msg) from err
 
         json_files = self._collect_json_files(options["paths"])

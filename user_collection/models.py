@@ -58,6 +58,8 @@ class CollectionItem(models.Model):
         CustomUser,
         on_delete=models.CASCADE,
         related_name="collection_items",
+        # Covered by the (user, issue) unique constraint, which leads with user.
+        db_index=False,
         help_text=_("The user who owns this collection item"),
     )
     issue = models.ForeignKey(
@@ -134,10 +136,12 @@ class CollectionItem(models.Model):
     modified = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["user", "issue__series__sort_name", "issue__cover_date"]
-        unique_together = ["user", "issue"]
+        # No default ordering: it would join issue and series into every query
+        # that doesn't order itself. Views that list items set their own order.
+        constraints = [
+            models.UniqueConstraint(fields=["user", "issue"], name="unique_collection_user_issue"),
+        ]
         indexes = [
-            models.Index(fields=["user", "issue"], name="user_issue_idx"),
             models.Index(fields=["user", "purchase_date"], name="user_purchase_date_idx"),
             models.Index(fields=["user", "book_format"], name="user_format_idx"),
             models.Index(fields=["user", "is_read"], name="user_is_read_idx"),
@@ -162,17 +166,30 @@ class CollectionItem(models.Model):
         latest = self.read_dates.first()  # Already ordered by -read_date
         return latest.read_date if latest else None
 
+    def sync_read_state(self):
+        """Recompute ``date_read``/``is_read`` from this item's read dates and save them.
+
+        ``date_read`` becomes the latest read date, and ``is_read`` whether there is one.
+        Call it after read dates are added or removed by any route other than
+        ``add_read_date``/``remove_read_date`` (e.g. the admin).
+        """
+        self.date_read = self.get_latest_read_date()
+        self.is_read = self.date_read is not None
+        # ``modified`` must be listed: auto_now is skipped when update_fields omits it.
+        self.save(update_fields=["is_read", "date_read", "modified"])
+
     def add_read_date(self, read_date=None):
-        """Add a new read date entry and sync backward compatibility fields."""
-        if read_date is None:
-            read_date = timezone.now()
+        """Record a read (now, unless ``read_date`` is given) and resync the read state.
 
-        ReadDate.objects.create(collection_item=self, read_date=read_date)
+        ``date_read`` stays the latest read, so a backdated entry doesn't replace it.
+        """
+        ReadDate.objects.create(collection_item=self, read_date=read_date or timezone.now())
+        self.sync_read_state()
 
-        # Update backward compatibility fields
-        self.is_read = True
-        self.date_read = read_date
-        self.save(update_fields=["is_read", "date_read"])
+    def remove_read_date(self, read_date):
+        """Delete ``read_date`` and resync the read state from the reads left."""
+        read_date.delete()
+        self.sync_read_state()
 
 
 class ReadDate(models.Model):
@@ -182,6 +199,8 @@ class ReadDate(models.Model):
         CollectionItem,
         on_delete=models.CASCADE,
         related_name="read_dates",
+        # Covered by collection_read_date_idx, which leads with collection_item.
+        db_index=False,
         help_text=_("The collection item this read date belongs to"),
     )
     read_date = models.DateTimeField(help_text=_("Date and time when the issue was read"))

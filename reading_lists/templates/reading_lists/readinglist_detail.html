@@ -114,7 +114,7 @@
     </div>
     <div style="border-left: 1px solid #ededed; padding-left: 1.5rem;">
         <p class="heading">{% trans "Publishers" %}</p>
-        <p class="title is-4 mb-0">{% if publisher_breakdown %}{{ publisher_breakdown|length }}{% else %}{{ publishers|length }}{% endif %}</p>
+        <p class="title is-4 mb-0">{{ publisher_breakdown|length }}</p>
     </div>
     <div style="border-left: 1px solid #ededed; padding-left: 1.5rem;">
         <p class="heading">{% trans "Series" %}</p>
@@ -399,15 +399,6 @@
                             </div>
                         </div>
                     {% endfor %}
-                </div>
-            {% elif publishers %}
-                <div class="box">
-                    <h2 class="title is-6">{% trans "Publishers" %}</h2>
-                    <div class="content">
-                        {% for publisher in publishers %}
-                            <a href="{% url 'publisher:detail' publisher.slug %}">{{ publisher.name }}</a>{% if not forloop.last %}, {% endif %}
-                        {% endfor %}
-                    </div>
                 </div>
             {% endif %}
             {% if top_characters %}

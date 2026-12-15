@@ -8,6 +8,7 @@ from comicsdb.lookups import ArcLookup, IssueLookup, SeriesLookup
 from comicsdb.models.arc import Arc
 from comicsdb.models.issue import Issue
 from comicsdb.models.series import Series
+from comicsdb.views.issue_list_helpers import is_reversed_range
 from reading_lists.lookups import ReadingListLookup
 from reading_lists.models import ReadingList
 
@@ -196,6 +197,10 @@ class AddIssuesFromSeriesForm(forms.Form):
         if range_type == "range" and not start_number and not end_number:
             raise forms.ValidationError(
                 _("Please specify at least a start or end issue number for the range.")
+            )
+        if range_type == "range" and is_reversed_range(start_number, end_number):
+            raise forms.ValidationError(
+                _("The start issue number must not be greater than the end issue number.")
             )
 
         return cleaned_data

@@ -1,6 +1,6 @@
 """Statistics and charts for a user's collection (stats page and API ``stats`` action)."""
 
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 
 from chartkick.django import BarChart, ColumnChart, PieChart
 from django.db.models import Count, Q, Sum
@@ -79,33 +79,60 @@ def _top_creators_chart(issue_ids, roles, title):
     )
 
 
-def _reading_charts(user):
-    """Column charts of issues read per day (last 30 days) and per month (last 12)."""
-    read_dates = ReadDate.objects.filter(collection_item__user=user)
+def _start_of(day):
+    """Midnight at the start of ``day`` in the current time zone."""
+    return timezone.make_aware(datetime.combine(day, time.min))
 
-    daily_reads = (
-        read_dates.annotate(day=TruncDate("read_date"))
-        .values("day")
-        .annotate(c=Count("day"))
-        .order_by("-day")[:DAILY_READS_DAYS]
+
+def _recent_months(today, count):
+    """The first days of the ``count`` months up to and including ``today``'s, oldest first."""
+    current = today.year * 12 + today.month - 1  # months since year 0, January = 0
+    return [
+        date(index // 12, index % 12 + 1, 1) for index in range(current - count + 1, current + 1)
+    ]
+
+
+def _read_counts_since(user, start, trunc):
+    """``{period: reads}`` for ``user``'s reads from ``start``, grouped by ``trunc``."""
+    return dict(
+        ReadDate.objects.filter(collection_item__user=user, read_date__gte=start)
+        .annotate(period=trunc("read_date"))
+        .order_by()
+        .values("period")
+        .annotate(count=Count("pk"))
+        .values_list("period", "count")
     )
-    daily_counts = {row["day"]: row["c"] for row in daily_reads}
+
+
+def daily_read_counts(user):
+    """Reads per day over the last ``DAILY_READS_DAYS`` days, oldest first, zeros included."""
     today = timezone.localdate()
     days = [today - timedelta(days=i) for i in range(DAILY_READS_DAYS - 1, -1, -1)]
+    counts = _read_counts_since(user, _start_of(days[0]), TruncDate)
+    return {day: counts.get(day, 0) for day in days}
+
+
+def monthly_read_counts(user):
+    """Reads per month over the last ``MONTHLY_READS_MONTHS`` months, oldest first.
+
+    Keyed by each month's first day; months without reads count 0.
+    """
+    months = _recent_months(timezone.localdate(), MONTHLY_READS_MONTHS)
+    counts = _read_counts_since(user, _start_of(months[0]), TruncMonth)
+    # TruncMonth on a DateTimeField gives aware datetimes in the current time zone.
+    counts = {period.date(): count for period, count in counts.items()}
+    return {month: counts.get(month, 0) for month in months}
+
+
+def _reading_charts(user):
+    """Column charts of issues read per day (last 30 days) and per month (last 12)."""
     daily_chart = ColumnChart(
-        {day.strftime("%m/%d"): daily_counts.get(day, 0) for day in days},
+        {day.strftime("%m/%d"): count for day, count in daily_read_counts(user).items()},
         title=_("Issues Read (Last 30 Days)"),
         thousands=",",
     )
-
-    monthly_reads = (
-        read_dates.annotate(month=TruncMonth("read_date"))
-        .values("month")
-        .annotate(c=Count("month"))
-        .order_by("-month")[:MONTHLY_READS_MONTHS]
-    )
     monthly_chart = ColumnChart(
-        {row["month"].strftime("%b %Y"): row["c"] for row in monthly_reads[::-1]},
+        {month.strftime("%b %Y"): count for month, count in monthly_read_counts(user).items()},
         title=_("Issues Read (Last 12 Months)"),
         thousands=",",
     )

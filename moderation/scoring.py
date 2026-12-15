@@ -4,6 +4,7 @@ Every change to a profile's points or accuracy is written to the ``ScoreEvent`` 
 """
 
 from django.db import transaction
+from django.db.models import Q, Sum
 
 from moderation import conf, diff, notifications
 from moderation.models import ContributorProfile, ScoreEvent, Tier
@@ -149,17 +150,16 @@ def reverse_penalties(user, changeset, reasons):
     with transaction.atomic():
         profile = _locked_profile(user)
         acted_at = compute_tier(profile.points, profile.accuracy)
-        events = ScoreEvent.objects.filter(user=user, changeset=changeset)
-        lost = -sum(
-            events.filter(reason__in=reasons).values_list("accuracy_delta", flat=True), start=0
-        )
-        given_back = sum(
-            events.filter(reason=ScoreEvent.Reason.PENALTY_REVERSED).values_list(
-                "accuracy_delta", flat=True
+        totals = ScoreEvent.objects.filter(user=user, changeset=changeset).aggregate(
+            lost=Sum("accuracy_delta", filter=Q(reason__in=reasons), default=0),
+            given_back=Sum(
+                "accuracy_delta",
+                filter=Q(reason=ScoreEvent.Reason.PENALTY_REVERSED),
+                default=0,
             ),
-            start=0,
         )
-        amount = min(lost - given_back, conf.get("ACCURACY_MAX") - profile.accuracy)
+        lost = -totals["lost"]
+        amount = min(lost - totals["given_back"], conf.get("ACCURACY_MAX") - profile.accuracy)
         if amount <= 0:
             return None
         profile.accuracy += amount

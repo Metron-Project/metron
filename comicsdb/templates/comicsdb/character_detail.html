@@ -159,21 +159,21 @@
                         <ul id="series-list">
                             {% for series in appearances %}
                                 <li>
-                                    <a href="{% url 'series:detail' slug=series.issues__series__slug %}">
-                                        {{ series.issues__series__name }}
-                                        {% if series.issues__series__series_type == 10 %}
+                                    <a href="{% url 'series:detail' slug=series.slug %}">
+                                        {{ series.name }}
+                                        {% if series.series_type == 10 %}
                                             TPB
-                                        {% elif series.issues__series__series_type == 9 %}
+                                        {% elif series.series_type == 9 %}
                                             GN
-                                        {% elif series.issues__series__series_type == 8 %}
+                                        {% elif series.series_type == 8 %}
                                             HC
-                                        {% elif series.issues__series__series_type == 12 %}
+                                        {% elif series.series_type == 12 %}
                                             {% trans "Digital" %}
                                         {% endif %}
-                                        ({{ series.issues__series__year_began }})
+                                        ({{ series.year_began }})
                                     </a>:
-                                    <a href="{% url 'character:series' character=character.slug series=series.issues__series__slug %}">
-                                        {% blocktrans count counter=series.issues__count %}{{ counter }} issue{% plural %}{{ counter }} issues{% endblocktrans %}
+                                    <a href="{% url 'character:series' character=character.slug series=series.slug %}">
+                                        {% blocktrans count counter=series.issue_count %}{{ counter }} issue{% plural %}{{ counter }} issues{% endblocktrans %}
                                     </a>
                                 </li>
                             {% endfor %}
@@ -309,7 +309,7 @@
                         <dt class="has-text-weight-bold">{% trans "Comic Vine:" %}</dt>
                         <dd class="mb-2 is-flex is-align-items-center is-justify-content-space-between">
                             <a class="is-family-monospace"
-                               href="https://comicvine.gamespot.com/character/4005-{{ character.cv_id }}/"
+                               href="{{ character.cv_url }}"
                                target="_blank"
                                rel="noopener noreferrer">
                                 {{ character.cv_id }}
@@ -330,7 +330,7 @@
                         </dt>
                         <dd class="is-flex is-align-items-center is-justify-content-space-between">
                             <a class="is-family-monospace"
-                               href="https://www.comics.org/character/{{ character.gcd_id }}/"
+                               href="{{ character.gcd_url }}"
                                target="_blank"
                                rel="noopener noreferrer">
                                 {{ character.gcd_id }}

@@ -73,10 +73,10 @@
                                                         <strong>{{ change.field }}</strong>
                                                     </td>
                                                     <td class="has-text-danger">
-                                                        {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url only %}
+                                                        {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url link=change.old_link only %}
                                                     </td>
                                                     <td class="has-text-success">
-                                                        {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url only %}
+                                                        {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url link=change.new_link only %}
                                                     </td>
                                                 </tr>
                                             {% endfor %}
@@ -116,10 +116,10 @@
                                                 <strong>{{ change.label }}</strong>
                                             </td>
                                             <td class="has-text-danger">
-                                                {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url only %}
+                                                {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url link=change.old_link only %}
                                             </td>
                                             <td class="has-text-success">
-                                                {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url only %}
+                                                {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url link=change.new_link only %}
                                             </td>
                                         </tr>
                                     {% endfor %}
@@ -151,11 +151,11 @@
                                                         </td>
                                                         {% if row.kind == "~" %}
                                                             <td class="has-text-danger">
-                                                                {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url only %}
+                                                                {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url link=change.old_link only %}
                                                             </td>
                                                         {% endif %}
                                                         <td class="has-text-success">
-                                                            {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url only %}
+                                                            {% include "moderation/partials/change_value.html" with value=change.new url=change.new_url link=change.new_link only %}
                                                         </td>
                                                     </tr>
                                                 {% endfor %}

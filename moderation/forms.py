@@ -1,5 +1,6 @@
 from django import forms
 from django.apps import apps
+from django.core.exceptions import NON_FIELD_ERRORS
 from django.utils.text import capfirst
 from django.utils.translation import gettext_lazy as _
 
@@ -13,6 +14,19 @@ AGE_CHOICES = (
     ("7", _("Over a week old")),
     ("30", _("Over a month old")),
 )
+
+
+def error_messages(form):
+    """``form``'s errors as messages, each field's named by its label (or its name, if it
+    has none).
+    """
+    return [
+        str(error)
+        if name == NON_FIELD_ERRORS or name not in form.fields
+        else f"{form.fields[name].label or capfirst(name)}: {error}"
+        for name, errors in form.errors.items()
+        for error in errors
+    ]
 
 
 def _model_choices():

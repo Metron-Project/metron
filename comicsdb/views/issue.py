@@ -38,20 +38,42 @@ from comicsdb.services import (
 )
 from comicsdb.views.constants import DETAIL_PAGINATE_BY, PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
-from comicsdb.views.issue_list_helpers import apply_sort
 from comicsdb.views.mixins import (
     FilterableIssueListMixin,
     FormsetEditMixin,
     LazyLoadMixin,
     SlugRedirectView,
 )
-from comicsdb.views.rating_annotations import annotate_issue_ratings
+from comicsdb.views.querysets import issue_card_queryset
 from issue_ratings.models import IssueRating
-from moderation import held
+from moderation import held, permissions
 from moderation.mixins import ModerationMixin
 from wish_list.models import WishListItem
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _issue_credits(issue: Issue):
+    """The issue's credits (one per creator) by creator name, with their roles."""
+    return (
+        Credits.objects.filter(issue=issue)
+        .select_related("creator")
+        .defer(
+            "modified",
+            "creator__desc",
+            "creator__cv_id",
+            "creator__modified",
+            "creator__created_on",
+            "creator__birth",
+            "creator__death",
+            "creator__alias",
+        )
+        # Ordered by id too: creator names aren't unique, and pages must not overlap.
+        .order_by("creator__name", "creator_id")
+        .prefetch_related(
+            Prefetch("role", queryset=Role.objects.defer("order", "notes", "modified"))
+        )
+    )
 
 
 class IssueList(FilterableIssueListMixin, ListView):
@@ -59,13 +81,8 @@ class IssueList(FilterableIssueListMixin, ListView):
     paginate_by = PAGINATE_BY
 
     def get_queryset(self):
-        queryset = Issue.objects.select_related(
-            "series", "series__series_type", "series__publisher"
-        )
-        queryset = annotate_issue_ratings(queryset)
-        # Apply filters
-        filtered = IssueViewFilter(self.request.GET, queryset=queryset)
-        return apply_sort(filtered.qs, self.request)
+        filtered = IssueViewFilter(self.request.GET, queryset=Issue.objects.all())
+        return issue_card_queryset(filtered.qs, self.request)
 
 
 class IssueDetail(DetailView):
@@ -161,32 +178,16 @@ class IssueDetail(DetailView):
             "previous_issue": previous_issue,
         }
 
-        # Get counts for pagination
-        credits_qs = (
-            Credits.objects.filter(issue=issue)
-            .select_related("creator")
-            .defer(
-                "modified",
-                "creator__desc",
-                "creator__cv_id",
-                "creator__modified",
-                "creator__created_on",
-                "creator__birth",
-                "creator__death",
-                "creator__alias",
-            )
-            .order_by("creator__name")
-            .distinct("creator__name")
-            .prefetch_related(
-                Prefetch("role", queryset=Role.objects.defer("order", "notes", "modified"))
-            )
-        )
+        # Only the first page of credits is loaded; the rest come from IssueCreditsLoadMore.
+        credits_qs = _issue_credits(issue)
         credits_count = credits_qs.count()
         context["credits_count"] = credits_count
         if credits_count > 0:
             context["credits"] = credits_qs[:DETAIL_PAGINATE_BY]
 
-        # Prefetched in get_queryset(), so counting the full list costs no query.
+        # Prefetched in get_queryset(), so counting the full list costs no query. The
+        # template also needs every character (for the keywords meta tag), so a count
+        # plus a slice would add queries rather than save them.
         for relation in ("characters", "teams", "universes"):
             related = list(getattr(issue, relation).all())
             context[f"{relation}_count"] = len(related)
@@ -206,9 +207,10 @@ class IssueDetail(DetailView):
         direct_edits = False
         if self.request.user.is_authenticated:
             # Shown in place of the Edit button; looked up once for both.
-            context["held_change"] = held_change = held.pending_change_for(self.request.user, issue)
+            user_permissions = permissions.for_request(self.request)
+            context["held_change"] = held_change = held.pending_change_for(user_permissions, issue)
             direct_edits = (
-                held.direct_edit_refusal(self.request.user, issue, pending=held_change) is None
+                held.direct_edit_refusal(user_permissions, issue, pending=held_change) is None
             )
         context["show_duplicate_credits"] = direct_edits and supports_credit_duplication(issue)
         context["show_reprint_sync"] = direct_edits and supports_reprint_sync(issue)
@@ -428,7 +430,7 @@ class IssueDuplicateCreditsView(LoginRequiredMixin, View):
         issue = get_object_or_404(
             Issue.objects.select_related("series", "series__publisher"), slug=slug
         )
-        if refusal := held.direct_edit_refusal(request.user, issue):
+        if refusal := held.direct_edit_refusal(permissions.for_request(request), issue):
             messages.warning(request, refusal)
             return redirect
 
@@ -508,7 +510,7 @@ class IssueReprintSyncView(LoginRequiredMixin, View):
             ),
             slug=slug,
         )
-        if refusal := held.direct_edit_refusal(request.user, issue):
+        if refusal := held.direct_edit_refusal(permissions.for_request(request), issue):
             messages.warning(request, refusal)
             return redirect
 
@@ -583,10 +585,8 @@ class _ReleaseWeekListBase(FilterableIssueListMixin, ListView):
             queryset = Issue.objects.filter(store_date__gt=week_end)
         else:
             queryset = Issue.objects.filter(store_date__gte=week_start, store_date__lte=week_end)
-        queryset = queryset.select_related("series", "series__series_type", "series__publisher")
-        queryset = annotate_issue_ratings(queryset)
         filtered = IssueViewFilter(self.request.GET, queryset=queryset)
-        return apply_sort(filtered.qs, self.request)
+        return issue_card_queryset(filtered.qs, self.request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -622,36 +622,10 @@ class IssueCreditsLoadMore(LazyLoadMixin):
     slug_context_name = "issue_slug"
 
     def get_queryset(self, parent_object, offset, limit):
-        """Custom query with select_related, defer, and prefetch optimizations."""
-        credits_qs = (
-            Credits.objects.filter(issue=parent_object)
-            .select_related("creator")
-            .defer(
-                "modified",
-                "creator__desc",
-                "creator__cv_id",
-                "creator__modified",
-                "creator__created_on",
-                "creator__birth",
-                "creator__death",
-                "creator__alias",
-            )
-            .order_by("creator__name")
-            .distinct("creator__name")
-            .prefetch_related(
-                Prefetch("role", queryset=Role.objects.defer("order", "notes", "modified"))
-            )
-        )
-        return credits_qs[offset : offset + limit]
+        return _issue_credits(parent_object)[offset : offset + limit]
 
     def get_total_count(self, parent_object):
-        """Get total count of credits."""
-        return (
-            Credits.objects.filter(issue=parent_object)
-            .order_by("creator__name")
-            .distinct("creator__name")
-            .count()
-        )
+        return _issue_credits(parent_object).count()
 
 
 class IssueCharactersLoadMore(LazyLoadMixin):

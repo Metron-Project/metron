@@ -1,14 +1,12 @@
 import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Count, OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
 from comicsdb.forms.imprint import ImprintForm
 from comicsdb.models import Imprint, Series
-from comicsdb.models.issue import Issue
 from comicsdb.views.constants import PAGINATE_BY
 from comicsdb.views.history import ATTRIBUTION_HISTORY, HistoryListView
 from comicsdb.views.mixins import (
@@ -18,48 +16,27 @@ from comicsdb.views.mixins import (
     SearchMixin,
     SlugRedirectView,
 )
-from comicsdb.views.rating_annotations import annotate_series_ratings
+from comicsdb.views.querysets import count_subquery, series_card_queryset
 from moderation.mixins import ModerationMixin
 
 LOGGER = logging.getLogger(__name__)
-
-_issue_count_sq = (
-    Issue.objects.filter(series=OuterRef("pk"))
-    .values("series")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
-
-_series_count_qs = (
-    Series.objects.filter(imprint=OuterRef("pk"))
-    .values("imprint")
-    .annotate(count=Count("pk"))
-    .values("count")
-)
 
 
 class ImprintList(ListView):
     model = Imprint
     paginate_by = PAGINATE_BY
-    queryset = Imprint.objects.annotate(series_count=Subquery(_series_count_qs)).order_by("name")
+    queryset = Imprint.objects.annotate(series_count=count_subquery(Series, "imprint")).order_by(
+        "name"
+    )
 
 
 class ImprintSeriesList(ListView):
     template_name = "comicsdb/series_list.html"
     paginate_by = PAGINATE_BY
 
-    def __init__(self):
-        super().__init__()
-        self.imprint = None
-
     def get_queryset(self):
         self.imprint = get_object_or_404(Imprint, slug=self.kwargs["slug"])
-        return annotate_series_ratings(
-            Series.objects.select_related("series_type")
-            .filter(imprint=self.imprint)
-            .prefetch_related("issues")
-            .annotate(issue_count=Subquery(_issue_count_sq))
-        )
+        return series_card_queryset(Series.objects.filter(imprint=self.imprint))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -69,7 +46,9 @@ class ImprintSeriesList(ListView):
 
 class ImprintDetail(NavigationMixin, DetailView):
     model = Imprint
-    queryset = Imprint.objects.select_related("edited_by").prefetch_related("series")
+    queryset = Imprint.objects.select_related("edited_by", "publisher").annotate(
+        series_count=count_subquery(Series, "imprint")
+    )
 
 
 class ImprintDetailRedirect(SlugRedirectView):

@@ -1,8 +1,11 @@
 """Tests for creating, updating and deleting reading lists."""
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from reading_lists.models import ReadingList
+from reading_lists.views import edit as edit_views
 
 HTTP_200_OK = 200
 HTTP_302_FOUND = 302
@@ -311,3 +314,95 @@ class TestAttributionFieldRestrictions:
         assert metron_reading_list.desc == "Updated description"
         assert metron_reading_list.attribution_source == ReadingList.AttributionSource.CMRO
         assert metron_reading_list.attribution_url == "https://example.com/updated"
+
+
+def test_delete_view_locks_the_list(
+    client, reading_list_user, test_password, reading_list_with_issues
+):
+    """Deleting takes the list lock before its items are deleted, as item changes do."""
+    client.login(username=reading_list_user.username, password=test_password)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.post(reverse("reading-list:delete", args=[reading_list_with_issues.slug]))
+    assert resp.status_code == HTTP_302_FOUND
+    assert not ReadingList.objects.filter(pk=reading_list_with_issues.pk).exists()
+    lock_index = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+    )
+    first_item_delete = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if query["sql"].startswith('DELETE FROM "reading_lists_readinglistitem"')
+    )
+    assert lock_index < first_item_delete
+
+
+def test_update_view_locks_the_list(client, reading_list_user, test_password, public_reading_list):
+    """Editing takes the list lock before saving, so it can't re-create a deleted list."""
+    client.login(username=reading_list_user.username, password=test_password)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.post(
+            reverse("reading-list:update", args=[public_reading_list.slug]),
+            {"name": "Renamed", "list_type": "EVENT"},
+        )
+    assert resp.status_code == HTTP_302_FOUND
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.name == "Renamed"
+    lock_index = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if "FOR UPDATE" in query["sql"] and "reading_lists_readinglist" in query["sql"]
+    )
+    save_index = next(
+        i
+        for i, query in enumerate(ctx.captured_queries)
+        if query["sql"].startswith('UPDATE "reading_lists_readinglist" SET')
+    )
+    assert lock_index < save_index
+
+
+def test_update_view_keeps_fields_changed_meanwhile(
+    client, reading_list_user, test_password, public_reading_list, monkeypatch
+):
+    """The edit saves only the form's fields, so it can't write back stale copies of
+    fields outside the form that another request changed meanwhile."""
+    real_lock = edit_views.lock_reading_list
+
+    def change_then_lock(reading_list):
+        ReadingList.objects.filter(pk=reading_list.pk).update(cv_id=4242)
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(edit_views, "lock_reading_list", change_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    resp = client.post(
+        reverse("reading-list:update", args=[public_reading_list.slug]),
+        {"name": "Renamed", "list_type": "EVENT"},
+    )
+    assert resp.status_code == HTTP_302_FOUND
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.name == "Renamed"
+    assert public_reading_list.cv_id == 4242
+
+
+def test_update_view_rechecks_permission_under_lock(
+    client, reading_list_user, test_password, metron_user, public_reading_list, monkeypatch
+):
+    """A list reassigned to Metron after the form loaded can't be edited by its old owner."""
+    real_lock = edit_views.lock_reading_list
+
+    def reassign_then_lock(reading_list):
+        ReadingList.objects.filter(pk=reading_list.pk).update(user=metron_user)
+        return real_lock(reading_list)
+
+    monkeypatch.setattr(edit_views, "lock_reading_list", reassign_then_lock)
+    client.login(username=reading_list_user.username, password=test_password)
+    resp = client.post(
+        reverse("reading-list:update", args=[public_reading_list.slug]),
+        {"name": "Renamed", "list_type": "EVENT"},
+    )
+    assert resp.status_code == HTTP_403_FORBIDDEN
+    # The simulated concurrent change ran inside this request's transaction, which the
+    # 4xx rolls back, so only the outcome of the request itself can be checked here.
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.name == "Public Reading List"

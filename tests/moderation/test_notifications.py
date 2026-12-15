@@ -146,7 +146,7 @@ def test_mark_read(moderation_on, create_user):
     first, second = (notify(user, Kind.PROMOTED, tier=Tier.T1) for _ in range(2))
     other = notify(create_user(), Kind.PROMOTED, tier=Tier.T1)
 
-    assert mark_read(user, Notification.objects.filter(pk=first.pk)) == 1
+    assert mark_read(user, pk=first.pk) == 1
     assert list(unread(user)) == [second]
     assert mark_read(user) == 1
     assert not unread(user).exists()

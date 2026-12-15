@@ -341,6 +341,21 @@ class TestAddIssuesFromSeriesForm:
         assert form.cleaned_data["end_number"] == "10"
         assert form.cleaned_data["position"] == "beginning"
 
+    def test_add_issues_from_series_form_reversed_range(self, reading_list_series):
+        """Test form rejects a start number greater than the end number."""
+        form_data = {
+            "series": reading_list_series.pk,
+            "range_type": "range",
+            "start_number": "10",
+            "end_number": "5",
+            "position": "end",
+        }
+        form = AddIssuesFromSeriesForm(data=form_data)
+        assert not form.is_valid()
+        assert form.non_field_errors() == [
+            "The start issue number must not be greater than the end issue number."
+        ]
+
     def test_add_issues_from_series_form_with_start_only(self, reading_list_series):
         """Test form with only start issue number."""
         form_data = {

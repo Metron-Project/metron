@@ -6,6 +6,7 @@ from simple_history.models import HistoricalRecords
 
 from comicsdb.files import avoid_overwrite
 from comicsdb.models import Arc, Character, Issue
+from moderation import files, held
 from moderation.models import ChangeSet, Tier
 from moderation.review import approve, revert_changeset
 from tests.moderation.helpers import changeset_for, gif, replace_image
@@ -195,3 +196,10 @@ def test_a_cascaded_deletes_images_are_kept_for_the_origins_review(
     warnings = revert_changeset(changeset, user_at(Tier.T3))
     assert Issue.objects.get(pk=issue.pk).image.name == cover
     assert not any("Cover" in warning for warning in warnings)
+
+
+def test_deleting_files_that_are_already_gone_is_no_error(media, db):
+    """The deletions don't check ``exists()`` first, which costs S3 a request each."""
+    files._delete(Arc._meta.get_field("image"), "arc/2020/01/01/gone.jpg")
+    held._delete_paths([f"{held.PENDING_DIR}/1/image/gone.jpg"])
+    held.delete_saved_files([(held.pending_storage(), "gone.jpg")])

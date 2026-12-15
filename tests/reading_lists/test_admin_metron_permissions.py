@@ -1,7 +1,9 @@
 """Tests for admin users managing Metron's reading lists."""
 
+from django.contrib import admin
 from django.urls import reverse
 
+from reading_lists.admin import ReadingListAdmin
 from reading_lists.models import ReadingList, ReadingListItem
 
 HTTP_200_OK = 200
@@ -204,3 +206,21 @@ class TestAdminMetronPermissions:
         assert resp.status_code == HTTP_200_OK
         # Regular user should not see Metron's private list
         assert metron_private_reading_list not in resp.context["reading_lists"]
+
+
+class TestReadingListAdminIssueCount:
+    """The changelist's issue count is a per-row subquery, not a join over all items."""
+
+    def test_changelist_shows_issue_count(self, client, create_user, reading_list_with_issues):
+        client.force_login(create_user(is_staff=True, is_superuser=True))
+        resp = client.get(reverse("admin:reading_lists_readinglist_changelist"))
+        assert resp.status_code == HTTP_200_OK
+        counts = {rl.pk: rl.issue_count for rl in resp.context["cl"].result_list}
+        assert counts[reading_list_with_issues.pk] == 3
+
+    def test_admin_queryset_does_not_join_items(self, rf, admin_user):
+        model_admin = ReadingListAdmin(ReadingList, admin.site)
+        request = rf.get("/")
+        request.user = admin_user
+        sql = str(model_admin.get_queryset(request).query)
+        assert "LEFT OUTER JOIN" not in sql

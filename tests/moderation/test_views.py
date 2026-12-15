@@ -5,12 +5,14 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from comicsdb.models import Publisher
 from moderation import review
-from moderation.models import ChangeSet, GuidelineIssue, ReviewComment, Tier
+from moderation.models import ChangeSet, Flag, GuidelineIssue, ReviewComment, Tier
 from moderation.review import ReviewError
 
 HTMX = {"HTTP_HX_REQUEST": "true"}
@@ -126,6 +128,27 @@ def test_detail_shows_net_diff(changeset, auto_login_user, user_at):
     assert response.context["points"] == 1
 
 
+def test_detail_looks_up_the_viewers_tier_once(changeset, auto_login_user, user_at):
+    """The page's checks (viewing, flagging, resolving each flag, the navbar's queue
+    link) share one lookup of the viewer's tier.
+    """
+    review.approve(changeset, user_at(Tier.T2))
+    reporter = user_at(Tier.T1)
+    for target in Flag.Target:
+        Flag.objects.create(changeset=changeset, target=target, reporter=reporter, reason="x")
+    client, _resolver = auto_login_user(user_at(Tier.T3))
+
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get(reverse("moderation:detail", args=[changeset.pk]))
+
+    assert response.status_code == HTTPStatus.OK
+    assert all(flag.resolvable for flag in response.context["flags"])
+    profile_queries = [
+        query for query in queries if 'FROM "moderation_contributorprofile"' in query["sql"]
+    ]
+    assert len(profile_queries) == 1
+
+
 def test_detail_visible_to_contributor_only_read_only(changeset, client, test_password):
     client.login(username=changeset.contributor.username, password=test_password)
 
@@ -177,12 +200,38 @@ def test_approve_with_htmx(changeset, auto_login_user, user_at):
         **HTMX,
     )
 
-    assert response.status_code == HTTPStatus.OK
-    assert 'id="review-panel"' in response.text
-    assert "earned 1 point" in response.text
+    # Reloaded, like a held change's decision, with the result in the page's messages.
+    assert response.headers["HX-Refresh"] == "true"
+    page = client.get(reverse("moderation:detail", args=[changeset.pk]))
+    assert "earned 1 point" in page.text
     changeset.refresh_from_db()
     assert changeset.status == ChangeSet.Status.APPROVED
     assert changeset.reviewer == reviewer
+
+
+def test_revert_with_htmx_shows_its_warnings(
+    changeset, edited_issue, auto_login_user, user_at, monkeypatch
+):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+    revert_changeset = review.revert_changeset
+
+    def revert_with_a_warning(*args, **kwargs):
+        return [*revert_changeset(*args, **kwargs), "Something was left as it was."]
+
+    monkeypatch.setattr(review, "revert_changeset", revert_with_a_warning)
+
+    response = client.post(
+        reverse("moderation:revert", args=[changeset.pk]),
+        {"seen_refs": len(changeset.history_refs)},
+        **HTMX,
+    )
+
+    assert response.headers["HX-Refresh"] == "true"
+    changeset.refresh_from_db()
+    assert changeset.status == ChangeSet.Status.REVERTED
+    page = client.get(reverse("moderation:detail", args=[changeset.pk]))
+    assert "Reverted." in page.text
+    assert "Something was left as it was." in page.text
 
 
 def test_revert_without_htmx(changeset, edited_issue, auto_login_user, user_at):

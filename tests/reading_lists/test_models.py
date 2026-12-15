@@ -1,10 +1,12 @@
 """Tests for reading_lists models."""
 
+from datetime import date
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.models import ReadingList, ReadingListItem, ReadingListRating
 
 HTTP_200_OK = 200
 
@@ -99,31 +101,29 @@ class TestReadingListModel:
         assert reading_list_with_issues.attribution_source == ReadingList.AttributionSource.CBRO
         assert reading_list_with_issues.attribution_url == "https://example.com/reading-order"
 
-    def test_reading_list_start_year(self, reading_list_with_issues):
-        """Test the start_year property."""
-        assert reading_list_with_issues.start_year == 2020
+    def test_with_list_stats(self, reading_list_with_issues, reading_list_issue_3, create_user):
+        """with_list_stats() annotates counts, rating stats and the cover-date year range."""
+        reading_list_issue_3.cover_date = date(2023, 5, 1)
+        reading_list_issue_3.save()
+        for rating in (2, 5):
+            ReadingListRating.objects.create(
+                reading_list=reading_list_with_issues, user=create_user(), rating=rating
+            )
+        rl = ReadingList.objects.with_list_stats().get(pk=reading_list_with_issues.pk)
+        assert rl.issue_count == 3
+        assert rl.rating_count == 2
+        assert rl.average_rating == pytest.approx(3.5)
+        assert rl.start_year_annotated == 2020
+        assert rl.end_year_annotated == 2023
 
-    def test_reading_list_start_year_empty(self, public_reading_list):
-        """Test the start_year property with no issues."""
-        assert public_reading_list.start_year is None
-
-    def test_reading_list_end_year(self, reading_list_with_issues):
-        """Test the end_year property."""
-        assert reading_list_with_issues.end_year == 2020
-
-    def test_reading_list_end_year_empty(self, public_reading_list):
-        """Test the end_year property with no issues."""
-        assert public_reading_list.end_year is None
-
-    def test_reading_list_publishers(self, reading_list_with_issues, reading_list_publisher):
-        """Test the publishers property."""
-        publishers = reading_list_with_issues.publishers
-        assert publishers.count() == 1
-        assert publishers.first() == reading_list_publisher
-
-    def test_reading_list_publishers_empty(self, public_reading_list):
-        """Test the publishers property with no issues."""
-        assert public_reading_list.publishers.count() == 0
+    def test_with_list_stats_empty(self, public_reading_list):
+        """An empty, unrated list counts 0 issues and ratings, with no average or years."""
+        rl = ReadingList.objects.with_list_stats().get(pk=public_reading_list.pk)
+        assert rl.issue_count == 0
+        assert rl.rating_count == 0
+        assert rl.average_rating is None
+        assert rl.start_year_annotated is None
+        assert rl.end_year_annotated is None
 
     def test_reading_list_previous_next_default_none(self, public_reading_list):
         """Test that previous and next default to None."""

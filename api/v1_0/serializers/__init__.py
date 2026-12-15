@@ -51,9 +51,13 @@ from api.v1_0.serializers.imprint import (
     ImprintReadSerializer,
 )
 from api.v1_0.serializers.reading_list import (
+    ReadingListAddItemsResponseSerializer,
+    ReadingListAddItemsSerializer,
     ReadingListItemSerializer,
+    ReadingListItemUpdateSerializer,
     ReadingListListSerializer,
     ReadingListReadSerializer,
+    ReadingListWriteSerializer,
 )
 from api.v1_0.serializers.collection import (
     CollectionAddItemSerializer,
@@ -101,9 +105,13 @@ __all__ = [
     "PublisherReadSerializer",
     "PublisherSerializer",
     "RatingSerializer",
+    "ReadingListAddItemsResponseSerializer",
+    "ReadingListAddItemsSerializer",
     "ReadingListItemSerializer",
+    "ReadingListItemUpdateSerializer",
     "ReadingListListSerializer",
     "ReadingListReadSerializer",
+    "ReadingListWriteSerializer",
     "ReprintSerializer",
     "RoleSerializer",
     "ScrobbleRequestSerializer",

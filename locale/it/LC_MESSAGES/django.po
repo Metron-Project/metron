@@ -462,6 +462,24 @@ msgstr ""
 "Se hai domande, o ritieni che questo sia un errore, rispondi semplicemente a\n"
 "questa email."
 
+#: api/v1_0/serializers/reading_list.py
+msgid "This owner already has a reading list with this name and source."
+msgstr "Questo proprietario ha già una lista di lettura con questo nome e questa fonte."
+
+#: api/v1_0/serializers/reading_list.py
+#, python-format
+msgid "Issues with these ids do not exist: %(ids)s."
+msgstr "Non esistono albi con questi id: %(ids)s."
+
+#: api/v1_0/serializers/reading_list.py
+msgid "Provide an order or an issue type."
+msgstr "Indica una posizione o un tipo di albo."
+
+#: api/v1_0/serializers/reading_list.py
+#, python-format
+msgid "\"%(value)s\" is not a valid choice. Use one of: %(codes)s."
+msgstr "\"%(value)s\" non è una scelta valida. Usa uno di: %(codes)s."
+
 #: api/v1_0/serializers/collection.py:98 api/v1_0/serializers/collection.py:218
 #: api/v1_0/serializers/wish_list.py:79
 #, python-format
@@ -4229,6 +4247,17 @@ msgstr "Aggiungi albi"
 msgid "Please specify at least a start or end issue number for the range."
 msgstr "Specifica almeno un numero di albo iniziale o finale per l'intervallo."
 
+msgid "The start issue number must not be greater than the end issue number."
+msgstr "Il numero iniziale non può essere maggiore del numero finale."
+
+#, python-format
+msgid "No issues from %(series)s match that range."
+msgstr "Nessun albo di %(series)s corrisponde a questo intervallo."
+
+#, python-format
+msgid "%(series)s has no issues."
+msgstr "%(series)s non ha albi."
+
 #: reading_lists/forms.py:200
 msgid "Search for a story arc..."
 msgstr "Cerca un arco narrativo..."
@@ -4967,6 +4996,10 @@ msgstr "L'account utente 'Metron' non esiste."
 msgid "Ownership of '%(name)s' has been reassigned to Metron."
 msgstr "La proprietà di '%(name)s' è stata riassegnata a Metron."
 
+#: reading_lists/views/items.py
+msgid "Some of these issues were deleted while you were adding them. Please try again."
+msgstr "Alcuni di questi albi sono stati eliminati mentre li aggiungevi. Riprova."
+
 #: reading_lists/views.py:620
 #, python-format
 msgid "Removed %(issue)s from '%(name)s'!"
@@ -5014,43 +5047,23 @@ msgstr "Nessuna modifica effettuata."
 
 #: reading_lists/views.py:778
 #, python-format
-msgid "No new issues to add. All issues from %(series)s are already in the list."
+msgid "No new issues to add. All issues from %(source)s are already in the list."
 msgstr ""
-"Nessun nuovo albo da aggiungere. Tutti gli albi di %(series)s sono già nella lista."
+"Nessun nuovo albo da aggiungere. Tutti gli albi di %(source)s sono già nella lista."
 
 #: reading_lists/views.py:785
 #, python-format
-msgid "Added %(count)d issue from %(series)s at the beginning of '%(name)s'!"
-msgid_plural "Added %(count)d issues from %(series)s at the beginning of '%(name)s'!"
-msgstr[0] "Aggiunto %(count)d albo da %(series)s all'inizio di '%(name)s'!"
-msgstr[1] "Aggiunti %(count)d albi da %(series)s all'inizio di '%(name)s'!"
+msgid "Added %(count)d issue from %(source)s at the beginning of '%(name)s'!"
+msgid_plural "Added %(count)d issues from %(source)s at the beginning of '%(name)s'!"
+msgstr[0] "Aggiunto %(count)d albo da %(source)s all'inizio di '%(name)s'!"
+msgstr[1] "Aggiunti %(count)d albi da %(source)s all'inizio di '%(name)s'!"
 
 #: reading_lists/views.py:791
 #, python-format
-msgid "Added %(count)d issue from %(series)s at the end of '%(name)s'!"
-msgid_plural "Added %(count)d issues from %(series)s at the end of '%(name)s'!"
-msgstr[0] "Aggiunto %(count)d albo da %(series)s alla fine di '%(name)s'!"
-msgstr[1] "Aggiunti %(count)d albi da %(series)s alla fine di '%(name)s'!"
-
-#: reading_lists/views.py:821
-#, python-format
-msgid "No new issues to add. All issues from %(arc)s are already in the list."
-msgstr ""
-"Nessun nuovo albo da aggiungere. Tutti gli albi di %(arc)s sono già nella lista."
-
-#: reading_lists/views.py:828
-#, python-format
-msgid "Added %(count)d issue from %(arc)s at the beginning of '%(name)s'!"
-msgid_plural "Added %(count)d issues from %(arc)s at the beginning of '%(name)s'!"
-msgstr[0] "Aggiunto %(count)d albo da %(arc)s all'inizio di '%(name)s'!"
-msgstr[1] "Aggiunti %(count)d albi da %(arc)s all'inizio di '%(name)s'!"
-
-#: reading_lists/views.py:834
-#, python-format
-msgid "Added %(count)d issue from %(arc)s at the end of '%(name)s'!"
-msgid_plural "Added %(count)d issues from %(arc)s at the end of '%(name)s'!"
-msgstr[0] "Aggiunto %(count)d albo da %(arc)s alla fine di '%(name)s'!"
-msgstr[1] "Aggiunti %(count)d albi da %(arc)s alla fine di '%(name)s'!"
+msgid "Added %(count)d issue from %(source)s at the end of '%(name)s'!"
+msgid_plural "Added %(count)d issues from %(source)s at the end of '%(name)s'!"
+msgstr[0] "Aggiunto %(count)d albo da %(source)s alla fine di '%(name)s'!"
+msgstr[1] "Aggiunti %(count)d albi da %(source)s alla fine di '%(name)s'!"
 
 #: templates/404.html:4 templates/500.html:4
 msgid "Page Not Found - Metron"
@@ -5670,6 +5683,14 @@ msgstr ""
 #: user_collection/forms.py:109
 msgid "This issue is already in your collection."
 msgstr "Questo albo è già nella tua collezione."
+
+#: user_collection/forms.py
+msgid ""
+"This item has read dates. Remove them on its detail page to mark it as "
+"unread."
+msgstr ""
+"Questo elemento ha delle date di lettura. Rimuovile dalla sua pagina di "
+"dettaglio per segnarlo come non letto."
 
 #: user_collection/forms.py:140
 msgid "Which issues?"

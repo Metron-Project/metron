@@ -215,7 +215,7 @@
                         <dt class="has-text-weight-bold">{% trans "Comic Vine:" %}</dt>
                         <dd class="mb-2 is-flex is-align-items-center is-justify-content-space-between">
                             <a class="is-family-monospace"
-                               href="https://comicvine.gamespot.com/story-arc/4045-{{ arc.cv_id }}/"
+                               href="{{ arc.cv_url }}"
                                target="_blank"
                                rel="noopener noreferrer">
                                 {{ arc.cv_id }}
@@ -236,7 +236,7 @@
                         </dt>
                         <dd class="is-flex is-align-items-center is-justify-content-space-between">
                             <a class="is-family-monospace"
-                               href="https://www.comics.org/story_arc/{{ arc.gcd_id }}/"
+                               href="{{ arc.gcd_url }}"
                                target="_blank"
                                rel="noopener noreferrer">
                                 {{ arc.gcd_id }}

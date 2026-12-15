@@ -4,6 +4,8 @@ import time
 from datetime import date
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -15,6 +17,7 @@ from reading_lists.services import build_reading_list_breakdown_context
 from users.models import CustomUser
 
 HTTP_200_OK = 200
+HTTP_400_BAD_REQUEST = 400
 HTTP_404_NOT_FOUND = 404
 
 
@@ -120,6 +123,24 @@ class TestReadingListDetailView:
         assert escape(public_reading_list.name).encode() in resp.content
 
 
+class TestReadingListDetailYearRange:
+    """The detail page's reading span comes from the list's loaded items."""
+
+    def test_year_range_spans_cover_dates(
+        self, client, reading_list_with_issues, reading_list_issue_3
+    ):
+        reading_list_issue_3.cover_date = date(2023, 5, 1)
+        reading_list_issue_3.save()
+        resp = client.get(reverse("reading-list:detail", args=[reading_list_with_issues.slug]))
+        assert resp.context["start_year"] == 2020
+        assert resp.context["end_year"] == 2023
+
+    def test_empty_list_has_no_year_range(self, client, public_reading_list):
+        resp = client.get(reverse("reading-list:detail", args=[public_reading_list.slug]))
+        assert resp.context["start_year"] is None
+        assert resp.context["end_year"] is None
+
+
 class TestReadingListDetailViewPagination:
     """Tests for the ReadingListDetailView pagination functionality."""
 
@@ -179,6 +200,58 @@ class TestReadingListItemsLoadMore:
         assert "reading_list_items" in resp.context
         # Should return the remaining 10 items (60 total - 50 offset)
         assert len(resp.context["reading_list_items"]) == 10
+
+    def test_load_more_query_count_does_not_grow_with_items(
+        self, client, reading_list_with_many_issues
+    ):
+        """Rendering more items must not add per-item queries (e.g. for the publisher)."""
+        url = reverse("reading-list:items-load-more", args=[reading_list_with_many_issues.slug])
+        with CaptureQueriesContext(connection) as five_items:
+            client.get(url, {"offset": 55})
+        with CaptureQueriesContext(connection) as ten_items:
+            client.get(url, {"offset": 50})
+        assert len(ten_items) == len(five_items)
+
+    @pytest.mark.parametrize(
+        "offset",
+        [
+            "abc",
+            "-1",
+            "1.5",
+            "²",
+            "",
+            # Past PostgreSQL's bigint OFFSET, alone or once the page size is added
+            str(2**63 - 1),
+            "99999999999999999999",
+            # Past Python's int() digit limit
+            "9" * 5000,
+        ],
+    )
+    def test_load_more_invalid_offset_is_bad_request(
+        self, client, reading_list_with_many_issues, offset
+    ):
+        """A malformed offset is a 400, not a 500."""
+        url = reverse("reading-list:items-load-more", args=[reading_list_with_many_issues.slug])
+        resp = client.get(url, {"offset": offset})
+        assert resp.status_code == HTTP_400_BAD_REQUEST
+
+    @pytest.mark.parametrize("offset", ["50", " 50 ", "+50"])
+    def test_load_more_accepts_offsets_int_accepts(
+        self, client, reading_list_with_many_issues, offset
+    ):
+        """Surrounding whitespace and a leading + are allowed, as int() allows them."""
+        url = reverse("reading-list:items-load-more", args=[reading_list_with_many_issues.slug])
+        resp = client.get(url, {"offset": offset})
+        assert resp.status_code == HTTP_200_OK
+        assert resp.context["reading_list_items"][0].order == 51
+
+    def test_load_more_without_offset_starts_at_beginning(
+        self, client, reading_list_with_many_issues
+    ):
+        url = reverse("reading-list:items-load-more", args=[reading_list_with_many_issues.slug])
+        resp = client.get(url)
+        assert resp.status_code == HTTP_200_OK
+        assert resp.context["reading_list_items"][0].order == 1
 
     def test_load_more_items_has_more_false(self, client, reading_list_with_many_issues):
         """Test that has_more is False when no more items remain."""
