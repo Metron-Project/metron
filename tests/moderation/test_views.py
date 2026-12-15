@@ -200,9 +200,10 @@ def test_approve_with_htmx(changeset, auto_login_user, user_at):
         **HTMX,
     )
 
-    assert response.status_code == HTTPStatus.OK
-    assert 'id="review-panel"' in response.text
-    assert "earned 1 point" in response.text
+    # Reloaded, like a held change's decision, with the result in the page's messages.
+    assert response.headers["HX-Refresh"] == "true"
+    page = client.get(reverse("moderation:detail", args=[changeset.pk]))
+    assert "earned 1 point" in page.text
     changeset.refresh_from_db()
     assert changeset.status == ChangeSet.Status.APPROVED
     assert changeset.reviewer == reviewer

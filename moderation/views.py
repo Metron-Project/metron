@@ -304,14 +304,15 @@ class ReviewActionView(ChangeSetMixin, View):
         except review.ReviewError as exc:
             feedback = [(messages.ERROR, str(exc))]
         else:
-            if changeset.mode == ChangeSet.Mode.HELD:
-                # Deciding a held change changes the rest of the page too: an approved
-                # one shows what was saved, and a rejection adds its comment.
-                for level, text in feedback:
-                    messages.add_message(request, level, text)
-                if request.htmx:
-                    return HttpResponseClientRefresh()
-                return redirect("moderation:detail", pk=changeset.pk)
+            # A decision changes the rest of the page too (a rejection adds its comment,
+            # an approved held change shows what was saved, the flags section opens), so
+            # the page is reloaded, its result shown with the site's other messages.
+            for level, text in feedback:
+                messages.add_message(request, level, text)
+            if request.htmx:
+                return HttpResponseClientRefresh()
+            return redirect("moderation:detail", pk=changeset.pk)
+        # Refused: answer with the panel and why, keeping a refused rejection's form.
         # Reload it: another reviewer may have decided it in the meantime.
         changeset.refresh_from_db()
         if request.htmx:
