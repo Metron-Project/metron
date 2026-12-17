@@ -16,7 +16,7 @@ class PublisherForm(ModelForm):
         CharField(max_length=255),
         delimiter=";",
         label=_("Alternative Names"),
-        help_text=_("Separate multiple alternative names by a semicolon"),
+        help_text=_("Separate multiple alternative names with a semicolon"),
         required=False,
     )
 
