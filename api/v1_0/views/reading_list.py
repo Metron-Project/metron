@@ -138,6 +138,19 @@ class ReadingListViewSet(
         if not lock_reading_list(reading_list):
             raise Http404
 
+    def _lock_for_write(self, reading_list):
+        """Lock the list, re-read it and check permission again, before a write.
+
+        get_object() checked permission before the lock, but the list may have
+        changed owner since (or the user lost editor rights), so the write must
+        be allowed against the list as it is under the lock. Re-reading also
+        keeps a save from writing back fields another request just changed.
+        Must be called inside a transaction; raises 404 or 403.
+        """
+        self._lock_reading_list(reading_list)
+        reading_list.refresh_from_db()
+        self.check_object_permissions(self.request, reading_list)
+
     @staticmethod
     def _save(serializer, **kwargs):
         """Save ``serializer``, recovering from races with concurrent requests.
@@ -195,12 +208,7 @@ class ReadingListViewSet(
         with transaction.atomic():
             # Without the lock, a save racing a DELETE finds no row to UPDATE and
             # Django falls back to an INSERT, bringing the deleted list back.
-            self._lock_reading_list(instance)
-            # Re-read under the lock, so the save can't write back fields another
-            # request changed since get_object() (owner, links, image, ...), and
-            # check permission against the current owner.
-            instance.refresh_from_db()
-            self.check_object_permissions(request, instance)
+            self._lock_for_write(instance)
             serializer = self.get_serializer(instance, data=request.data, partial=partial)
             serializer.is_valid(raise_exception=True)
             reading_list = self._save(serializer)
@@ -216,7 +224,7 @@ class ReadingListViewSet(
         # (list row, then item rows) takes the same rows in the opposite order
         # and the two can deadlock.
         with transaction.atomic():
-            self._lock_reading_list(instance)
+            self._lock_for_write(instance)
             instance.delete()
 
     @extend_schema(
@@ -260,7 +268,7 @@ class ReadingListViewSet(
         position = serializer.validated_data["position"]
 
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             existing_ids = set(
                 reading_list.reading_list_items.filter(issue_id__in=issue_ids).values_list(
                     "issue_id", flat=True
@@ -313,7 +321,7 @@ class ReadingListViewSet(
         data = serializer.validated_data
 
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             item = get_object_or_404(ReadingListItem, pk=item_pk, reading_list=reading_list)
             item.reading_list = reading_list  # already loaded; saves a query
             if "issue_type" in data and data["issue_type"] != item.issue_type:
@@ -337,7 +345,7 @@ class ReadingListViewSet(
         """
         reading_list = self.get_object()
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             item = get_object_or_404(ReadingListItem, pk=item_pk, reading_list=reading_list)
             remove_reading_list_item(item)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -362,7 +370,7 @@ class ReadingListViewSet(
         )
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             try:
                 set_reading_list_order(reading_list, serializer.validated_data["item_ids"])
             except ItemSetMismatchError as error:
@@ -394,7 +402,7 @@ class ReadingListViewSet(
         serializer.is_valid(raise_exception=True)
         issue_types = {entry["id"]: entry["issue_type"] for entry in serializer.validated_data}
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             try:
                 updated_count = set_reading_list_item_issue_types(reading_list, issue_types)
             except UnknownItemsError as error:
@@ -421,7 +429,7 @@ class ReadingListViewSet(
         serializer = ReadingListRemoveItemsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             removed_count, skipped_ids = remove_reading_list_items(
                 reading_list, **serializer.validated_data
             )

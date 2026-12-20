@@ -1,5 +1,6 @@
 """Tests for locking, races and query counts in reading list writes."""
 
+import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -338,3 +339,63 @@ def test_set_order_from_stale_read_returns_400(
     )
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
     assert str(added["item"].pk) in str(resp.data["item_ids"])
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "add_items",
+        "update_item",
+        "remove_item",
+        "set_order",
+        "update_items",
+        "remove_items",
+        "destroy",
+    ],
+)
+def test_writes_recheck_permission_under_lock(
+    api_client,
+    reading_list_with_issues,
+    reading_list_item,
+    series_with_multiple_issues,
+    metron_user,
+    monkeypatch,
+    write,
+):
+    """A list given to another owner before the lock can't be changed by its old owner."""
+    _series, issues = series_with_multiple_issues
+    reading_list = reading_list_with_issues
+    ids = item_ids(reading_list)
+    requests = {
+        "add_items": lambda: api_client.post(
+            add_items_url(reading_list), {"issue_ids": [issues[0].pk]}, format="json"
+        ),
+        "update_item": lambda: api_client.patch(
+            update_item_url(reading_list, reading_list_item), {"order": 3}, format="json"
+        ),
+        "remove_item": lambda: api_client.delete(remove_item_url(reading_list, reading_list_item)),
+        "set_order": lambda: api_client.put(
+            set_order_url(reading_list), {"item_ids": ids[::-1]}, format="json"
+        ),
+        "update_items": lambda: api_client.patch(
+            update_items_url(reading_list),
+            [{"id": reading_list_item.pk, "issue_type": "CORE"}],
+            format="json",
+        ),
+        "remove_items": lambda: api_client.post(
+            remove_items_url(reading_list), {"item_ids": ids}, format="json"
+        ),
+        "destroy": lambda: api_client.delete(detail_url(reading_list)),
+    }
+    _lock_after(
+        monkeypatch,
+        lambda locked: ReadingList.objects.filter(pk=locked.pk).update(user=metron_user),
+    )
+    api_client.force_authenticate(user=reading_list.user)
+    resp = requests[write]()
+    assert resp.status_code == status.HTTP_403_FORBIDDEN
+    # The simulated reassignment ran inside the request's transaction, which the
+    # 403 rolls back, so check that the request itself changed nothing.
+    assert ReadingList.objects.filter(pk=reading_list.pk).exists()
+    assert item_ids(reading_list) == ids
+    assert not reading_list.reading_list_items.exclude(issue_type="").exists()
