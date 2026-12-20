@@ -8,12 +8,17 @@ from rest_framework import status
 from api.v1_0.serializers import ReadingListWriteSerializer
 from api.v1_0.views import reading_list as reading_list_views
 from comicsdb.models import common
-from reading_lists.models import ReadingList
+from reading_lists.models import ReadingList, ReadingListItem
+from reading_lists.signals import bulk_item_change
 from tests.reading_lists.api_helpers import (
     add_items_url,
     detail_url,
+    item_ids,
     remove_item_url,
+    remove_items_url,
+    set_order_url,
     update_item_url,
+    update_items_url,
 )
 
 
@@ -54,7 +59,22 @@ def test_item_writes_lock_the_reading_list(
             {"order": 2},
             format="json",
         ),
+        lambda: api_client.put(
+            set_order_url(reading_list_with_issues),
+            {"item_ids": item_ids(reading_list_with_issues)[::-1]},
+            format="json",
+        ),
+        lambda: api_client.patch(
+            update_items_url(reading_list_with_issues),
+            [{"id": reading_list_item.pk, "issue_type": "CORE"}],
+            format="json",
+        ),
         lambda: api_client.delete(remove_item_url(reading_list_with_issues, reading_list_item)),
+        lambda: api_client.post(
+            remove_items_url(reading_list_with_issues),
+            {"item_ids": item_ids(reading_list_with_issues)},
+            format="json",
+        ),
     ]
     for send in requests:
         with CaptureQueriesContext(connection) as ctx:
@@ -236,3 +256,85 @@ def test_create_then_deleted_before_response_is_404(api_client, reading_list_use
     api_client.force_authenticate(user=reading_list_user)
     resp = api_client.post(reverse("api:reading_list-list"), {"name": "Gone"}, format="json")
     assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+# Bulk item writes
+def test_bulk_item_writes_query_count_is_constant(api_client, reading_list_with_many_issues):
+    """Reordering, re-typing and removing 60 items take a handful of queries, not 60+."""
+    ids = item_ids(reading_list_with_many_issues)
+    api_client.force_authenticate(user=reading_list_with_many_issues.user)
+    requests = [
+        lambda: api_client.put(
+            set_order_url(reading_list_with_many_issues), {"item_ids": ids[::-1]}, format="json"
+        ),
+        lambda: api_client.patch(
+            update_items_url(reading_list_with_many_issues),
+            [{"id": pk, "issue_type": "TIE_IN"} for pk in ids],
+            format="json",
+        ),
+        lambda: api_client.post(
+            remove_items_url(reading_list_with_many_issues),
+            {"item_ids": ids[::2]},
+            format="json",
+        ),
+    ]
+    for send in requests:
+        with CaptureQueriesContext(connection) as ctx:
+            resp = send()
+        assert resp.status_code < 300
+        assert len(ctx.captured_queries) < 20
+    assert reading_list_with_many_issues.reading_list_items.count() == 30
+
+
+def test_bulk_remove_bumps_modified_once(api_client, reading_list_with_many_issues):
+    """The per-item post_delete signal is skipped; the list row is updated once."""
+    api_client.force_authenticate(user=reading_list_with_many_issues.user)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = api_client.post(
+            remove_items_url(reading_list_with_many_issues),
+            {"item_ids": item_ids(reading_list_with_many_issues)[:10]},
+            format="json",
+        )
+    assert resp.status_code == status.HTTP_200_OK
+    list_updates = [
+        query
+        for query in ctx.captured_queries
+        if query["sql"].startswith('UPDATE "reading_lists_readinglist" ')
+    ]
+    assert len(list_updates) == 1
+
+
+def test_bulk_change_does_not_skip_signal_for_other_lists(
+    reading_list_with_issues, public_reading_list, reading_list_issue_1
+):
+    """Suppressing the signal for one list in bulk leaves other lists' items alone."""
+    public_reading_list.refresh_from_db()
+    before = public_reading_list.modified
+    with bulk_item_change(reading_list_with_issues.pk):
+        ReadingListItem.objects.create(
+            reading_list=public_reading_list, issue=reading_list_issue_1, order=1
+        )
+    public_reading_list.refresh_from_db()
+    assert public_reading_list.modified > before
+
+
+def test_set_order_from_stale_read_returns_400(
+    api_client, reading_list_with_issues, series_with_multiple_issues, monkeypatch
+):
+    """An item added after the client read the list makes the new order a 400, not a loss."""
+    _series, issues = series_with_multiple_issues
+    ids = item_ids(reading_list_with_issues)
+    added = {}
+
+    def add_item(reading_list):
+        added["item"] = ReadingListItem.objects.create(
+            reading_list=reading_list, issue=issues[0], order=4
+        )
+
+    _lock_after(monkeypatch, add_item)
+    api_client.force_authenticate(user=reading_list_with_issues.user)
+    resp = api_client.put(
+        set_order_url(reading_list_with_issues), {"item_ids": ids[::-1]}, format="json"
+    )
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert str(added["item"].pk) in str(resp.data["item_ids"])
