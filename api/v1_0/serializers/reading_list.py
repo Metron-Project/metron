@@ -1,3 +1,5 @@
+from collections import Counter
+
 from django.conf import settings
 from django.urls import reverse
 from django.utils.translation import get_language, gettext as _, override
@@ -293,3 +295,137 @@ class ReadingListItemUpdateSerializer(serializers.Serializer):
         if not attrs:
             raise serializers.ValidationError(_("Provide an order or an issue type."))
         return attrs
+
+
+def _ids_text(ids) -> str:
+    return ", ".join(str(pk) for pk in ids)
+
+
+def _duplicates(ids) -> list[int]:
+    return sorted(pk for pk, count in Counter(ids).items() if count > 1)
+
+
+def duplicate_items_message(duplicate_ids) -> str:
+    return _("These item ids are given more than once: %(ids)s.") % {
+        "ids": _ids_text(duplicate_ids)
+    }
+
+
+def unknown_items_message(item_ids) -> str:
+    return _("These items are not on this reading list: %(ids)s.") % {"ids": _ids_text(item_ids)}
+
+
+def item_set_mismatch_messages(unknown, missing) -> list[str]:
+    """The messages for a new order that doesn't list exactly the list's items."""
+    messages = []
+    if unknown:
+        messages.append(unknown_items_message(unknown))
+    if missing:
+        messages.append(
+            _("These items of the reading list are missing; list every item: %(ids)s.")
+            % {"ids": _ids_text(missing)}
+        )
+    return messages
+
+
+class ReadingListSetOrderSerializer(serializers.Serializer):
+    """Every item of a reading list, in its new reading order.
+
+    The order must name every item, and nothing caps how many items a list can
+    have (items/add/ can be called again and again), so the usual 5000-id cap
+    can't apply here: up to as many ids as the list has items are accepted,
+    whichever is more. Pass the list's item count as ``item_count`` in the
+    context.
+    """
+
+    item_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+        help_text=(
+            "The ids of all of the list's items, each once, in the new reading order. "
+            "Up to 5000 ids, or as many as the list has items if that's more."
+        ),
+    )
+
+    def validate_item_ids(self, value):
+        limit = max(MAX_ISSUE_ORDER_LENGTH, self.context.get("item_count", 0))
+        if len(value) > limit:
+            raise serializers.ValidationError(
+                serializers.ListField.default_error_messages["max_length"].format(max_length=limit)
+            )
+        if duplicates := _duplicates(value):
+            raise serializers.ValidationError(duplicate_items_message(duplicates))
+        return value
+
+
+class ReadingListItemIssueTypeListSerializer(serializers.ListSerializer):
+    def validate(self, attrs):
+        if duplicates := _duplicates(entry["id"] for entry in attrs):
+            raise serializers.ValidationError(duplicate_items_message(duplicates))
+        return attrs
+
+
+class ReadingListItemIssueTypeSerializer(serializers.Serializer):
+    """The new issue type of one item, in a bulk issue type update."""
+
+    id = serializers.IntegerField(min_value=1, help_text="The reading list item's id.")
+    issue_type = CodeOrLabelChoiceField(
+        choices=ReadingListItem.IssueType.choices,
+        allow_blank=True,
+        help_text='Issue type code (e.g. TIE_IN) or its display label; "" clears it.',
+    )
+
+    class Meta:
+        list_serializer_class = ReadingListItemIssueTypeListSerializer
+
+    def to_internal_value(self, data):
+        # A serializer ignores keys it doesn't know, so an entry with an "order"
+        # would succeed without moving anything. Refuse unknown keys instead.
+        if isinstance(data, dict):
+            errors = {}
+            for key in data.keys() - self.fields.keys():
+                if key == "order":
+                    errors[key] = [_("Items can't be moved here; use PUT items/order/ instead.")]
+                else:
+                    errors[key] = [_("Unknown field.")]
+            if errors:
+                raise serializers.ValidationError(errors)
+        return super().to_internal_value(data)
+
+
+class ReadingListBulkUpdateResponseSerializer(serializers.Serializer):
+    updated_count = serializers.IntegerField(
+        help_text="How many items' issue type changed (items already set to it don't count)."
+    )
+
+
+class ReadingListRemoveItemsSerializer(serializers.Serializer):
+    """The items to remove from a reading list, by issue id or by item id."""
+
+    issue_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+        max_length=MAX_ISSUE_ORDER_LENGTH,
+        required=False,
+        help_text="Remove the items of these issues. Give this or item_ids, not both.",
+    )
+    item_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+        max_length=MAX_ISSUE_ORDER_LENGTH,
+        required=False,
+        help_text="Remove these reading list items. Give this or issue_ids, not both.",
+    )
+
+    def validate(self, attrs):
+        if len(attrs) != 1:
+            raise serializers.ValidationError(_("Provide either issue_ids or item_ids, not both."))
+        return attrs
+
+
+class ReadingListRemoveItemsResponseSerializer(serializers.Serializer):
+    removed_count = serializers.IntegerField()
+    skipped_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="Ids given that matched no item of this list, so nothing was removed for them.",
+    )

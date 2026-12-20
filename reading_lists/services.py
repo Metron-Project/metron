@@ -1,4 +1,4 @@
-"""Reading list permissions, bulk issue adding and detail-page breakdowns."""
+"""Reading list permissions, item changes (single and bulk) and detail-page breakdowns."""
 
 from contextlib import contextmanager
 
@@ -13,6 +13,7 @@ from comicsdb.models.creator import Creator
 from comicsdb.models.credits import ARTIST_ROLE_NAMES, WRITER_ROLE_NAMES, Credits, Role
 from comicsdb.models.issue import Issue
 from reading_lists.models import ReadingList, ReadingListItem, is_reading_list_editor
+from reading_lists.signals import bulk_item_change
 
 _ISSUE_TYPE_META = {
     "CORE": (_("Core"), "#3273dc"),
@@ -178,6 +179,97 @@ def move_reading_list_item(item, new_order):
         ReadingList.objects.filter(pk=item.reading_list_id).update(modified=timezone.now())
     item.order = position
     return position
+
+
+class ItemSetMismatchError(Exception):
+    """The ids given for a reading list's new order aren't exactly its items."""
+
+    def __init__(self, unknown, missing):
+        super().__init__(f"Unknown item ids: {unknown}; missing item ids: {missing}")
+        self.unknown = unknown
+        self.missing = missing
+
+
+class UnknownItemsError(Exception):
+    """Some of the item ids given aren't items of the reading list."""
+
+    def __init__(self, item_ids):
+        super().__init__(f"Items not on this list: {item_ids}")
+        self.item_ids = item_ids
+
+
+def _touch_reading_list(reading_list):
+    ReadingList.objects.filter(pk=reading_list.pk).update(modified=timezone.now())
+
+
+def set_reading_list_order(reading_list, item_ids):
+    """Renumber ``reading_list``'s items 1..n in the order of ``item_ids``.
+
+    ``item_ids`` must name every item of the list exactly once (the serializer
+    rejects duplicates); otherwise ItemSetMismatchError names the ids that aren't
+    on the list and the items that were left out. The caller holds the list's
+    lock. ``modified`` is only bumped if an item actually moved.
+    """
+    items = {item.pk: item for item in reading_list.reading_list_items.only("pk", "order")}
+    unknown = [pk for pk in item_ids if pk not in items]
+    missing = sorted(items.keys() - set(item_ids))
+    if unknown or missing:
+        raise ItemSetMismatchError(unknown, missing)
+    if _renumber_items([items[pk] for pk in item_ids]):
+        # bulk_update skips the post_save signal that normally bumps this.
+        _touch_reading_list(reading_list)
+
+
+def set_reading_list_item_issue_types(reading_list, issue_types):
+    """Set the issue type of several items of ``reading_list`` at once.
+
+    ``issue_types`` maps item ids to issue type codes. Every id must be an item
+    of this list, otherwise UnknownItemsError names the others and nothing is
+    changed. The caller holds the list's lock. Returns the number of items whose
+    issue type actually changed; ``modified`` is bumped once if any did.
+    """
+    items = list(
+        reading_list.reading_list_items.filter(pk__in=issue_types).only("pk", "issue_type")
+    )
+    found = {item.pk for item in items}
+    if unknown := [pk for pk in issue_types if pk not in found]:
+        raise UnknownItemsError(unknown)
+    changed = []
+    for item in items:
+        if item.issue_type != issue_types[item.pk]:
+            item.issue_type = issue_types[item.pk]
+            changed.append(item)
+    if changed:
+        ReadingListItem.objects.bulk_update(changed, ["issue_type"])
+        # bulk_update skips the post_save signal that normally bumps this.
+        _touch_reading_list(reading_list)
+    return len(changed)
+
+
+def remove_reading_list_items(reading_list, *, issue_ids=None, item_ids=None):
+    """Delete the list's items matching ``issue_ids`` or ``item_ids``; renumber the rest.
+
+    Give exactly one of the two. Ids that don't match an item of this list are
+    skipped, so retrying a request is harmless. Returns ``(removed_count,
+    skipped_ids)``, with the skipped ids de-duplicated, in the order given. The
+    caller holds the list's lock.
+
+    The per-row post_delete signal, which would bump the list's ``modified`` once
+    per item, is suppressed for this list (see bulk_item_change); ``modified`` is
+    bumped once instead.
+    """
+    field, ids = ("issue_id", issue_ids) if issue_ids is not None else ("pk", item_ids)
+    ids = list(dict.fromkeys(ids))
+    items = reading_list.reading_list_items.filter(**{f"{field}__in": ids})
+    found = set(items.values_list(field, flat=True))
+    removed_count = 0
+    if found:
+        with bulk_item_change(reading_list.pk):
+            removed_count, _per_model = items.delete()
+        remaining = reading_list.reading_list_items.only("pk", "order").order_by("order", "pk")
+        _renumber_items(remaining)
+        _touch_reading_list(reading_list)
+    return removed_count, [pk for pk in ids if pk not in found]
 
 
 def build_reading_list_breakdown_context(reading_list_items):

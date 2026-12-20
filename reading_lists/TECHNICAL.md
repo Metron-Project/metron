@@ -1732,6 +1732,18 @@ The reading lists feature provides read-only REST API endpoints via `ReadingList
 - `GET /api/reading_list/{id}/` - Retrieve reading list details (`ReadingListReadSerializer`); supports conditional requests (`Last-Modified`/`If-Modified-Since`) via `ConditionalRetrieveModelMixin`
 - `GET /api/reading_list/{id}/items/` - Paginated reading list items (`ReadingListItemSerializer`, via `@action(detail=True)` named `items`)
 
+**Bulk Item Endpoints:**
+
+Alongside the per-item `items/add/`, `items/{item_id}/update/` and `items/{item_id}/remove/` actions, three bulk actions change many items in one request. Each runs in one transaction holding the list lock (`lock_reading_list`), uses the `CanManageReadingList` permission like the other writes, takes up to `MAX_ISSUE_ORDER_LENGTH` (5000) ids (for `items/order/`, or as many as the list has items if that's more, since the order must name them all and nothing caps a list's size), and does a fixed number of queries whatever the list size. The service functions are in `reading_lists/services.py`:
+
+- `PUT items/order/` (`set_order`) → `set_reading_list_order()`. The body lists every item id in its new order; the list is renumbered 1..n with one `bulk_update`. The ids must be exactly the list's items (duplicates are rejected by `ReadingListSetOrderSerializer`; unknown and missing ids raise `ItemSetMismatchError`, turned into a 400), which also refuses an order built from a stale read. A no-op reorder doesn't bump `modified`. Returns 204.
+- `PATCH items/update/` (`update_items`) → `set_reading_list_item_issue_types()`. A list of `{id, issue_type}` entries (`ReadingListItemIssueTypeSerializer(many=True)`); only `issue_type` is accepted, because a batch of position moves would depend on the order the moves are applied in. All or nothing: duplicate ids are rejected by the list serializer, ids not on the list raise `UnknownItemsError`. One `bulk_update(..., ["issue_type"])`; `modified` is bumped once, only if something changed. It has an explicit `operation_id`, as drf-spectacular's default would collide with the per-item update's.
+- `POST items/remove/` (`remove_items`) → `remove_reading_list_items()`. Takes either `issue_ids` or `item_ids` (`ReadingListRemoveItemsSerializer` requires exactly one). Ids not on the list are skipped and reported in `skipped_ids`, so a retry is harmless. One `DELETE`, one renumber, one `modified` bump. `POST` rather than `DELETE` with a body, which some clients and proxies drop. The bulk routes don't clash with the per-item ones, which require a numeric segment.
+
+**Signals during bulk removal:** `QuerySet.delete()` still sends `post_delete` for each row, and `update_reading_list_modified_on_item_change` would then update the list row once per deleted item. `remove_reading_list_items()` wraps the delete in `bulk_item_change(reading_list_id)` (`reading_lists/signals.py`), a context manager that records the list's id in a `ContextVar`; the handler skips items of the lists recorded there, and the service bumps `modified` once itself. Other lists' item changes inside the block still bump their lists as usual.
+
+**History:** reading lists and their items aren't tracked by `simple_history`, so bulk changes create no history records; `modified` is the only change marker, as for the per-item endpoints.
+
 **Authentication:**
 
 All reading list API endpoints require authentication.

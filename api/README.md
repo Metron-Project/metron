@@ -1937,6 +1937,9 @@ User-created reading lists that organize issues in a specific reading order.
 - `POST /api/reading_list/{id}/items/add/` - Add issues to a reading list
 - `PATCH /api/reading_list/{id}/items/{item_id}/update/` - Move an item or change its issue type
 - `DELETE /api/reading_list/{id}/items/{item_id}/remove/` - Remove an item from a reading list
+- `PUT /api/reading_list/{id}/items/order/` - Put every item of a reading list in a new order
+- `PATCH /api/reading_list/{id}/items/update/` - Change the issue type of several items at once
+- `POST /api/reading_list/{id}/items/remove/` - Remove several items at once
 
 **Creating and Editing Lists:**
 
@@ -2004,6 +2007,64 @@ At least one field is required. Returns the updated item.
 **Removing an Item:**
 
 Returns `204 No Content`, or `404 Not Found` if the item isn't on this list. The remaining items are renumbered 1..n.
+
+**Bulk Changes:**
+
+Each of these runs in one transaction, so other readers never see a list half-changed, and does the same amount of database work whatever the list's size. Each takes up to 5,000 ids, except that `PUT items/order/` takes as many as the list has items when that's more, since it must list them all.
+
+*Setting the full order (`PUT items/order/`):*
+
+```json
+{
+  "item_ids": [812, 77, 13, 405]
+}
+```
+
+- `item_ids` - The IDs of **all** of the list's items, each once, in the new reading order. They are renumbered 1..n. Up to 5,000 IDs, or as many as the list has items if that's more
+
+If any ID isn't an item of this list, any item is left out, or an ID is repeated, the request fails with `400 Bad Request` naming those IDs and nothing changes. This also protects against a stale read: if an item was added or removed since the client fetched the items, the order is refused rather than applied to a list that no longer matches. Returns `204 No Content`; fetch `items_url` to read the result.
+
+*Changing issue types (`PATCH items/update/`):*
+
+```json
+[
+  { "id": 812, "issue_type": "TIE_IN" },
+  { "id": 77, "issue_type": "" }
+]
+```
+
+- `id` - A reading list item ID
+- `issue_type` - As for a single item: a code, its label, or `""` to clear it
+
+All or nothing: an invalid issue type, a repeated ID, or an ID that isn't an item of this list is a `400 Bad Request` and nothing changes. Any other key in an entry, including `order`, is a `400 Bad Request`; use `PUT items/order/` to reorder. Returns `200 OK` with the number of items whose issue type changed:
+
+```json
+{
+  "updated_count": 2
+}
+```
+
+*Removing items (`POST items/remove/`):*
+
+```json
+{
+  "issue_ids": [5432, 5433, 6120]
+}
+```
+
+- `issue_ids` - Remove the items of these issues (the IDs `items/add/` takes), **or**
+- `item_ids` - Remove these reading list items (the IDs the per-item endpoints take)
+
+Give exactly one of the two, otherwise `400 Bad Request`. IDs that match no item of this list are skipped and returned in `skipped_ids`, so a retried request is harmless. The remaining items are renumbered 1..n. Returns `200 OK`:
+
+```json
+{
+  "removed_count": 2,
+  "skipped_ids": [6120]
+}
+```
+
+This is a `POST`, not a `DELETE` with a body, because some HTTP clients and proxies drop the body of a `DELETE`. `DELETE items/{item_id}/remove/` still removes a single item.
 
 **Filters:**
 
@@ -2198,6 +2259,18 @@ PATCH /api/reading_list/1/items/101/update/
 
 # Remove item 101
 DELETE /api/reading_list/1/items/101/remove/
+
+# Reorder the whole list at once (every item id, in the new order)
+PUT /api/reading_list/1/items/order/
+{"item_ids": [104, 101, 103, 102]}
+
+# Mark several items at once
+PATCH /api/reading_list/1/items/update/
+[{"id": 101, "issue_type": "PROLOGUE"}, {"id": 104, "issue_type": "EPILOGUE"}]
+
+# Remove several issues at once
+POST /api/reading_list/1/items/remove/
+{"issue_ids": [5433, 6120]}
 ```
 
 **Rating System:**

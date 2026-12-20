@@ -5,10 +5,12 @@ import uuid
 from unittest.mock import patch
 
 import pytest
+from django.conf import settings
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.management import call_command
+from django.utils import translation
 from rest_framework.throttling import SimpleRateThrottle
 
 from comicsdb.models import Credits, Imprint, Universe
@@ -33,6 +35,17 @@ def run_cache_bumps_immediately():
     transaction. Tests of the deferral itself re-patch the real on_commit."""
     with patch("api.cache.on_commit", lambda func, *args, **kwargs: func()):
         yield
+
+
+@pytest.fixture(autouse=True)
+def reset_active_language():
+    """Start each test in the default language. LocaleMiddleware activates a
+    request's language (e.g. from Accept-Language: it) on the thread and leaves
+    it active, so without this a later test on the same xdist worker that
+    compares English messages fails depending on how tests were distributed."""
+    translation.activate(settings.LANGUAGE_CODE)
+    yield
+    translation.activate(settings.LANGUAGE_CODE)
 
 
 @pytest.fixture(autouse=True)

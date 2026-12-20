@@ -7,27 +7,43 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
+from rest_framework.settings import api_settings
 
 from api.v1_0.serializers import (
     ReadingListAddItemsResponseSerializer,
     ReadingListAddItemsSerializer,
+    ReadingListBulkUpdateResponseSerializer,
+    ReadingListItemIssueTypeSerializer,
     ReadingListItemSerializer,
     ReadingListItemUpdateSerializer,
     ReadingListListSerializer,
     ReadingListReadSerializer,
+    ReadingListRemoveItemsResponseSerializer,
+    ReadingListRemoveItemsSerializer,
+    ReadingListSetOrderSerializer,
     ReadingListWriteSerializer,
 )
-from api.v1_0.serializers.reading_list import missing_issues_message
+from api.v1_0.serializers.reading_list import (
+    item_set_mismatch_messages,
+    missing_issues_message,
+    unknown_items_message,
+)
 from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
 from comicsdb.filters.reading_list import ReadingListFilter
+from reading_lists.forms import MAX_ISSUE_ORDER_LENGTH
 from reading_lists.models import ReadingList, ReadingListItem
 from reading_lists.services import (
+    ItemSetMismatchError,
     MissingIssuesError,
+    UnknownItemsError,
     add_issues_to_reading_list,
     can_manage_reading_list,
     lock_reading_list,
     move_reading_list_item,
     remove_reading_list_item,
+    remove_reading_list_items,
+    set_reading_list_item_issue_types,
+    set_reading_list_order,
 )
 
 # How many times a create is tried when the INSERT loses a race for its slug.
@@ -122,6 +138,19 @@ class ReadingListViewSet(
         if not lock_reading_list(reading_list):
             raise Http404
 
+    def _lock_for_write(self, reading_list):
+        """Lock the list, re-read it and check permission again, before a write.
+
+        get_object() checked permission before the lock, but the list may have
+        changed owner since (or the user lost editor rights), so the write must
+        be allowed against the list as it is under the lock. Re-reading also
+        keeps a save from writing back fields another request just changed.
+        Must be called inside a transaction; raises 404 or 403.
+        """
+        self._lock_reading_list(reading_list)
+        reading_list.refresh_from_db()
+        self.check_object_permissions(self.request, reading_list)
+
     @staticmethod
     def _save(serializer, **kwargs):
         """Save ``serializer``, recovering from races with concurrent requests.
@@ -179,12 +208,7 @@ class ReadingListViewSet(
         with transaction.atomic():
             # Without the lock, a save racing a DELETE finds no row to UPDATE and
             # Django falls back to an INSERT, bringing the deleted list back.
-            self._lock_reading_list(instance)
-            # Re-read under the lock, so the save can't write back fields another
-            # request changed since get_object() (owner, links, image, ...), and
-            # check permission against the current owner.
-            instance.refresh_from_db()
-            self.check_object_permissions(request, instance)
+            self._lock_for_write(instance)
             serializer = self.get_serializer(instance, data=request.data, partial=partial)
             serializer.is_valid(raise_exception=True)
             reading_list = self._save(serializer)
@@ -200,7 +224,7 @@ class ReadingListViewSet(
         # (list row, then item rows) takes the same rows in the opposite order
         # and the two can deadlock.
         with transaction.atomic():
-            self._lock_reading_list(instance)
+            self._lock_for_write(instance)
             instance.delete()
 
     @extend_schema(
@@ -244,7 +268,7 @@ class ReadingListViewSet(
         position = serializer.validated_data["position"]
 
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             existing_ids = set(
                 reading_list.reading_list_items.filter(issue_id__in=issue_ids).values_list(
                     "issue_id", flat=True
@@ -297,7 +321,7 @@ class ReadingListViewSet(
         data = serializer.validated_data
 
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             item = get_object_or_404(ReadingListItem, pk=item_pk, reading_list=reading_list)
             item.reading_list = reading_list  # already loaded; saves a query
             if "issue_type" in data and data["issue_type"] != item.issue_type:
@@ -321,7 +345,92 @@ class ReadingListViewSet(
         """
         reading_list = self.get_object()
         with transaction.atomic():
-            self._lock_reading_list(reading_list)
+            self._lock_for_write(reading_list)
             item = get_object_or_404(ReadingListItem, pk=item_pk, reading_list=reading_list)
             remove_reading_list_item(item)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(request=ReadingListSetOrderSerializer, responses={204: None}, filters=False)
+    @action(detail=True, methods=["put"], url_path="items/order")
+    def set_order(self, request, pk=None):
+        """Put every item of this reading list in a new order, in one request.
+
+        `item_ids` must list every item of the list exactly once, in the new
+        reading order; they are renumbered 1..n. Ids not on the list, missing
+        items or repeated ids are a 400 naming them, and nothing changes, so an
+        order built from an out-of-date read of the list is refused. Takes up to
+        5000 ids, or as many as the list has items if that's more.
+        """
+        reading_list = self.get_object()
+        # Sizes the id cap (see ReadingListSetOrderSerializer). Counted before the
+        # lock, but it only bounds the payload: the exact check runs under the lock.
+        item_count = reading_list.reading_list_items.count()
+        serializer = ReadingListSetOrderSerializer(
+            data=request.data, context={"item_count": item_count}
+        )
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            self._lock_for_write(reading_list)
+            try:
+                set_reading_list_order(reading_list, serializer.validated_data["item_ids"])
+            except ItemSetMismatchError as error:
+                raise ValidationError(
+                    {"item_ids": item_set_mismatch_messages(error.unknown, error.missing)}
+                ) from None
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(
+        # The default would collide with the per-item update's, and the suffix
+        # added to resolve it could rename that existing operation.
+        operation_id="api_reading_list_items_bulk_update_partial_update",
+        request=ReadingListItemIssueTypeSerializer(many=True),
+        responses={200: ReadingListBulkUpdateResponseSerializer},
+        filters=False,
+    )
+    @action(detail=True, methods=["patch"], url_path="items/update")
+    def update_items(self, request, pk=None):
+        """Change the issue type of several items of this reading list at once.
+
+        All or nothing: if any entry is invalid, or names an item that isn't on
+        this list, the request is a 400 and nothing changes. To reorder items,
+        use `PUT items/order/`.
+        """
+        reading_list = self.get_object()
+        serializer = ReadingListItemIssueTypeSerializer(
+            data=request.data, many=True, allow_empty=False, max_length=MAX_ISSUE_ORDER_LENGTH
+        )
+        serializer.is_valid(raise_exception=True)
+        issue_types = {entry["id"]: entry["issue_type"] for entry in serializer.validated_data}
+        with transaction.atomic():
+            self._lock_for_write(reading_list)
+            try:
+                updated_count = set_reading_list_item_issue_types(reading_list, issue_types)
+            except UnknownItemsError as error:
+                # Keyed like the duplicate-id error the list serializer raises.
+                raise ValidationError(
+                    {api_settings.NON_FIELD_ERRORS_KEY: [unknown_items_message(error.item_ids)]}
+                ) from None
+        return Response({"updated_count": updated_count})
+
+    @extend_schema(
+        request=ReadingListRemoveItemsSerializer,
+        responses={200: ReadingListRemoveItemsResponseSerializer},
+        filters=False,
+    )
+    @action(detail=True, methods=["post"], url_path="items/remove")
+    def remove_items(self, request, pk=None):
+        """Remove several items from this reading list at once.
+
+        Give either `issue_ids` or `item_ids`. Ids that match no item of this
+        list are skipped and returned in `skipped_ids`, so retrying is safe. The
+        remaining items are renumbered 1..n.
+        """
+        reading_list = self.get_object()
+        serializer = ReadingListRemoveItemsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            self._lock_for_write(reading_list)
+            removed_count, skipped_ids = remove_reading_list_items(
+                reading_list, **serializer.validated_data
+            )
+        return Response({"removed_count": removed_count, "skipped_ids": skipped_ids})
