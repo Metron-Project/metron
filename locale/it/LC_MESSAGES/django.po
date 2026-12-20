@@ -491,6 +491,14 @@ msgid "These items of the reading list are missing; list every item: %(ids)s."
 msgstr "Mancano questi elementi della lista di lettura; indicali tutti: %(ids)s."
 
 #: api/v1_0/serializers/reading_list.py
+msgid "Items can't be moved here; use PUT items/order/ instead."
+msgstr "Qui non si possono spostare gli elementi; usa invece PUT items/order/."
+
+#: api/v1_0/serializers/reading_list.py
+msgid "Unknown field."
+msgstr "Campo sconosciuto."
+
+#: api/v1_0/serializers/reading_list.py
 msgid "Provide either issue_ids or item_ids, not both."
 msgstr "Indica issue_ids oppure item_ids, non entrambi."
 

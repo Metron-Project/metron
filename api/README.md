@@ -2036,7 +2036,7 @@ If any ID isn't an item of this list, any item is left out, or an ID is repeated
 - `id` - A reading list item ID
 - `issue_type` - As for a single item: a code, its label, or `""` to clear it
 
-All or nothing: an invalid issue type, a repeated ID, or an ID that isn't an item of this list is a `400 Bad Request` and nothing changes. `order` isn't accepted here; use `PUT items/order/` to reorder. Returns `200 OK` with the number of items whose issue type changed:
+All or nothing: an invalid issue type, a repeated ID, or an ID that isn't an item of this list is a `400 Bad Request` and nothing changes. Any other key in an entry, including `order`, is a `400 Bad Request`; use `PUT items/order/` to reorder. Returns `200 OK` with the number of items whose issue type changed:
 
 ```json
 {

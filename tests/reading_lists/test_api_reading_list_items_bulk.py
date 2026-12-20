@@ -245,6 +245,36 @@ def test_update_items_invalid_payload(api_client, reading_list_with_issues, payl
     assert not reading_list_with_issues.reading_list_items.exclude(issue_type="").exists()
 
 
+def test_update_items_refuses_order(api_client, reading_list_with_issues):
+    """An entry with an order is a 400 pointing to items/order/, not a silent no-op."""
+    item = reading_list_with_issues.reading_list_items.get(order=3)
+    api_client.force_authenticate(user=reading_list_with_issues.user)
+    resp = api_client.patch(
+        update_items_url(reading_list_with_issues),
+        [{"id": item.pk, "issue_type": "CORE", "order": 1}],
+        format="json",
+    )
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert "items/order/" in str(resp.data[0]["order"])
+    item.refresh_from_db()
+    assert item.order == 3
+    assert item.issue_type == ""
+
+
+def test_update_items_refuses_unknown_field(api_client, reading_list_with_issues):
+    item = reading_list_with_issues.reading_list_items.first()
+    api_client.force_authenticate(user=reading_list_with_issues.user)
+    resp = api_client.patch(
+        update_items_url(reading_list_with_issues),
+        [{"id": item.pk, "issue_type": "CORE", "issuetype": "TIE_IN"}],
+        format="json",
+    )
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert "issuetype" in resp.data[0]
+    item.refresh_from_db()
+    assert item.issue_type == ""
+
+
 def test_update_items_one_bad_entry_changes_nothing(api_client, reading_list_with_issues):
     first, second, _third = reading_list_with_issues.reading_list_items.order_by("order")
     api_client.force_authenticate(user=reading_list_with_issues.user)

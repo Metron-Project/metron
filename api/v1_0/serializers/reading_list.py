@@ -364,6 +364,20 @@ class ReadingListItemIssueTypeSerializer(serializers.Serializer):
     class Meta:
         list_serializer_class = ReadingListItemIssueTypeListSerializer
 
+    def to_internal_value(self, data):
+        # A serializer ignores keys it doesn't know, so an entry with an "order"
+        # would succeed without moving anything. Refuse unknown keys instead.
+        if isinstance(data, dict):
+            errors = {}
+            for key in data.keys() - self.fields.keys():
+                if key == "order":
+                    errors[key] = [_("Items can't be moved here; use PUT items/order/ instead.")]
+                else:
+                    errors[key] = [_("Unknown field.")]
+            if errors:
+                raise serializers.ValidationError(errors)
+        return super().to_internal_value(data)
+
 
 class ReadingListBulkUpdateResponseSerializer(serializers.Serializer):
     updated_count = serializers.IntegerField(
