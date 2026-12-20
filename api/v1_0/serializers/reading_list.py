@@ -329,16 +329,30 @@ def item_set_mismatch_messages(unknown, missing) -> list[str]:
 
 
 class ReadingListSetOrderSerializer(serializers.Serializer):
-    """Every item of a reading list, in its new reading order."""
+    """Every item of a reading list, in its new reading order.
+
+    The order must name every item, and nothing caps how many items a list can
+    have (items/add/ can be called again and again), so the usual 5000-id cap
+    can't apply here: up to as many ids as the list has items are accepted,
+    whichever is more. Pass the list's item count as ``item_count`` in the
+    context.
+    """
 
     item_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1),
         allow_empty=False,
-        max_length=MAX_ISSUE_ORDER_LENGTH,
-        help_text="The ids of all of the list's items, each once, in the new reading order.",
+        help_text=(
+            "The ids of all of the list's items, each once, in the new reading order. "
+            "Up to 5000 ids, or as many as the list has items if that's more."
+        ),
     )
 
     def validate_item_ids(self, value):
+        limit = max(MAX_ISSUE_ORDER_LENGTH, self.context.get("item_count", 0))
+        if len(value) > limit:
+            raise serializers.ValidationError(
+                serializers.ListField.default_error_messages["max_length"].format(max_length=limit)
+            )
         if duplicates := _duplicates(value):
             raise serializers.ValidationError(duplicate_items_message(duplicates))
         return value

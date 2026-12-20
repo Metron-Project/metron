@@ -350,10 +350,16 @@ class ReadingListViewSet(
         `item_ids` must list every item of the list exactly once, in the new
         reading order; they are renumbered 1..n. Ids not on the list, missing
         items or repeated ids are a 400 naming them, and nothing changes, so an
-        order built from an out-of-date read of the list is refused.
+        order built from an out-of-date read of the list is refused. Takes up to
+        5000 ids, or as many as the list has items if that's more.
         """
         reading_list = self.get_object()
-        serializer = ReadingListSetOrderSerializer(data=request.data)
+        # Sizes the id cap (see ReadingListSetOrderSerializer). Counted before the
+        # lock, but it only bounds the payload: the exact check runs under the lock.
+        item_count = reading_list.reading_list_items.count()
+        serializer = ReadingListSetOrderSerializer(
+            data=request.data, context={"item_count": item_count}
+        )
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
             self._lock_reading_list(reading_list)

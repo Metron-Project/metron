@@ -4,6 +4,7 @@ import pytest
 from django.urls import resolve
 from rest_framework import status
 
+from api.v1_0.serializers import reading_list as reading_list_serializers
 from reading_lists.forms import MAX_ISSUE_ORDER_LENGTH
 from reading_lists.models import ReadingList, ReadingListItem
 from tests.reading_lists.api_helpers import (
@@ -113,6 +114,33 @@ def test_set_order_invalid_payload(api_client, reading_list_with_issues, payload
     api_client.force_authenticate(user=reading_list_with_issues.user)
     resp = api_client.put(set_order_url(reading_list_with_issues), payload, format="json")
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert item_ids(reading_list_with_issues) == ids
+
+
+def test_set_order_list_longer_than_cap(api_client, reading_list_with_issues, monkeypatch):
+    """A list with more items than the id cap can still be reordered as a whole."""
+    monkeypatch.setattr(reading_list_serializers, "MAX_ISSUE_ORDER_LENGTH", 2)
+    ids = item_ids(reading_list_with_issues)
+    api_client.force_authenticate(user=reading_list_with_issues.user)
+    resp = api_client.put(
+        set_order_url(reading_list_with_issues), {"item_ids": ids[::-1]}, format="json"
+    )
+    assert resp.status_code == status.HTTP_204_NO_CONTENT
+    assert item_ids(reading_list_with_issues) == ids[::-1]
+
+
+def test_set_order_more_ids_than_list_and_cap(api_client, reading_list_with_issues, monkeypatch):
+    monkeypatch.setattr(reading_list_serializers, "MAX_ISSUE_ORDER_LENGTH", 2)
+    ids = item_ids(reading_list_with_issues)
+    api_client.force_authenticate(user=reading_list_with_issues.user)
+    resp = api_client.put(
+        set_order_url(reading_list_with_issues),
+        {"item_ids": [*ids, 999998, 999999]},
+        format="json",
+    )
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert "3" in str(resp.data["item_ids"])
+    assert "999999" not in str(resp.data["item_ids"])
     assert item_ids(reading_list_with_issues) == ids
 
 

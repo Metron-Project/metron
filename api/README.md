@@ -2010,7 +2010,7 @@ Returns `204 No Content`, or `404 Not Found` if the item isn't on this list. The
 
 **Bulk Changes:**
 
-Each of these runs in one transaction, so other readers never see a list half-changed, and does the same amount of database work whatever the list's size. Each takes up to 5,000 ids.
+Each of these runs in one transaction, so other readers never see a list half-changed, and does the same amount of database work whatever the list's size. Each takes up to 5,000 ids, except that `PUT items/order/` takes as many as the list has items when that's more, since it must list them all.
 
 *Setting the full order (`PUT items/order/`):*
 
@@ -2020,7 +2020,7 @@ Each of these runs in one transaction, so other readers never see a list half-ch
 }
 ```
 
-- `item_ids` - The IDs of **all** of the list's items, each once, in the new reading order. They are renumbered 1..n
+- `item_ids` - The IDs of **all** of the list's items, each once, in the new reading order. They are renumbered 1..n. Up to 5,000 IDs, or as many as the list has items if that's more
 
 If any ID isn't an item of this list, any item is left out, or an ID is repeated, the request fails with `400 Bad Request` naming those IDs and nothing changes. This also protects against a stale read: if an item was added or removed since the client fetched the items, the order is refused rather than applied to a list that no longer matches. Returns `204 No Content`; fetch `items_url` to read the result.
 
