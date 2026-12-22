@@ -172,16 +172,6 @@ def test_hidden_notifications_are_not_emailed(create_user, mailoutbox):
     assert not mailoutbox
 
 
-def test_the_old_command_name_still_works(subscriber, mailoutbox):
-    subscriber()
-    out, err = StringIO(), StringIO()
-
-    call_command("send_review_digests", stdout=out, stderr=err)
-
-    assert len(mailoutbox) == 1
-    assert "deprecated" in err.getvalue()
-
-
 def test_a_failed_send_keeps_the_notifications_for_next_time(subscriber, mailoutbox):
     failing, working = subscriber(), subscriber()
     # create_user gives every test user the same address: give the failing one its own.

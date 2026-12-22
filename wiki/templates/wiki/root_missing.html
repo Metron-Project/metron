@@ -8,7 +8,7 @@
                 {% trans "You have django-wiki installed and it seems to be working. But there are no articles yet." %}
             </p>
             {% if not user.is_superuser %}
-                <div class="notification is-info is-light">
+                <div class="notification is-info is-soft">
                     <p class="subtitle is-5">
                         {% trans "Not to worry! You simply have to login with a superuser account and create the first article in the root of the URL hierarchy." %}
                     </p>
@@ -25,7 +25,7 @@
                     </div>
                 {% endif %}
             {% else %}
-                <div class="notification is-success is-light">
+                <div class="notification is-success is-soft">
                     <p class="subtitle is-5">{% trans "But since you're logged in as a superuser, we should really get started..." %}</p>
                 </div>
                 <div class="buttons is-centered">

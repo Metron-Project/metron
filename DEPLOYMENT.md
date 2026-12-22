@@ -32,7 +32,6 @@ with Quadlet (systemd-managed containers).
 - [History cleanup](#history-cleanup)
 - [Upload cleanup](#upload-cleanup)
 - [Notification digests](#notification-digests)
-  - [Upgrading from the review digest timer](#upgrading-from-the-review-digest-timer)
 - [OpenCollective donor sync](#opencollective-donor-sync)
   - [Initial setup](#initial-setup)
   - [Automated sync with a systemd timer](#automated-sync-with-a-systemd-timer)
@@ -722,20 +721,6 @@ systemctl --user list-timers metron-notification-digests.timer
 # Preview who would get a digest now
 podman exec metron-web python manage.py send_notification_digests --dry-run
 ```
-
-### Upgrading from the review digest timer
-
-The command used to be `send_review_digests`, run by `metron-review-digests.timer`. The
-old name still works, with a deprecation warning, so an existing timer keeps sending after
-the upgrade. Switch to the new units above, then remove the old ones:
-
-```bash
-systemctl --user disable --now metron-review-digests.timer
-rm ~/.config/systemd/user/metron-review-digests.{service,timer}
-systemctl --user daemon-reload
-```
-
-`send_review_digests` will be removed in a later release.
 
 ---
 

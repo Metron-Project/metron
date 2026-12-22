@@ -191,7 +191,6 @@ DEFAULT_CURRENCY = "USD"
 COUNTRIES = ("US", "GB", "IT")
 
 # django-wiki'
-WIKI_ACCOUNT_HANDLING = False
 
 ALLOWED_HOSTS = config("ALLOWED_HOSTS", cast=Csv())
 

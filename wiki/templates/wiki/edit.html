@@ -8,7 +8,7 @@
         <div class="notification is-warning">
             <p>
                 <strong>{% trans "Warning:" %}</strong> {% trans "You are not logged in. Your IP address will be logged." %}
-                <a href="{% url 'wiki:login' %}?next={% url 'wiki:edit' article_id=article.id path=urlpath.path %}">{% trans "Click here to log in" %} »</a>
+                <a href="{% url 'login' %}?next={% url 'wiki:edit' article_id=article.id path=urlpath.path %}">{% trans "Click here to log in" %} »</a>
             </p>
         </div>
     {% endif %}

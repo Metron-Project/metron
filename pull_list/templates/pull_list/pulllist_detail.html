@@ -87,7 +87,7 @@
         {% endif %}
         {% if series_on_list %}
             {% if foc_soon_issues %}
-                <div class="notification is-warning is-light">
+                <div class="notification is-warning is-soft">
                     <div class="is-flex" style="gap: .5rem;">
                         <span class="icon"><i class="fas fa-clock"></i></span>
                         <div>
@@ -142,7 +142,7 @@
                             </div>
                         </div>
                         {% if active_series %}
-                            <div class="notification is-link is-light py-2 px-3 is-flex is-justify-content-space-between">
+                            <div class="notification is-link is-soft py-2 px-3 is-flex is-justify-content-space-between">
                                 <span>{% trans "Showing only" %} <strong>{{ active_series }}</strong></span>
                                 <a href="?view={{ view_mode }}"
                                    hx-get="?view={{ view_mode }}"

@@ -9281,10 +9281,6 @@ msgstr "Filtra..."
 msgid "Search..."
 msgstr "Cerca..."
 
-#: wiki/forms_account_handling.py
-msgid "Passwords don't match"
-msgstr "Le password non corrispondono"
-
 #: wiki/models/article.py wiki/models/pluginbase.py
 #: wiki/plugins/attachments/models.py
 msgid "current revision"
@@ -10331,34 +10327,6 @@ msgstr "%(file)s è passato alla revisione n. %(revision)d"
 msgid "%(file)s has been saved."
 msgstr "%(file)s è stato salvato."
 
-#: wiki/plugins/links/apps.py
-msgid "Wiki links"
-msgstr "Link del wiki"
-
-#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
-msgid "Link to another wiki page"
-msgstr "Link a un'altra pagina del wiki"
-
-#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
-msgid ""
-"Type in something from another wiki page's title and auto-complete will help "
-"you create a tag for your wiki link. Tags for links look like this:"
-msgstr ""
-"Scrivi una parte del titolo di un'altra pagina del wiki e il completamento "
-"automatico ti aiuterà a creare il tag del link. I tag dei link sono così:"
-
-#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
-msgid ""
-"You can link to another website simply by inserting an address example.com or"
-" http://example.com or by using the markdown syntax:"
-msgstr ""
-"Puoi creare un link a un altro sito semplicemente inserendo un indirizzo, "
-"come example.com o http://example.com, oppure con la sintassi markdown:"
-
-#: wiki/plugins/links/wiki_plugin.py
-msgid "Links"
-msgstr "Link"
-
 #: wiki/plugins/macros/apps.py
 msgid "Wiki macros"
 msgstr "Macro del wiki"
@@ -10564,18 +10532,6 @@ msgstr "Macro PyMdown"
 #: wiki/plugins/redlinks/apps.py
 msgid "Wiki red links"
 msgstr "Link rossi del wiki"
-
-#: wiki/templates/wiki/accounts/login.html
-msgid "Please log in"
-msgstr "Accedi"
-
-#: wiki/templates/wiki/accounts/login.html
-msgid "Log me in..."
-msgstr "Accedi..."
-
-#: wiki/templates/wiki/accounts/signup.html
-msgid "Sign me up..."
-msgstr "Registrati..."
 
 #: wiki/templates/wiki/article.html
 msgid "This article was last modified:"
@@ -10876,10 +10832,6 @@ msgstr ""
 "Devi <a href=\"%(login_url)s\">accedere</a> o <a "
 "href=\"%(signup_url)s\">registrarti</a> per usare questa funzione."
 
-#: wiki/templates/wiki/includes/anonymous_blocked.html
-msgid "You need to log in or sign up to use this function."
-msgstr "Devi accedere o registrarti per usare questa funzione."
-
 #: wiki/templates/wiki/includes/article_menu.html
 msgid "View"
 msgstr "Visualizza"
@@ -11075,26 +11027,6 @@ msgstr "Sorgente di"
 #: wiki/templates/wiki/source.html
 msgid "This article is currently locked for editing."
 msgstr "Questo articolo è attualmente bloccato in modifica."
-
-#: wiki/views/accounts.py
-msgid "Account signup is only allowed for administrators."
-msgstr "La registrazione di account è consentita solo agli amministratori."
-
-#: wiki/views/accounts.py
-msgid "You are now signed up... and now you can sign in!"
-msgstr "Ora sei registrato... e puoi accedere!"
-
-#: wiki/views/accounts.py
-msgid "You are no longer logged in. Bye bye!"
-msgstr "Non sei più connesso. Ciao!"
-
-#: wiki/views/accounts.py
-msgid "You are now logged in! Have fun!"
-msgstr "Adesso sei autenticato! Buon divertimento!"
-
-#: wiki/views/accounts.py
-msgid "Account info saved!"
-msgstr "Informazioni dell'account salvate!"
 
 #: wiki/views/article.py
 #, python-format

@@ -1,13 +1,14 @@
 {% comment %}
 
   This reusable code is shared between different templates and different inheritors of
-  BaseRevision. Using Bulma CSS tags instead of Bootstrap badges.
+  BaseRevision. Using Bulma CSS tags instead of Bootstrap badges, in solid colours and
+  with no fixed text colour, so they read on any background, in light or dark mode.
 
 {% endcomment %}
 {% load wiki_tags i18n %}
-{% if not hidedate %}<span class="has-text-grey-dark">{{ revision.created }}</span>{% endif %}
+{% if not hidedate %}<span>{{ revision.created }}</span>{% endif %}
 {% if not hidenumber %}
-    <span class="tag is-light is-rounded">#{{ revision.revision_number }}</span> {% trans "by" %}
+    <span class="tag is-link is-rounded">#{{ revision.revision_number }}</span> {% trans "by" %}
 {% endif %}
 {% if revision.user %}
     <span class="has-text-weight-semibold has-text-link">{{ revision.user }}</span>
@@ -23,17 +24,17 @@
     {% endif %}
 {% endif %}
 {% if revision == current_revision %}
-    <span class="tag is-info is-light is-rounded ml-2">{% trans "current" %}</span>
+    <span class="tag is-info is-rounded ml-2">{% trans "current" %}</span>
 {% endif %}
 {% if revision.deleted %}
-    <span class="tag is-danger is-light is-rounded ml-2">{% trans "deleted" %}</span>
+    <span class="tag is-danger is-rounded ml-2">{% trans "deleted" %}</span>
 {% endif %}
 {% if revision.previous_revision.deleted and not revision.deleted %}
-    <span class="tag is-success is-light is-rounded ml-2">{% trans "restored" %}</span>
+    <span class="tag is-success is-rounded ml-2">{% trans "restored" %}</span>
 {% endif %}
 {% if revision.locked %}
-    <span class="tag is-dark is-light is-rounded ml-2">{% trans "locked" %}</span>
+    <span class="tag is-primary is-rounded ml-2">{% trans "locked" %}</span>
 {% endif %}
 {% if revision.previous_revision.locked and not revision.locked %}
-    <span class="tag is-warning is-light is-rounded ml-2">{% trans "unlocked" %}</span>
+    <span class="tag is-warning is-rounded ml-2">{% trans "unlocked" %}</span>
 {% endif %}

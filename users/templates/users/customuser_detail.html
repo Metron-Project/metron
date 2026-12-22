@@ -202,7 +202,7 @@
                         </div>
                     {% else %}
                         {% if customuser.pk == request.user.pk %}
-                            <div class="notification is-light">
+                            <div class="notification is-info is-soft">
                                 <p>
                                     <span class="icon" aria-hidden="true">
                                         <i class="fas fa-info-circle"></i>
@@ -335,7 +335,7 @@
                         </table>
                     </div>
                 {% else %}
-                    <div class="notification is-light has-text-centered">
+                    <div class="notification is-info is-soft has-text-centered">
                         <p class="has-text-grey">
                             <span class="icon is-large" aria-hidden="true">
                                 <i class="fas fa-chart-bar fa-2x"></i>
@@ -508,7 +508,7 @@
     {% endif %}
     {# Community Guidelines for New Users #}
     {% if customuser.pk == request.user.pk and not customuser.bio %}
-        <div class="notification is-primary is-light">
+        <div class="notification is-primary is-soft">
             <button class="delete"
                     aria-label="{% trans 'close' %}"
                     onclick="this.parentElement.remove();"></button>

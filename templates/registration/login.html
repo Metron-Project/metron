@@ -21,7 +21,7 @@
                     {% csrf_token %}
                     {# Form Errors #}
                     {% if form.non_field_errors %}
-                        <div class="notification is-danger is-light">
+                        <div class="notification is-danger is-soft">
                             <button class="delete"
                                     aria-label="{% trans 'close' %}"
                                     onclick="this.parentElement.remove();"></button>
@@ -72,7 +72,7 @@
                 </form>
             </div>
             {# Sign Up Prompt #}
-            <div class="notification is-info is-light has-text-centered">
+            <div class="notification is-info is-soft has-text-centered">
                 <p>
                     {% trans "Don't have an account?" %}
                     <a href="{% url 'signup' %}" class="has-text-weight-bold">{% trans "Sign up here" %}</a>

@@ -3,14 +3,14 @@
 {% block wiki_pagetitle %}Permission Denied{% endblock %}
 {% block wiki_contents %}
     <h1 class="title is-2">{% trans "Permission Denied" %}</h1>
-    <div class="notification is-danger is-light">
+    <div class="notification is-danger is-soft">
         <span class="icon">
             <i class="fas fa-minus-circle"></i>
         </span>
         <span>{% trans "Sorry, you don't have permission to access this page." %}</span>
     </div>
     {% if article.current_revision.locked %}
-        <div class="notification is-warning is-light">
+        <div class="notification is-warning is-soft">
             <span class="icon">
                 <i class="fas fa-lock"></i>
             </span>
