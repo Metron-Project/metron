@@ -10529,10 +10529,6 @@ msgstr ""
 msgid "PyMdown Macros"
 msgstr "Macro PyMdown"
 
-#: wiki/plugins/redlinks/apps.py
-msgid "Wiki red links"
-msgstr "Link rossi del wiki"
-
 #: wiki/templates/wiki/article.html
 msgid "This article was last modified:"
 msgstr "Ultima modifica di questo articolo:"
