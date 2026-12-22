@@ -48,3 +48,9 @@ class PullListIssuesQuerySerializer(serializers.Serializer):
 
     store_date_after = serializers.DateField(required=False)
     store_date_before = serializers.DateField(required=False)
+
+
+class PullListAddSeriesSerializer(serializers.Serializer):
+    """The series to add to the pull list."""
+
+    series_id = serializers.IntegerField()

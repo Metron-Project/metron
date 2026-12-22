@@ -13,7 +13,7 @@ from api.v1_0.serializers.character import CharacterListSerializer
 from api.v1_0.serializers.fields import ResourceURLField
 from api.v1_0.serializers.genre import GenreSerializer
 from api.v1_0.serializers.imprint import BasicImprintSerializer
-from api.v1_0.serializers.mixins import ModelCleanMixin
+from api.v1_0.serializers.mixins import ManyToManyWriteMixin, ModelCleanMixin
 from api.v1_0.serializers.publisher import BasicPublisherSerializer
 from api.v1_0.serializers.rating import RatingSerializer
 from api.v1_0.serializers.series import SeriesTypeSerializer
@@ -203,7 +203,8 @@ class ReprintSerializer(serializers.ModelSerializer):
 
 # TODO: Refactor this so reuse Issue serializer for read-only also.
 #       Need to handle variants & credits sets.
-class IssueSerializer(ModelCleanMixin, serializers.ModelSerializer):
+class IssueSerializer(ManyToManyWriteMixin, ModelCleanMixin, serializers.ModelSerializer):
+    m2m_fields = ("arcs", "characters", "teams", "universes", "reprints")
     price = PriceField(required=False, allow_null=True)
     reprints = serializers.PrimaryKeyRelatedField(
         many=True,
@@ -223,39 +224,7 @@ class IssueSerializer(ModelCleanMixin, serializers.ModelSerializer):
             issue.clean_variant_upcs()
         return attrs
 
-    def create(self, validated_data):
-        """
-        Create and return a new `Issue` instance, given the validated data.
-        """
-        arcs_data = validated_data.pop("arcs", None)
-        characters_data = validated_data.pop("characters", None)
-        teams_data = validated_data.pop("teams", None)
-        universes_data = validated_data.pop("universes", None)
-        reprints_data = validated_data.pop("reprints", None)
-        issue: Issue = Issue.objects.create(**validated_data)
-        if arcs_data:
-            issue.arcs.set(arcs_data)
-        if characters_data:
-            issue.characters.set(characters_data)
-        if teams_data:
-            issue.teams.set(teams_data)
-        if universes_data:
-            issue.universes.set(universes_data)
-        if reprints_data:
-            issue.reprints.set(reprints_data)
-        return issue
-
     def update(self, instance: Issue, validated_data):
-        """
-        Update and return an existing `Issue` instance, given the validated data.
-        """
-        # Extract M2M fields before updating
-        arcs_data = validated_data.pop("arcs", None)
-        characters_data = validated_data.pop("characters", None)
-        teams_data = validated_data.pop("teams", None)
-        universes_data = validated_data.pop("universes", None)
-        reprints_data = validated_data.pop("reprints", None)
-
         # A solicitation flag belongs to the description it was set on, so clear it when the
         # description changes, unless the request sets the flag explicitly.
         if (
@@ -264,25 +233,7 @@ class IssueSerializer(ModelCleanMixin, serializers.ModelSerializer):
             and "desc_is_solicitation" not in validated_data
         ):
             validated_data["desc_is_solicitation"] = False
-
-        # Update all regular fields at once
-        for attr, value in validated_data.items():
-            setattr(instance, attr, value)
-
-        # Update M2M relationships (replace existing)
-        if arcs_data is not None:
-            instance.arcs.set(arcs_data)
-        if characters_data is not None:
-            instance.characters.set(characters_data)
-        if teams_data is not None:
-            instance.teams.set(teams_data)
-        if universes_data is not None:
-            instance.universes.set(universes_data)
-        if reprints_data is not None:
-            instance.reprints.set(reprints_data)
-
-        instance.save()
-        return instance
+        return super().update(instance, validated_data)
 
     class Meta:
         model = Issue

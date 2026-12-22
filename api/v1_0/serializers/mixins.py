@@ -27,3 +27,37 @@ class ModelCleanMixin:
     def validate(self, attrs):
         self.build_instance(attrs).clean()
         return attrs
+
+
+# A comment, not a docstring: drf-spectacular uses an inherited class docstring
+# as the description of every serializer without one of its own.
+#
+# create()/update() for a ModelSerializer with writable many-to-many fields.
+# Unlike ModelSerializer's own, update() writes the many-to-many fields before
+# save(), so the history record save() makes holds the whole edit, many-to-many
+# values included. List the fields in `m2m_fields`; one left out of a partial
+# update keeps its values.
+class ManyToManyWriteMixin:
+    m2m_fields: tuple[str, ...] = ()
+
+    def _pop_m2m(self, validated_data) -> dict:
+        return {
+            name: validated_data.pop(name) for name in self.m2m_fields if name in validated_data
+        }
+
+    def create(self, validated_data):
+        m2m = self._pop_m2m(validated_data)
+        instance = self.Meta.model.objects.create(**validated_data)
+        for name, values in m2m.items():
+            if values:
+                getattr(instance, name).add(*values)
+        return instance
+
+    def update(self, instance, validated_data):
+        m2m = self._pop_m2m(validated_data)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        for name, values in m2m.items():
+            getattr(instance, name).set(values)
+        instance.save()
+        return instance

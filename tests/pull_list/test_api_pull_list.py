@@ -200,3 +200,16 @@ def test_pull_list_series_url_points_at_series_action(api_client, pull_list_user
     api_client.force_authenticate(user=pull_list_user)
     resp = api_client.get(reverse("api:pull_list-list"))
     assert resp.data["results"][0]["series_url"] == "http://testserver/api/pull_list/series/"
+
+
+def test_add_series_missing_id_names_the_field(api_client, pull_list_user, pull_list):
+    api_client.force_authenticate(user=pull_list_user)
+    resp = api_client.post(reverse("api:pull_list-add-series"), data={}, format="json")
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert "series_id" in resp.data
+
+
+def test_add_series_invalid_id_message(api_client, pull_list_user, pull_list):
+    api_client.force_authenticate(user=pull_list_user)
+    resp = api_client.post(reverse("api:pull_list-add-series"), data={"series_id": 999999})
+    assert resp.data == {"detail": "Series with id 999999 not found."}
