@@ -1,5 +1,4 @@
 from django.utils import timezone
-from djmoney.money import Money
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -17,7 +16,12 @@ from api.v1_0.serializers import (
     ScrobbleRequestSerializer,
     ScrobbleResponseSerializer,
 )
-from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
+from api.v1_0.views.mixins import (
+    ActionSerializerMixin,
+    ConditionalRetrieveModelMixin,
+    money_or_none,
+    paginated_response,
+)
 from comicsdb.filters.collection import CollectionFilter
 from comicsdb.models import Series
 from user_collection.models import CollectionItem
@@ -92,8 +96,6 @@ class CollectionViewSet(
         data = serializer.validated_data
 
         issue = data["issue_id"]  # validation already turned the id into the Issue
-        purchase_price = data.get("purchase_price")
-        purchase_price_currency = data.get("purchase_price_currency", "USD")
         item, created = CollectionItem.objects.get_or_create(
             user=request.user,
             issue=issue,
@@ -103,9 +105,9 @@ class CollectionViewSet(
                 "grade": data.get("grade"),
                 "grading_company": data.get("grading_company", ""),
                 "purchase_date": data.get("purchase_date"),
-                "purchase_price": Money(purchase_price, purchase_price_currency)
-                if purchase_price
-                else None,
+                "purchase_price": money_or_none(
+                    data.get("purchase_price"), data.get("purchase_price_currency", "USD")
+                ),
                 "purchase_store": data.get("purchase_store", ""),
                 "storage_location": data.get("storage_location", ""),
                 "notes": data.get("notes", ""),
@@ -163,15 +165,9 @@ class CollectionViewSet(
     @action(detail=False, methods=["get"])
     def missing_series(self, request):
         """Return series where the user has some issues but is missing others."""
-        queryset = series_with_missing_issues(request.user)
-
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = MissingSeriesSerializer(page, many=True, context={"request": request})
-            return self.get_paginated_response(serializer.data)
-
-        serializer = MissingSeriesSerializer(queryset, many=True, context={"request": request})
-        return Response(serializer.data)
+        return paginated_response(
+            self, series_with_missing_issues(request.user), MissingSeriesSerializer
+        )
 
     @extend_schema(
         responses={200: MissingIssueSerializer(many=True), 404: {"type": "object"}},
@@ -190,15 +186,9 @@ class CollectionViewSet(
         """Return specific missing issues for a series (404 if there's no such series)."""
         if not Series.objects.filter(pk=series_id).exists():
             raise NotFound(f"Series with id {series_id} not found.")
-        queryset = missing_issues_in_series(request.user, series_id)
-
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = MissingIssueSerializer(page, many=True, context={"request": request})
-            return self.get_paginated_response(serializer.data)
-
-        serializer = MissingIssueSerializer(queryset, many=True, context={"request": request})
-        return Response(serializer.data)
+        return paginated_response(
+            self, missing_issues_in_series(request.user, series_id), MissingIssueSerializer
+        )
 
     @extend_schema(
         request=ScrobbleRequestSerializer,

@@ -1,3 +1,4 @@
+from django.urls import reverse
 from rest_framework import serializers
 
 from api.v1_0.serializers.issue import IssueListSerializer
@@ -35,7 +36,7 @@ class PullListReadSerializer(serializers.ModelSerializer):
     series_url = serializers.SerializerMethodField()
 
     def get_series_url(self, obj: PullList) -> str:
-        return self.context["request"].build_absolute_uri("/api/pull_list/series/")
+        return self.context["request"].build_absolute_uri(reverse("api:pull_list-series"))
 
     class Meta:
         model = PullList

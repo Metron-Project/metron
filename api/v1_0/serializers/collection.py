@@ -1,6 +1,7 @@
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
+from api.v1_0.serializers.fields import ResourceURLField
 from api.v1_0.serializers.issue import IssueListSeriesSerializer
 from api.v1_0.serializers.publisher import BasicPublisherSerializer
 from api.v1_0.serializers.reading_list import UserSerializer
@@ -132,10 +133,7 @@ class CollectionReadSerializer(serializers.ModelSerializer):
     grading_company = serializers.CharField(source="get_grading_company_display", read_only=True)
     read_dates = ReadDateSerializer(many=True, read_only=True)
     read_count = serializers.IntegerField(source="get_read_count", read_only=True)
-    resource_url = serializers.SerializerMethodField("get_resource_url")
-
-    def get_resource_url(self, obj: CollectionItem) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
+    resource_url = ResourceURLField()
 
     class Meta:
         model = CollectionItem

@@ -1,3 +1,4 @@
+from django.urls import reverse
 from rest_framework import serializers
 
 from api.v1_0.serializers.collection import CollectionIssueSerializer, issue_or_error
@@ -50,7 +51,7 @@ class WishListSerializer(serializers.ModelSerializer):
     items_url = serializers.SerializerMethodField()
 
     def get_items_url(self, obj: WishList) -> str:
-        return self.context["request"].build_absolute_uri("/api/wish_list/items/")
+        return self.context["request"].build_absolute_uri(reverse("api:wish_list-items"))
 
     class Meta:
         model = WishList

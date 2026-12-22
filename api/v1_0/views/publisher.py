@@ -1,5 +1,4 @@
 from django.core.cache import cache
-from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -15,6 +14,7 @@ from api.v1_0.serializers import (
 from api.v1_0.views.mixins import (
     CatalogViewSet,
     mark_cache_status,
+    paginated_response,
 )
 from api.v1_0.views.series import series_issue_count
 from comicsdb.filters.publisher import PublisherFilter
@@ -77,10 +77,6 @@ class PublisherViewSet(CatalogViewSet):
         queryset = publisher.series.select_related("series_type", "publisher").annotate(
             num_issues=series_issue_count
         )
-        page = self.paginate_queryset(queryset)
-        if page is None:
-            raise Http404
-        serializer = SeriesListSerializer(page, many=True, context={"request": request})
-        response = self.get_paginated_response(serializer.data)
+        response = paginated_response(self, queryset, SeriesListSerializer)
         cache.set(key, response.data, LIST_CACHE_TTL)
         return mark_cache_status(response, hit=False)

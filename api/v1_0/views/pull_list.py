@@ -1,5 +1,4 @@
 from django.db.models import Count
-from django.http import Http404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -12,7 +11,11 @@ from api.v1_0.serializers.pull_list import (
     PullListReadSerializer,
     PullListSeriesSerializer,
 )
-from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
+from api.v1_0.views.mixins import (
+    ActionSerializerMixin,
+    ConditionalRetrieveModelMixin,
+    paginated_response,
+)
 from comicsdb.models import Issue, Series
 from pull_list.models import PullList, PullListSeries
 
@@ -45,11 +48,7 @@ class PullListViewSet(
         queryset = pull_list.pull_list_series.select_related(
             "series__series_type", "series__publisher"
         ).order_by("series__sort_name", "pk")
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = PullListSeriesSerializer(page, many=True, context={"request": request})
-            return self.get_paginated_response(serializer.data)
-        raise Http404
+        return paginated_response(self, queryset, PullListSeriesSerializer)
 
     @extend_schema(
         request=None,
@@ -128,11 +127,7 @@ class PullListViewSet(
             queryset = queryset.filter(store_date__gte=after)
         if before:
             queryset = queryset.filter(store_date__lte=before)
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = PullListIssueSerializer(page, many=True, context={"request": request})
-            return self.get_paginated_response(serializer.data)
-        raise Http404
+        return paginated_response(self, queryset, PullListIssueSerializer)
 
     @extend_schema(
         responses={204: None, 404: None},

@@ -10,6 +10,7 @@ from api.v1_0.serializers import CreditReadSerializer
 from api.v1_0.serializers.arc import ArcListSerializer
 from api.v1_0.serializers.attribution import AttributionSerializer
 from api.v1_0.serializers.character import CharacterListSerializer
+from api.v1_0.serializers.fields import ResourceURLField
 from api.v1_0.serializers.genre import GenreSerializer
 from api.v1_0.serializers.imprint import BasicImprintSerializer
 from api.v1_0.serializers.mixins import ModelCleanMixin
@@ -209,10 +210,7 @@ class IssueSerializer(ModelCleanMixin, serializers.ModelSerializer):
         queryset=Issue.objects.select_related("series", "series__series_type"),
         required=False,
     )
-    resource_url = serializers.SerializerMethodField("get_resource_url")
-
-    def get_resource_url(self, obj: Issue) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
+    resource_url = ResourceURLField()
 
     def validate(self, attrs):
         """
@@ -337,10 +335,7 @@ class IssueReadSerializer(serializers.ModelSerializer):
         max_digits=3, decimal_places=2, coerce_to_string=False, read_only=True
     )
     rating_count = serializers.IntegerField(read_only=True)
-    resource_url = serializers.SerializerMethodField("get_resource_url")
-
-    def get_resource_url(self, obj: Issue) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
+    resource_url = ResourceURLField()
 
     def get_price_currency(self, obj: Issue) -> str:
         """Return the currency code for the price field."""

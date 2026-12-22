@@ -194,3 +194,9 @@ def test_issues_action_empty_store_date_is_ignored(
     resp = api_client.get(reverse("api:pull_list-issues"), {"store_date_after": ""})
     assert resp.status_code == status.HTTP_200_OK
     assert resp.data["count"] == 1
+
+
+def test_pull_list_series_url_points_at_series_action(api_client, pull_list_user, pull_list):
+    api_client.force_authenticate(user=pull_list_user)
+    resp = api_client.get(reverse("api:pull_list-list"))
+    assert resp.data["results"][0]["series_url"] == "http://testserver/api/pull_list/series/"

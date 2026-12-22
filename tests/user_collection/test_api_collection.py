@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -708,3 +709,24 @@ def test_list_query_count_does_not_grow_with_items(
         resp = api_client.get(url)
     assert resp.data["count"] == 2
     assert len(two_items) == len(one_item)
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({"purchase_price": "4.99", "purchase_price_currency": "GBP"}, ("4.99", "GBP")),
+        ({"purchase_price": "4.99"}, ("4.99", "USD")),
+        ({}, None),
+    ],
+)
+def test_add_sets_purchase_price(api_client, collection_user, collection_issue_1, data, expected):
+    api_client.force_authenticate(user=collection_user)
+    resp = api_client.post(
+        reverse("api:collection-add"), {"issue_id": collection_issue_1.pk, **data}, format="json"
+    )
+    assert resp.status_code == status.HTTP_201_CREATED
+    price = CollectionItem.objects.get(pk=resp.data["id"]).purchase_price
+    if expected is None:
+        assert price is None
+    else:
+        assert (str(price.amount), str(price.currency)) == expected

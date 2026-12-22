@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from api.v1_0.serializers.attribution import AttributionSerializer
 from api.v1_0.serializers.creator import CreatorListSerializer
+from api.v1_0.serializers.fields import ResourceURLField
 from api.v1_0.serializers.universe import UniverseListSerializer
 from comicsdb.models import Team
 
@@ -13,10 +14,7 @@ class TeamListSerializer(serializers.ModelSerializer):
 
 
 class TeamSerializer(serializers.ModelSerializer):
-    resource_url = serializers.SerializerMethodField("get_resource_url")
-
-    def get_resource_url(self, obj: Team) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
+    resource_url = ResourceURLField()
 
     def create(self, validated_data):
         """

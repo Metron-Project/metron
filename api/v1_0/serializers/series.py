@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from api.v1_0.serializers.attribution import AttributionSerializer
+from api.v1_0.serializers.fields import ResourceURLField
 from api.v1_0.serializers.genre import GenreSerializer
 from api.v1_0.serializers.imprint import BasicImprintSerializer
 from api.v1_0.serializers.publisher import BasicPublisherSerializer
@@ -46,11 +47,8 @@ class AssociatedSeriesSerializer(serializers.ModelSerializer):
 
 class SeriesSerializer(serializers.ModelSerializer):
     issue_count = serializers.IntegerField(read_only=True)
-    resource_url = serializers.SerializerMethodField("get_resource_url")
+    resource_url = ResourceURLField()
     status = serializers.ChoiceField(choices=Series.Status.choices)
-
-    def get_resource_url(self, obj: Series) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
 
     def create(self, validated_data):
         """
