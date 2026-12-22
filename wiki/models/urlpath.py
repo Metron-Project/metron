@@ -379,31 +379,64 @@ def lost_and_found(site, root):
         return found
 
 
+def free_slug(child, target):
+    """A slug ``child`` can have under ``target``: its own, or, if one of ``target``'s
+    children has that, ``slug-1``, ``slug-2``... (cut to fit), whichever neither
+    ``target`` nor ``child``'s own parent has yet. Compared as URLs are looked up:
+    ignoring case unless they're case-sensitive.
+    """
+
+    def fold(slug):
+        return slug if settings.URL_CASE_SENSITIVE else slug.lower()
+
+    def slugs_below(parent_id, exclude=None):
+        slugs = URLPath.objects.filter(parent_id=parent_id).exclude(pk=exclude)
+        return {fold(slug) for slug in slugs.values_list("slug", flat=True)}
+
+    at_target = slugs_below(target.pk)
+    if fold(child.slug) not in at_target:
+        return child.slug
+    # Renamed before it moves, so the name must be free where it is now too.
+    taken = at_target | slugs_below(child.parent_id, exclude=child.pk)
+    number = 0
+    candidate = child.slug
+    while fold(candidate) in taken:
+        number += 1
+        suffix = f"-{number}"
+        candidate = child.slug[: URLPath.SLUG_MAX_LENGTH - len(suffix)] + suffix
+    return candidate
+
+
 def rehome_children(articles):
     """Move the children of ``articles``' urlpaths, with all below them, to "lost and
-    found" (made the first time it's needed), or, for lost and found's own, to the root.
-    The root's are left: deleting it deletes the wiki.
+    found" (made the first time it's needed), or, if lost and found is among them, all
+    to the root. The root's are left: deleting it deletes the wiki. A child whose slug
+    is taken where it goes gets a free one (see ``free_slug``).
 
     Called before ``articles`` are deleted, not from ``pre_delete``: by then, Django has
     collected everything below their urlpaths to be deleted with them, by cascade.
     """
     site = Site.objects.get_current()
+    article_pks = {article.pk for article in articles}
     pks = list(
-        URLPath.objects.filter(article__in=articles, site=site, parent__isnull=False)
+        URLPath.objects.filter(article__in=article_pks, site=site, parent__isnull=False)
         .order_by()
         .values_list("pk", flat=True)
     )
-    found_pk = None
+    if not pks:
+        return
+    # Decided once, before anything moves: so it doesn't matter which comes first.
+    found = URLPath.objects.filter(
+        slug=settings.LOST_AND_FOUND_SLUG, parent=URLPath.root(), site=site
+    ).first()
+    to_root = found is not None and found.article_id in article_pks
     for pk in pks:
         while child := URLPath.objects.filter(parent_id=pk).first():
             # Each move shifts the tree's positions: both ends are read fresh for it.
             root = URLPath.root()
-            urlpath = URLPath.objects.get(pk=pk)
-            if urlpath.parent_id == root.pk and urlpath.slug == settings.LOST_AND_FOUND_SLUG:
-                target = root
-            elif found_pk is None:
-                target = lost_and_found(site, root)
-                found_pk = target.pk
-            else:
-                target = URLPath.objects.get(pk=found_pk)
+            target = root if to_root else lost_and_found(site, root)
+            slug = free_slug(child, target)
+            if slug != child.slug:
+                URLPath.objects.filter(pk=child.pk).update(slug=slug)
+                child.slug = slug
             child.move_to(target, "last-child")

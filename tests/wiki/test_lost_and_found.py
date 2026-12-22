@@ -129,3 +129,97 @@ def test_purging_an_article_deletes_its_children_too(client, wiki_moderator, tes
     assert not URLPath.objects.filter(slug__in=["heroes", "batman", "robin", "zatanna"]).exists()
     assert not URLPath.objects.filter(slug=wiki_settings.LOST_AND_FOUND_SLUG).exists()
     assert_tree_is_consistent()
+
+
+def test_deleting_lost_and_found_with_another_article_sends_all_to_the_root(wiki_root, heroes):
+    heroes.article.delete()
+    # Made after lost and found, so its urlpath comes after it: lost and found is
+    # rehomed first, and mustn't then be where the other article's children go.
+    gotham = URLPath.create_urlpath(wiki_root, "gotham", title="Gotham")
+    URLPath.create_urlpath(gotham, "joker", title="Joker")
+
+    Article.objects.filter(pk__in=[lost_and_found().article.pk, gotham.article.pk]).delete()
+
+    assert not URLPath.objects.filter(slug=wiki_settings.LOST_AND_FOUND_SLUG).exists()
+    assert sorted(u.slug for u in URLPath.objects.get(pk=wiki_root.pk).get_children()) == [
+        "batman",
+        "joker",
+        "zatanna",
+    ]
+    assert URLPath.get_by_path("batman/robin/")
+    assert_tree_is_consistent()
+
+
+def test_a_child_whose_slug_is_taken_in_lost_and_found_gets_a_free_one(wiki_root, heroes):
+    heroes.article.delete()
+    gotham = URLPath.create_urlpath(wiki_root, "gotham", title="Gotham")
+    URLPath.create_urlpath(gotham, "batman", title="Batman of Gotham")
+
+    gotham.article.delete()
+
+    below = {u.slug: u for u in lost_and_found().get_children()}
+    assert sorted(below) == ["batman", "batman-1", "zatanna"]
+    assert below["batman"].article.current_revision.title == "Batman"
+    assert below["batman-1"].article.current_revision.title == "Batman of Gotham"
+    assert_tree_is_consistent()
+
+
+def test_a_child_whose_slug_is_taken_at_the_root_gets_a_free_one(wiki_root, heroes):
+    heroes.article.delete()
+    URLPath.create_urlpath(wiki_root, "batman", title="Another Batman")
+    URLPath.create_urlpath(wiki_root, "batman-1", title="Yet another Batman")
+
+    lost_and_found().article.delete()
+
+    slugs = sorted(u.slug for u in URLPath.objects.get(pk=wiki_root.pk).get_children())
+    assert slugs == ["batman", "batman-1", "batman-2", "zatanna"]
+    assert URLPath.get_by_path("batman-2/robin/")
+    assert_tree_is_consistent()
+
+
+def test_a_free_slug_still_fits(wiki_root):
+    long = "b" * URLPath.SLUG_MAX_LENGTH
+    parent = URLPath.create_urlpath(wiki_root, "parent", title="Parent")
+    URLPath.create_urlpath(parent, long, title="Long")
+    URLPath.create_urlpath(wiki_root, long, title="Long at the root")
+    parent.article.delete()
+    lost = lost_and_found()
+    stray = URLPath.create_urlpath(wiki_root, "stray", title="Stray")
+    URLPath.create_urlpath(stray, long, title="Long again")
+
+    stray.article.delete()
+
+    slugs = sorted(u.slug for u in URLPath.objects.get(pk=lost.pk).get_children())
+    assert slugs == [f"{'b' * (URLPath.SLUG_MAX_LENGTH - 2)}-1", long]
+    assert all(len(slug) <= URLPath.SLUG_MAX_LENGTH for slug in slugs)
+
+
+def test_slugs_that_differ_only_in_case_count_as_taken(wiki_root, heroes):
+    # Paths are looked up ignoring case, so "Batman" beside "batman" would be ambiguous.
+    heroes.article.delete()
+    gotham = URLPath.create_urlpath(wiki_root, "gotham", title="Gotham")
+    URLPath.create_urlpath(gotham, "Batman", title="Batman of Gotham")
+
+    gotham.article.delete()
+
+    assert sorted(u.slug for u in lost_and_found().get_children()) == [
+        "Batman-1",
+        "batman",
+        "zatanna",
+    ]
+    assert URLPath.get_by_path(f"{wiki_settings.LOST_AND_FOUND_SLUG}/batman-1/")
+
+
+def test_with_case_sensitive_urls_only_the_same_slug_is_taken(wiki_root, heroes, monkeypatch):
+    monkeypatch.setattr(wiki_settings, "URL_CASE_SENSITIVE", True)
+    heroes.article.delete()
+    gotham = URLPath.create_urlpath(wiki_root, "gotham", title="Gotham")
+    URLPath.create_urlpath(gotham, "Batman", title="Batman of Gotham")
+
+    gotham.article.delete()
+
+    assert sorted(u.slug for u in lost_and_found().get_children()) == [
+        "Batman",
+        "batman",
+        "zatanna",
+    ]
