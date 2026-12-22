@@ -188,7 +188,7 @@ def login_url(context):
 @register.filter
 def plugin_enabled(plugin_name):
     """
-    Example: {% if 'wiki.plugins.notifications'|plugin_enabled %}
+    Example: {% if 'wiki.plugins.attachments'|plugin_enabled %}
 
     :param: plugin_name: String specifying the full name of the plugin, e.g.
                          'wiki.plugins.attachments'

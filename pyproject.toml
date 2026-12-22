@@ -54,7 +54,7 @@ line-length = 100
 target-version = ["py315"]
 
 [tool.ruff]
-extend-exclude = ["django_nyt", "wiki"]
+extend-exclude = ["wiki"]
 fix = true
 line-length = 100
 show-fixes = true
@@ -102,7 +102,6 @@ combine-as-imports = true
 "api/migrations/*.py" = ["E501", "N806"]
 "comicsdb/models/__init__.py" = ["I001"]
 "comicsdb/migrations/*.py" = ["E501", "N806"]
-"django_nyt/migrations/*.py" = ["E501", "N806"]
 "issue_ratings/migrations/*.py" = ["E501", "N806"]
 "pull_list/migrations/*.py" = ["E501", "N806"]
 "reading_lists/migrations/*.py" = ["E501", "N806"]
@@ -119,7 +118,7 @@ combine-as-imports = true
 directory = "test-results/coverage"
 
 [tool.coverage.run]
-source = ["comicsdb", "django_nyt","metron", "pull_list", "reading_lists", "users", "user_collection", "wiki", "wish_list"]
+source = ["comicsdb", "metron", "pull_list", "reading_lists", "users", "user_collection", "wiki", "wish_list"]
 branch = true
 concurrency = ["multiprocessing"]
 
