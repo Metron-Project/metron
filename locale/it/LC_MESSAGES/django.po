@@ -11154,6 +11154,10 @@ msgid "This article cannot be moved to a child of itself."
 msgstr "Questo articolo non può essere spostato in un suo sotto-articolo."
 
 #: wiki/views/article.py
+msgid "You may not move this article there."
+msgstr "Non puoi spostare questo articolo lì."
+
+#: wiki/views/article.py
 #, python-brace-format
 msgid "Moved: {title}"
 msgstr "Spostato: {title}"

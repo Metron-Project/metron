@@ -81,3 +81,49 @@ def test_the_images_sidebar_inserts_without_jquery(client, root):
     assert 'onclick="wikiImages.insert()"' in content
     assert "javascript:void" not in content
     assert "insertAtCaret" not in content
+
+
+# Review fixes.
+
+
+def test_creating_the_root_article_loads_jquery_before_markitup(client, create_user):
+    # With no root article yet; the page used to add the editor without jQuery.
+    client.force_login(create_user(is_superuser=True, is_staff=True))
+
+    content = client.get(reverse("wiki:root_create")).content.decode()
+
+    assert content.index("wiki/js/jquery-3.6.0.min.js") < content.index("jquery.markitup.js")
+
+
+def test_the_history_modals_close_from_their_backdrop(client, root):
+    content = client.get(reverse("wiki:history", kwargs={"path": ""})).content.decode()
+
+    backdrop = '<div class="modal-background" onclick="wikiHistory.close(this)"></div>'
+    assert content.count(backdrop) == 2
+
+
+@pytest.fixture
+def restricted(tree):
+    """A page the moving user may read but not write to."""
+    other = tree["other"].article
+    other.other_write = False
+    other.save()
+    return tree["other"]
+
+
+def test_only_pages_the_user_may_write_to_are_destinations(client, tree, restricted):
+    response = client.get(move_url(tree["page"]))
+
+    labels = dict(response.context["form"].fields["destination"].widget.choices)
+    assert restricted.pk not in labels
+    assert tree["section"].pk in labels
+
+
+def test_a_destination_the_user_may_not_write_to_is_refused(client, tree, restricted):
+    response = client.post(
+        move_url(tree["page"]), {"destination": restricted.pk, "slug": "page"}, follow=True
+    )
+
+    tree["page"].refresh_from_db()
+    assert tree["page"].parent == tree["section"]
+    assert "You may not move this article there." in response.content.decode()

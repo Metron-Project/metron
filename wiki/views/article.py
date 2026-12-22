@@ -396,10 +396,12 @@ class Move(ArticleMixin, FormView):
 
     def destination_choices(self):
         """The pages the article can be moved under, in the wiki's order and indented by
-        depth: not itself, nor any page below it.
+        depth: those the user may write to (moving it there creates a page under them),
+        but not itself, nor any page below it.
         """
         paths = (
-            models.URLPath.objects.filter(site=self.urlpath.site)
+            models.URLPath.objects.can_write(self.request.user)
+            .filter(site=self.urlpath.site)
             .exclude(pk__in=self.urlpath.get_descendants(include_self=True).values("pk"))
             .select_related("article__current_revision")
             .order_by("tree_id", "lft")
@@ -421,6 +423,12 @@ class Move(ArticleMixin, FormView):
             return redirect("wiki:get", article_id=self.article.id)
 
         dest_path = get_object_or_404(models.URLPath, pk=form.cleaned_data["destination"])
+        if not dest_path.article.can_write(self.request.user):
+            messages.error(
+                self.request,
+                _("You may not move this article there."),
+            )
+            return redirect("wiki:move", path=self.urlpath.path)
         tmp_path = dest_path
 
         while tmp_path.parent:
