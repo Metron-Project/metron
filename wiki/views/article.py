@@ -23,6 +23,7 @@ from wiki.core.paginator import WikiPaginator
 from wiki.core.plugins import registry as plugin_registry
 from wiki.core.utils import object_to_json_response
 from wiki.decorators import get_article
+from wiki.signals import article_viewed
 from wiki.views.mixins import ArticleMixin
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class ArticleView(ArticleMixin, TemplateView):
 
     @method_decorator(get_article(can_read=True))
     def dispatch(self, request, article, *args, **kwargs):
+        article_viewed.send(sender=type(self), request=request, article=article)
         return super().dispatch(request, article, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
