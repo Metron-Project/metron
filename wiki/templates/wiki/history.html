@@ -101,7 +101,6 @@
                         </details>
                     </div>
                 </div>
-                </div>
             {% endfor %}
             {% include "wiki/includes/pagination.html" %}
             {% if revisions.count > 1 and article|can_write:user and not article.current_revision.locked %}
