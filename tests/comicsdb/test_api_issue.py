@@ -726,3 +726,19 @@ def test_staff_user_patch_empty_desc_clears_explicit_solicitation(
     assert resp.data["desc_is_solicitation"] is False
     solicited_issue.refresh_from_db()
     assert solicited_issue.desc_is_solicitation is False
+
+
+def test_detail_includes_credits_of_creators_sharing_a_name(
+    api_client_with_credentials, create_user, basic_issue: Issue, john_byrne: Creator
+):
+    user = create_user()
+    namesake = Creator.objects.create(
+        name=john_byrne.name, slug="john-byrne-2", edited_by=user, created_by=user
+    )
+    Credits.objects.create(issue=basic_issue, creator=john_byrne)
+    Credits.objects.create(issue=basic_issue, creator=namesake)
+    resp = api_client_with_credentials.get(
+        reverse("api:issue-detail", kwargs={"pk": basic_issue.pk})
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    assert {credit["id"] for credit in resp.data["credits"]} == {john_byrne.id, namesake.id}

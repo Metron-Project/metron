@@ -94,8 +94,9 @@ class IssueViewSet(CatalogViewSet):
                 "variants",
                 Prefetch(
                     "credits_set",
-                    queryset=Credits.objects.order_by("creator__name")
-                    .distinct("creator__name")
+                    # No distinct(): (issue, creator) is unique, and DISTINCT ON
+                    # creator__name dropped one of two creators sharing a name.
+                    queryset=Credits.objects.order_by("creator__name", "pk")
                     .select_related("creator")
                     .prefetch_related("role"),
                 ),
