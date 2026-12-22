@@ -465,6 +465,8 @@ def test_queue_empty_state(auto_login_user, user_at):
     assert "The queue is empty" in response.content.decode()
     filtered = client.get(reverse("moderation:queue"), {"mode": "held"})
     assert "No changes match these filters." in filtered.content.decode()
+    blank = client.get(reverse("moderation:queue"), {"mode": "", "model": "", "contributor": ""})
+    assert "The queue is empty" in blank.content.decode()
 
 
 def test_detail_has_breadcrumb_and_labelled_fields(changeset, auto_login_user, user_at):

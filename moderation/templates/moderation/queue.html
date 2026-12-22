@@ -46,7 +46,7 @@
                 <span class="icon" aria-hidden="true"><i class="fas fa-filter"></i></span>
                 <span>{% trans "Filter" %}</span>
             </button>
-            {% if request.GET %}
+            {% if filtered %}
                 <a class="button" href="{% url 'moderation:queue' %}">{% trans "Clear" %}</a>
             {% endif %}
         </div>
@@ -99,7 +99,7 @@
             </div>
         </div>
     {% else %}
-        {% if request.GET %}
+        {% if filtered %}
             {% trans "No changes match these filters." as empty_title %}{% trans "Try widening the filters, or clear them." as empty_text %}
         {% else %}
             {% trans "Nothing to review." as empty_title %}{% trans "The queue is empty. New contributions will show up here." as empty_text %}
