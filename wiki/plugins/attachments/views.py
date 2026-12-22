@@ -5,6 +5,7 @@ from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
+from django.views.decorators.vary import vary_on_headers
 from django.views.generic import FormView, ListView, TemplateView, View
 
 from wiki.core.http import send_file
@@ -403,6 +404,8 @@ class AttachmentSearchView(ArticleMixin, ListView):
     paginator_class = WikiPaginator
     paginate_by = 10
 
+    # The same URL gives the results alone to HTMX and the page otherwise.
+    @method_decorator(vary_on_headers("HX-Request"))
     @method_decorator(get_article(can_write=True))
     def dispatch(self, request, article, *args, **kwargs):
         return super().dispatch(request, article, *args, **kwargs)

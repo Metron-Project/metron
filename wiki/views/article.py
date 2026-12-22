@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _, ngettext
+from django.views.decorators.vary import vary_on_headers
 from django.views.generic import DetailView, FormView, ListView, RedirectView, TemplateView, View
 
 from wiki import editors, forms, models
@@ -805,6 +806,7 @@ class Preview(ArticleMixin, TemplateView):
     def get_template_names(self):
         return [PREVIEW_FRAGMENT] if self.request.htmx else [self.template_name]
 
+    @method_decorator(vary_on_headers("HX-Request"))
     @method_decorator(get_article(can_read=True, deleted_contents=True))
     def dispatch(self, request, article, *args, **kwargs):
         revision_id = request.GET.get("r", None)
@@ -885,6 +887,7 @@ class MergeView(View):
     template_error_name = "wiki/error.html"
     urlpath = None
 
+    @method_decorator(vary_on_headers("HX-Request"))
     @method_decorator(get_article(can_write=True))
     def dispatch(self, request, article, revision_id, *args, **kwargs):
         return super().dispatch(request, article, revision_id, *args, **kwargs)

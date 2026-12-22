@@ -75,6 +75,8 @@
         </div>
         <div class="column is-one-third" id="wiki-edit-sidebar">{% include "wiki/includes/editor_sidebar.html" %}</div>
     </div>
+    {# The preview loads into the modal below: what rendering an article needs. #}
+    {% include "wiki/includes/render_media.html" %}
     {% comment %}
         The Preview button posts the form with HTMX and puts the preview here. Without
         JavaScript, it opens the preview in a new tab instead.

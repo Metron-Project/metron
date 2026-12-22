@@ -4,6 +4,8 @@
     {% trans "History" %}: {{ article.current_revision.title }}
 {% endblock %}
 {% block wiki_contents_tab %}
+    {# Previews load into a modal here: what rendering an article needs. #}
+    {% include "wiki/includes/render_media.html" %}
     <div class="content">
         <p>
             {% trans "Open each revision's changes to see a list of edited lines. Click the Preview button to see how the article looked at this stage. At the bottom of this page, you can change to a particular revision or merge an old revision with the current one." %}

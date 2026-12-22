@@ -4,6 +4,7 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.messages import get_messages
+from django.test import Client
 from django.urls import reverse
 
 from wiki.models import URLPath
@@ -126,3 +127,34 @@ def test_without_htmx_the_button_redirects_with_a_message(client, user, root):
     assert response.status_code == HTTPStatus.FOUND
     [message] = get_messages(response.wsgi_request)
     assert "You are watching Root" in str(message)
+
+
+# Review fixes.
+
+
+def test_responses_that_depend_on_htmx_vary_on_it(client, root, notes):
+    # Otherwise the browser's cache could serve the results alone for a page load.
+    response = client.get(search_url(), {"query": "notes"})
+
+    assert "HX-Request" in response["Vary"]
+
+
+def test_logged_out_watch_sends_the_browser_to_log_in(root):
+    response = Client().post(watch_url(root), {"action": "watch"}, **HTMX)
+
+    # Not the login page swapped in for the button: HTMX goes there as a page.
+    assert response.status_code == HTTPStatus.OK
+    assert response["HX-Redirect"].startswith("/accounts/login/")
+
+
+def test_a_logged_out_htmx_search_sends_the_browser_to_log_in(root):
+    response = Client().get(search_url(), {"query": "x"}, **HTMX)
+
+    assert response["HX-Redirect"].startswith("/accounts/login/")
+
+
+def test_without_htmx_a_logged_out_watch_redirects_as_before(root):
+    response = Client().post(watch_url(root), {"action": "watch"})
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert response.url.startswith("/accounts/login/")

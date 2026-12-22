@@ -106,3 +106,25 @@ def test_the_history_page_previews_with_htmx(client, article, older):
     assert 'id="mergeContent"' in content
     assert "<iframe" not in content
     assert "resizeBulmaModalIframe" not in content
+
+
+def test_previews_vary_on_htmx(client, article, older):
+    preview = client.post(reverse("wiki:preview", kwargs={"path": ""}), preview_data(article))
+    merge = client.get(
+        reverse(
+            "wiki:merge_revision_preview",
+            kwargs={"article_id": article.pk, "revision_id": older.pk},
+        )
+    )
+
+    assert "HX-Request" in preview["Vary"]
+    assert "HX-Request" in merge["Vary"]
+
+
+@pytest.mark.parametrize("page", ["wiki:edit", "wiki:history"])
+def test_pages_with_previews_load_what_rendering_an_article_needs(client, article, page):
+    # A preview loaded into the modal can't add its plugins' CSS and JavaScript itself.
+    content = client.get(reverse(page, kwargs={"path": ""})).content.decode()
+
+    assert "wiki/js/article.js" in content
+    assert "wiki/colorbox/jquery.colorbox-min.js" in content  # The images plugin's.
