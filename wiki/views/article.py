@@ -378,15 +378,37 @@ class Move(ArticleMixin, FormView):
     def dispatch(self, request, article, *args, **kwargs):
         return super().dispatch(request, article, *args, **kwargs)
 
+    def get_initial(self):
+        """Where the article is now: its parent, and its slug."""
+        if self.urlpath is None:
+            return {}
+        return {"destination": self.urlpath.parent_id, "slug": self.urlpath.slug}
+
     def get_form(self, form_class=None):
         if form_class is None:
             form_class = self.get_form_class()
-        kwargs = self.get_form_kwargs()
-        return form_class(**kwargs)
+        form = form_class(**self.get_form_kwargs())
+        if self.urlpath is not None:
+            form.fields["destination"].widget = forms.forms.Select(
+                choices=self.destination_choices()
+            )
+        return form
+
+    def destination_choices(self):
+        """The pages the article can be moved under, in the wiki's order and indented by
+        depth: not itself, nor any page below it.
+        """
+        paths = (
+            models.URLPath.objects.filter(site=self.urlpath.site)
+            .exclude(pk__in=self.urlpath.get_descendants(include_self=True).values("pk"))
+            .select_related("article__current_revision")
+            .order_by("tree_id", "lft")
+        )
+        indent = "\u00a0" * 4
+        return [(path.pk, f"{indent * path.level}{path.article}") for path in paths]
 
     def get_context_data(self, **kwargs):
         kwargs["form"] = self.get_form()
-        kwargs["root_path"] = models.URLPath.root()
         return super().get_context_data(**kwargs)
 
     @transaction.atomic

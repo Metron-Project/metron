@@ -1,0 +1,83 @@
+"""The wiki's pages without jQuery: native HTML and a little plain JavaScript instead."""
+
+import pytest
+from django.urls import reverse
+
+from wiki.models import URLPath
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def root(db):
+    return URLPath.create_root(title="Root", content="x")
+
+
+@pytest.fixture
+def client(client, create_user):
+    client.force_login(create_user())
+    return client
+
+
+# Moving an article: a select of pages, not a scripted dropdown.
+
+
+@pytest.fixture
+def tree(root):
+    """Root > Section > (Page > Child), and Root > Other."""
+    section = URLPath.create_urlpath(root, "section", title="Section")
+    page = URLPath.create_urlpath(section, "page", title="Page")
+    child = URLPath.create_urlpath(page, "child", title="Child")
+    other = URLPath.create_urlpath(root, "other", title="Other")
+    return {"root": root, "section": section, "page": page, "child": child, "other": other}
+
+
+def move_url(path):
+    return reverse("wiki:move", kwargs={"path": path.path})
+
+
+def test_the_destination_is_a_select_of_pages_indented_by_depth(client, tree):
+    response = client.get(move_url(tree["page"]))
+
+    form = response.context["form"]
+    choices = form.fields["destination"].widget.choices
+    labels = {pk: label for pk, label in choices}
+    assert labels[tree["root"].pk] == "Root"
+    assert labels[tree["section"].pk] == "\u00a0" * 4 + "Section"
+    # Not the page itself, nor anything below it.
+    assert tree["page"].pk not in labels
+    assert tree["child"].pk not in labels
+    assert tree["other"].pk in labels
+    # Where it is now: its parent and its slug.
+    assert form.initial == {"destination": tree["section"].pk, "slug": "page"}
+    content = response.content.decode()
+    assert '<span class="select' in content
+    assert "dest_selector" not in content
+
+
+def test_moving_with_the_select(client, tree):
+    client.post(
+        move_url(tree["page"]),
+        {"destination": tree["other"].pk, "slug": "page"},
+    )
+
+    tree["page"].refresh_from_db()
+    assert tree["page"].parent == tree["other"]
+
+
+# The editor's sidebar: native <details>, not scripted toggles.
+
+
+def test_the_sidebar_panels_are_details(client, root):
+    content = client.get(reverse("wiki:edit", kwargs={"path": ""})).content.decode()
+
+    assert '<details class="box wiki-sidebar-panel"' in content
+    assert "card-toggle" not in content
+
+
+def test_the_images_sidebar_inserts_without_jquery(client, root):
+    content = client.get(reverse("wiki:edit", kwargs={"path": ""})).content.decode()
+
+    assert 'onclick="wikiImages.insert()"' in content
+    assert "javascript:void" not in content
+    assert "insertAtCaret" not in content

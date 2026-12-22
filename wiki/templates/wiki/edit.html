@@ -134,58 +134,45 @@
     </style>
 {% endaddtoblock %}
 {% addtoblock "js" %}
-<script language="javascript">
-  $(document).ready(function() {
-    $("#article_edit_form :input").change(function() {
-       $("#article_edit_form").data("changed",true);
-    });
-    if ($("#article_edit_form").find(".notification.is-danger").length > 0 || $("#article_edit_form").find(".has-error").length > 0 ) {
-      // Set the forms status as "changed" if there was a submission error
-      $("#article_edit_form").data("changed",true);
-    }
-    window.onbeforeunload = confirmOnPageExit;
-    var click_time = 0;
-    $("#article_edit_form").on("submit", function (ev) {
-        now = Date.now();
-        elapsed = now-click_time;
-        click_time = now;
-        if (elapsed < 3000)
-            ev.preventDefault();
-        window.onbeforeunload = null;
-        return true;
-    });
-    // Close preview modal handlers
-    function closePreviewModal() {
-        $("#previewModal").removeClass("is-active");
-    }
+<script>
+    (() => {
+        const form = document.getElementById("article_edit_form");
+        const modal = document.getElementById("previewModal");
 
-    $("#previewModal .modal-background").on("click", closePreviewModal);
-    $("#closePreviewModal").on("click", closePreviewModal);
-    $("#closePreviewModalBtn").on("click", closePreviewModal);
+        // Ask before leaving with unsaved changes: once anything is changed, or straight
+        // away if the form came back with errors.
+        let changed = form.querySelector(".notification.is-danger, .help.is-danger") !== null;
+        const markChanged = () => {
+            changed = true;
+        };
+        form.addEventListener("input", markChanged);
+        form.addEventListener("change", markChanged);
+        window.addEventListener("beforeunload", (event) => {
+            if (!changed) return;
+            event.preventDefault();
+            event.returnValue = "";
+        });
 
-    // Save changes from preview modal
-    $("#id_preview_save_changes").on("click", function (ev) {
-        ev.preventDefault();
-        closePreviewModal();
-        $("#id_save").trigger("click");
-    });
-  });
+        // Saving isn't leaving with unsaved changes; a second save within 3 seconds is
+        // ignored, as a double click.
+        let lastSubmit = 0;
+        form.addEventListener("submit", (event) => {
+            const now = Date.now();
+            if (now - lastSubmit < 3000) event.preventDefault();
+            lastSubmit = now;
+            changed = false;
+        });
 
-var confirmOnPageExit = function (e) {
-  if ($("#article_edit_form").data("changed")) {
-    e = e || window.event;
-    var message = "You have unsaved changes!";
-    // For IE6-8 and Firefox prior to version 4
-    if (e) {
-        e.returnValue = message;
-    }
-    // For Chrome, Safari, IE8+ and Opera 12+
-    return message;
-  } else {
-    // If the form hasn't been changed, don't display the pop-up
-    return;
-  }
-};
+        // The preview modal.
+        const close = () => modal.classList.remove("is-active");
+        modal.querySelector(".modal-background").addEventListener("click", close);
+        document.getElementById("closePreviewModal").addEventListener("click", close);
+        document.getElementById("closePreviewModalBtn").addEventListener("click", close);
+        document.getElementById("id_preview_save_changes").addEventListener("click", () => {
+            close();
+            document.getElementById("id_save").click();
+        });
+    })();
 </script>
 {% endaddtoblock %}
 {% endblock %}

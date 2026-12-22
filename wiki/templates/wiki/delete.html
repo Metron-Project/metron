@@ -62,7 +62,4 @@
             </form>
         {% endif %}
     {% endif %}
-    {% addtoblock "js" %}
-    <script>$('#id_revision').val('{{ article.current_revision.id|safe }}');</script>
-{% endaddtoblock %}
 {% endblock %}

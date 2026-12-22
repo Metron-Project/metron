@@ -17,14 +17,6 @@ class ImagePlugin(BasePlugin):
         "get_form_kwargs": (lambda a: {"instance": models.Image(article=a)}),
     }
 
-    class RenderMedia:
-        js = [
-            "wiki/colorbox/jquery.colorbox-min.js",
-            "wiki/js/images.js",
-        ]
-
-        css = {"screen": "wiki/colorbox/example1/colorbox.css"}
-
     urlpatterns = {
         "article": [
             re_path("^$", views.ImageView.as_view(), name="images_index"),
