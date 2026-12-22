@@ -2,6 +2,7 @@
 
 import warnings
 
+import pytest
 from django.core.paginator import UnorderedObjectListWarning
 from django.urls import reverse
 from rest_framework import status
@@ -162,3 +163,34 @@ def test_pull_list_list_no_unordered_object_list_warning(api_client, pull_list_u
         warnings.simplefilter("error", UnorderedObjectListWarning)
         resp = api_client.get(reverse("api:pull_list-list"))
     assert resp.status_code == status.HTTP_200_OK
+
+
+def test_add_series_non_integer_id_returns_400(api_client, pull_list_user, pull_list):
+    api_client.force_authenticate(user=pull_list_user)
+    resp = api_client.post(reverse("api:pull_list-add-series"), data={"series_id": "abc"})
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_remove_series_non_integer_id_returns_404(api_client, pull_list_user, pull_list):
+    api_client.force_authenticate(user=pull_list_user)
+    resp = api_client.delete("/api/pull_list/series/abc/remove/")
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+@pytest.mark.parametrize("param", ["store_date_after", "store_date_before"])
+def test_issues_action_invalid_store_date_returns_400(
+    api_client, pull_list_user, pull_list_with_series, param
+):
+    api_client.force_authenticate(user=pull_list_user)
+    resp = api_client.get(reverse("api:pull_list-issues"), {param: "garbage"})
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert param in resp.data
+
+
+def test_issues_action_empty_store_date_is_ignored(
+    api_client, pull_list_user, pull_list_with_series, pull_list_issue
+):
+    api_client.force_authenticate(user=pull_list_user)
+    resp = api_client.get(reverse("api:pull_list-issues"), {"store_date_after": ""})
+    assert resp.status_code == status.HTTP_200_OK
+    assert resp.data["count"] == 1

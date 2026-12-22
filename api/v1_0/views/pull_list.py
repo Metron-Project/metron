@@ -8,6 +8,7 @@ from rest_framework.response import Response
 
 from api.v1_0.serializers.pull_list import (
     PullListIssueSerializer,
+    PullListIssuesQuerySerializer,
     PullListReadSerializer,
     PullListSeriesSerializer,
 )
@@ -43,7 +44,7 @@ class PullListViewSet(
         pull_list = PullList.objects.for_user(request.user)
         queryset = pull_list.pull_list_series.select_related(
             "series__series_type", "series__publisher"
-        ).order_by("series__sort_name")
+        ).order_by("series__sort_name", "pk")
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = PullListSeriesSerializer(page, many=True, context={"request": request})
@@ -62,6 +63,12 @@ class PullListViewSet(
         if not series_id:
             return Response(
                 {"detail": "series_id is required."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        try:
+            series_id = int(series_id)
+        except TypeError, ValueError:
+            return Response(
+                {"detail": "series_id must be an integer."}, status=status.HTTP_400_BAD_REQUEST
             )
         try:
             series = Series.objects.get(pk=series_id)
@@ -108,10 +115,15 @@ class PullListViewSet(
         queryset = (
             Issue.objects.filter(series_id__in=series_ids)
             .select_related("series__series_type", "series__publisher")
-            .order_by("store_date", "series__sort_name", "number")
+            .order_by("store_date", "series__sort_name", "number", "pk")
         )
-        after = request.query_params.get("store_date_after")
-        before = request.query_params.get("store_date_before")
+        # Empty values are ignored, as before validation was added.
+        params = PullListIssuesQuerySerializer(
+            data={key: value for key, value in request.query_params.items() if value}
+        )
+        params.is_valid(raise_exception=True)
+        after = params.validated_data.get("store_date_after")
+        before = params.validated_data.get("store_date_before")
         if after:
             queryset = queryset.filter(store_date__gte=after)
         if before:
@@ -129,7 +141,7 @@ class PullListViewSet(
     @action(
         detail=False,
         methods=["delete"],
-        url_path=r"series/(?P<series_pk>[^/.]+)/remove",
+        url_path=r"series/(?P<series_pk>\d+)/remove",
     )
     def remove_series(self, request, series_pk=None):
         """Remove a series from the authenticated user's pull list."""

@@ -40,3 +40,10 @@ class PullListReadSerializer(serializers.ModelSerializer):
     class Meta:
         model = PullList
         fields = ("id", "series_count", "series_url", "modified")
+
+
+class PullListIssuesQuerySerializer(serializers.Serializer):
+    """Validates the issues action's optional store-date query parameters."""
+
+    store_date_after = serializers.DateField(required=False)
+    store_date_before = serializers.DateField(required=False)

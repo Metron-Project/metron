@@ -46,7 +46,7 @@ class WishListViewSet(
         wish_list = WishList.objects.for_user(request.user)
         queryset = wish_list.wish_list_items.select_related(
             "issue__series__series_type", "issue__series__publisher"
-        ).order_by("priority", "issue__series__sort_name")
+        ).order_by("priority", "issue__series__sort_name", "pk")
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = WishListItemListSerializer(page, many=True, context={"request": request})
@@ -91,7 +91,7 @@ class WishListViewSet(
     @action(
         detail=False,
         methods=["post"],
-        url_path=r"items/(?P<item_pk>[^/.]+)/acquire",
+        url_path=r"items/(?P<item_pk>\d+)/acquire",
     )
     def acquire_item(self, request, item_pk=None):
         """Mark a wish list item as acquired and create a collection item."""
@@ -128,7 +128,7 @@ class WishListViewSet(
     @action(
         detail=False,
         methods=["delete"],
-        url_path=r"items/(?P<item_pk>[^/.]+)/remove",
+        url_path=r"items/(?P<item_pk>\d+)/remove",
     )
     def remove_item(self, request, item_pk=None):
         """Remove an item from the authenticated user's wish list."""
