@@ -3,7 +3,6 @@
 import re
 
 import pytest
-from django.conf import settings
 from django.urls import reverse
 
 from wiki.models import URLPath
@@ -61,22 +60,28 @@ def test_messages_are_shown_once_with_the_sites_partial(root, logged_in):
     assert "data-auto-dismiss" in content
 
 
-def test_plugins_still_add_their_scripts_after_the_wikis(root, logged_in):
-    content = page(logged_in, "wiki:edit")
+@pytest.mark.parametrize("name", ["wiki:get", "wiki:history", "wiki:dir", "wiki:settings"])
+def test_wiki_pages_load_no_jquery(root, logged_in, name):
+    content = page(logged_in, name)
 
-    core = content.index("wiki/js/core.js")
-    editor = content.index("wiki/js/editor.js")
-    # jQuery and core.js come first: the scripts plugins add rely on them.
-    assert content.index("wiki/js/jquery-3.6.0.min.js") < core < editor
+    assert "jquery" not in content.lower()
+    assert "core.js" not in content
 
 
-def test_the_navbar_burger_is_toggled_once(root, logged_in):
+@pytest.mark.parametrize("name", ["wiki:edit", "wiki:create"])
+def test_the_editor_loads_jquery_before_markitup(root, logged_in, name):
+    # markItUp is a jQuery plugin: the only part of the wiki that needs it.
+    content = page(logged_in, name)
+
+    assert content.index("wiki/js/jquery-3.6.0.min.js") < content.index("jquery.markitup.js")
+
+
+def test_the_navbar_burger_toggles_itself(root, logged_in):
     content = page(logged_in, "wiki:get")
 
-    # The navbar toggles its own burger; core.js no longer does it a second time.
+    # Its own onclick: nothing else (core.js, once) toggles it a second time.
     assert "navbar-burger" in content
-    script = (settings.BASE_DIR / "wiki/static/wiki/js/core.js").read_text()
-    assert "navbar-burger" not in script
+    assert "core.js" not in content
 
 
 def test_a_preview_is_a_bare_page(root, logged_in):

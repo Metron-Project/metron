@@ -1,6 +1,10 @@
 {% load sekizai_tags static %}
+{% comment %}
+    The markItUp editor is a jQuery plugin: the only part of the wiki that needs jQuery,
+    loaded here, before it.
+{% endcomment %}
 {% addtoblock "js" %}
-<script src="{% static "wiki/js/editor.js" %}"></script>
+<script src="{% static "wiki/js/jquery-3.6.0.min.js" %}"></script>
 {% for js in editor.Media.js %}
     <script src="{% static js %}"></script>
 {% endfor %}
