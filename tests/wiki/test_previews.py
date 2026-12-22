@@ -137,9 +137,12 @@ def test_pages_with_previews_load_what_rendering_an_article_needs(
     client, article, page, monkeypatch
 ):
     # A preview loaded into the modal can't add its plugins' CSS and JavaScript itself.
+    # The URL is reversed first: the URLconf, if not loaded yet, would ask the fake plugin
+    # for URLs it hasn't got.
+    url = reverse(page, kwargs={"path": ""})
     monkeypatch.setitem(plugin_registry._cache, MediaPlugin, MediaPlugin())
 
-    content = client.get(reverse(page, kwargs={"path": ""})).content.decode()
+    content = client.get(url).content.decode()
 
     assert "wiki/test/render.js" in content
     assert "wiki/test/render.css" in content

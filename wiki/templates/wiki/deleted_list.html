@@ -25,13 +25,18 @@
                                 <span class="has-text-grey">{{ article.modified }}</span>
                             </td>
                             <td>
-                                <a href="{% url 'wiki:deleted' article_id=article.id %}?restore=1"
-                                   class="button is-success is-small">
-                                    <span class="icon">
-                                        <i class="fas fa-redo"></i>
-                                    </span>
-                                    <span>{% trans "Restore" %}</span>
-                                </a>
+                                <form method="post" action="{% url 'wiki:deleted' article_id=article.id %}">
+                                    {% csrf_token %}
+                                    <button type="submit"
+                                            name="restore"
+                                            value="1"
+                                            class="button is-success is-small">
+                                        <span class="icon">
+                                            <i class="fas fa-redo"></i>
+                                        </span>
+                                        <span>{% trans "Restore" %}</span>
+                                    </button>
+                                </form>
                             </td>
                         </tr>
                     {% endfor %}

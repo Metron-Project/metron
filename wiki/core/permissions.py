@@ -29,7 +29,9 @@ def can_read(article, user):  # noqa: PLR0911
         return False
     if user == article.owner:
         return True
-    if article.group_read and (article.group and user.groups.filter(id=article.group.id).exists()):
+    if article.group_read and (
+        article.group_id and user.groups.filter(id=article.group_id).exists()
+    ):
         return True
     return bool(article.can_moderate(user))
 
@@ -47,7 +49,7 @@ def can_write(article, user):  # noqa: PLR0911
     if user == article.owner:
         return True
     if article.group_write and (
-        article.group and user and user.groups.filter(id=article.group.id).exists()
+        article.group_id and user and user.groups.filter(id=article.group_id).exists()
     ):
         return True
     return bool(article.can_moderate(user))

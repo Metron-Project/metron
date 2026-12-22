@@ -2,7 +2,7 @@ from django.conf import settings as django_settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
-from django.db import models
+from django.db import models, transaction
 from django.db.models.fields import GenericIPAddressField as IPAddressField
 from django.db.models.signals import post_save, pre_delete, pre_save
 from django.urls import reverse
@@ -97,6 +97,17 @@ class Article(models.Model):
 
     def get_absolute_url(self):
         return reverse("wiki:get", kwargs=self.get_url_kwargs())
+
+    @transaction.atomic
+    def delete(self, *args, **kwargs):
+        """Delete the article, and its urlpaths, but not what's below them: that moves to
+        "lost and found" first (see ``rehome_children``).
+        """
+        # Circular: wiki.models.urlpath imports this module.
+        from wiki.models.urlpath import rehome_children  # noqa: PLC0415
+
+        rehome_children([self])
+        return super().delete(*args, **kwargs)
 
     # PERMISSIONS
     def can_read(self, user):
@@ -265,8 +276,9 @@ class Article(models.Model):
         cache.delete(self.get_cache_key())
 
     def get_url_kwargs(self):
-        urlpaths = self.urlpath_set.all()
-        if urlpaths.exists():
+        # Listed, not .exists() and then [0]: one query, or none if prefetched.
+        urlpaths = list(self.urlpath_set.all())
+        if urlpaths:
             return {"path": urlpaths[0].path}
         return {"article_id": self.id}
 

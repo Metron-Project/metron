@@ -46,7 +46,10 @@ class ImageView(ArticleMixin, ListView):
 
 
 class DeleteView(ArticleMixin, RedirectView):
+    """Mark an image deleted, or restore it: by POST only, so a link can't."""
+
     permanent = False
+    http_method_names = ["post"]
 
     @method_decorator(get_article(can_write=True, not_locked=True))
     def dispatch(self, request, article, *args, **kwargs):
@@ -117,7 +120,10 @@ class PurgeView(ArticleMixin, FormView):
 
 
 class RevisionChangeView(ArticleMixin, RedirectView):
+    """Switch an image to one of its revisions: by POST only, so a link can't."""
+
     permanent = False
+    http_method_names = ["post"]
 
     @method_decorator(get_article(can_write=True, not_locked=True))
     def dispatch(self, request, article, *args, **kwargs):

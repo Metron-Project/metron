@@ -11,11 +11,16 @@ from wiki.conf import settings
 from wiki.core.exceptions import NoRootURL
 
 
+def login_url_for(request):
+    """The login page's URL, coming back to ``request``'s page (and query) after."""
+    qs = request.META.get("QUERY_STRING", "")
+    qs = urlquote("?" + qs) if qs else ""
+    return settings.LOGIN_URL + "?next=" + request.path + qs
+
+
 def response_forbidden(request, article, urlpath, read_denied=False):
     if request.user.is_anonymous:
-        qs = request.META.get("QUERY_STRING", "")
-        qs = urlquote("?" + qs) if qs else ""
-        return redirect(settings.LOGIN_URL + "?next=" + request.path + qs)
+        return redirect(login_url_for(request))
     return HttpResponseForbidden(
         render_to_string(
             "wiki/permission_denied.html",
@@ -32,7 +37,7 @@ def response_forbidden(request, article, urlpath, read_denied=False):
 def which_article(path=None, article_id=None, **kwargs):
     # fetch by path
     if path is not None:
-        urlpath = models.URLPath.get_by_path(path, select_related=True)
+        urlpath = models.URLPath.get_by_path(path)
         if urlpath.article:
             # urlpath is already smart about prefetching items on article
             # (like current_revision), so we don't have to

@@ -1,12 +1,12 @@
 import logging
-import warnings
 
 from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.sites.models import Site
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.db.models.signals import post_save, pre_delete
+from django.db.models import Q
+from django.db.models.signals import post_save
 from django.urls import reverse
 from django.utils.translation import gettext, gettext_lazy as _
 from mptt.fields import TreeForeignKey
@@ -89,34 +89,51 @@ class URLPath(MPTTModel):
         related_name="moved_from",
     )
 
-    def __cached_ancestors(self):
+    @property
+    def cached_ancestors(self):
         """
-        This returns the ancestors of this urlpath. These ancestors are hopefully
-        cached from the article path lookup. Accessing a foreign key included in
-        add_selecte_related on one of these ancestors will not occur an additional
-        sql query, as they were retrieved with a select_related.
-
-        If the cached ancestors were not set explicitly, they will be retrieved from
-        the database.
+        This urlpath's ancestors, root first: set by whoever looked it up (e.g.
+        ``get_by_path``) when it can, so they cost no query, otherwise read from the
+        database once, with ``select_related_common``, and kept.
         """
-        # "not self.pk": HACK needed till PR#591 is included in all supported django-mptt
-        #   versions. Prevent accessing a deleted URLPath when deleting it from the admin
-        #   interface.
-        if not self.pk or not self.get_ancestors().exists():
-            self._cached_ancestors = []
         if not hasattr(self, "_cached_ancestors"):
-            self._cached_ancestors = list(self.get_ancestors().select_related_common())
-
+            # An unsaved (or just deleted, as from the admin) urlpath has no tree to ask,
+            # and a root has no ancestors: neither needs a query.
+            if not self.pk or self.is_root_node():
+                self._cached_ancestors = []
+            else:
+                self._cached_ancestors = list(self.get_ancestors().select_related_common())
         return self._cached_ancestors
 
-    def __cached_ancestors_setter(self, ancestors):
+    @cached_ancestors.setter
+    def cached_ancestors(self, ancestors):
         self._cached_ancestors = ancestors
-
-    # Python 2.5 compatible property constructor
-    cached_ancestors = property(__cached_ancestors, __cached_ancestors_setter)
 
     def set_cached_ancestors_from_parent(self, parent):
         self.cached_ancestors = [*parent.cached_ancestors, parent]
+
+    @classmethod
+    def cache_ancestors(cls, urlpaths):
+        """Give each of ``urlpaths`` its ancestors, all read in one query, so a list of
+        them (e.g. search results) can show their paths without a query for each.
+        """
+        pending = [urlpath for urlpath in urlpaths if not hasattr(urlpath, "_cached_ancestors")]
+        below_root = [urlpath for urlpath in pending if urlpath.parent_id is not None]
+        ancestors = []
+        if below_root:
+            around = Q()
+            for urlpath in below_root:
+                around |= Q(tree_id=urlpath.tree_id, lft__lt=urlpath.lft, rght__gt=urlpath.rght)
+            # In tree order, so each one's ancestors come root first.
+            ancestors = list(cls.objects.filter(around).select_related_common())
+        for urlpath in pending:
+            urlpath.cached_ancestors = [
+                ancestor
+                for ancestor in ancestors
+                if ancestor.tree_id == urlpath.tree_id
+                and ancestor.lft < urlpath.lft
+                and ancestor.rght > urlpath.rght
+            ]
 
     @property
     def path(self):
@@ -199,37 +216,23 @@ class URLPath(MPTTModel):
             raise ValidationError(_("There is already a root node on %s") % self.site)
 
     @classmethod
-    def get_by_path(cls, path, select_related=False):
+    def get_by_path(cls, path):
         """
         Strategy: Don't handle all kinds of weird cases. Be strict.
         Accepts paths both starting with and without '/'
+
+        Each urlpath on the way is looked up from its parent, so each knows its
+        ancestors without another query.
         """
-
-        # TODO: Save paths directly in the model for constant time lookups?
-
-        # Or: Save the parents in a lazy property because the parents are
-        # always fetched anyways so it's fine to fetch them here.
-        path = path.lstrip("/")
-        path = path.rstrip("/")
-
-        # Root page requested
-        if not path:
-            return cls.root()
-
-        slugs = path.split("/")
-        level = 1
+        lookup = "slug" if settings.URL_CASE_SENSITIVE else "slug__iexact"
         parent = cls.root()
-        for slug in slugs:
-            if settings.URL_CASE_SENSITIVE:
-                child = parent.get_children().select_related_common().get(slug=slug)
-                child.cached_ancestors = [*parent.cached_ancestors, parent]
-                parent = child
-            else:
-                child = parent.get_children().select_related_common().get(slug__iexact=slug)
-                child.cached_ancestors = [*parent.cached_ancestors, parent]
-                parent = child
-            level += 1
-
+        path = path.strip("/")
+        if not path:
+            return parent
+        for slug in path.split("/"):
+            child = parent.get_children().select_related_common().get(**{lookup: slug})
+            child.set_cached_ancestors_from_parent(parent)
+            parent = child
         return parent
 
     def get_absolute_url(self):
@@ -328,19 +331,6 @@ class URLPath(MPTTModel):
             },
         )
 
-    @classmethod
-    def create_article(cls, *args, **kwargs):
-        warnings.warn(
-            "Pending removal: URLPath.create_article renamed to create_urlpath",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return cls.create_urlpath(*args, **kwargs)
-
-    def get_ordered_children(self):
-        """Return an ordered list of all chilren"""
-        return self.children.order_by("slug")
-
 
 ######################################################
 # SIGNAL HANDLERS
@@ -358,65 +348,95 @@ def on_article_relation_save(**kwargs):
 post_save.connect(on_article_relation_save, ArticleForObject)
 
 
-class Namespace:
-    # An instance of Namespace simulates "nonlocal variable_name" declaration
-    # in any nested function, that is possible in Python 3. It allows assigning
-    # to non local variable without rebinding it local. See PEP 3104.
-    pass
+def lost_and_found(site, root):
+    """The "lost and found" page, made if there is none yet: where deleting an article
+    moves its children.
+    """
+    try:
+        return URLPath.objects.get(slug=settings.LOST_AND_FOUND_SLUG, parent=root, site=site)
+    except URLPath.DoesNotExist:
+        article = Article(
+            group_read=True,
+            group_write=False,
+            other_read=False,
+            other_write=False,
+        )
+        article.add_revision(
+            ArticleRevision(
+                content=_(
+                    "Articles who lost their parents\n"
+                    "===============================\n\n"
+                    "The children of this article have had their parents deleted."
+                    " You should probably find a new home for them."
+                ),
+                title=_("Lost and found"),
+            )
+        )
+        found = URLPath.objects.create(
+            slug=settings.LOST_AND_FOUND_SLUG, parent=root, site=site, article=article
+        )
+        article.add_object_relation(found)
+        return found
 
 
-def on_article_delete(instance, *args, **kwargs):
-    # If an article is deleted, then throw out its URLPaths
-    # But move all descendants to a lost-and-found node.
+def free_slug(child, target):
+    """A slug ``child`` can have under ``target``: its own, or, if one of ``target``'s
+    children has that, ``slug-1``, ``slug-2``... (cut to fit), whichever neither
+    ``target`` nor ``child``'s own parent has yet. Compared as URLs are looked up:
+    ignoring case unless they're case-sensitive.
+    """
+
+    def fold(slug):
+        return slug if settings.URL_CASE_SENSITIVE else slug.lower()
+
+    def slugs_below(parent_id, exclude=None):
+        slugs = URLPath.objects.filter(parent_id=parent_id).exclude(pk=exclude)
+        return {fold(slug) for slug in slugs.values_list("slug", flat=True)}
+
+    at_target = slugs_below(target.pk)
+    if fold(child.slug) not in at_target:
+        return child.slug
+    # Renamed before it moves, so the name must be free where it is now too.
+    taken = at_target | slugs_below(child.parent_id, exclude=child.pk)
+    number = 0
+    candidate = child.slug
+    while fold(candidate) in taken:
+        number += 1
+        suffix = f"-{number}"
+        candidate = child.slug[: URLPath.SLUG_MAX_LENGTH - len(suffix)] + suffix
+    return candidate
+
+
+def rehome_children(articles):
+    """Move the children of ``articles``' urlpaths, with all below them, to "lost and
+    found" (made the first time it's needed), or, if lost and found is among them, all
+    to the root. The root's are left: deleting it deletes the wiki. A child whose slug
+    is taken where it goes gets a free one (see ``free_slug``).
+
+    Called before ``articles`` are deleted, not from ``pre_delete``: by then, Django has
+    collected everything below their urlpaths to be deleted with them, by cascade.
+    """
     site = Site.objects.get_current()
-
-    # Get the Lost-and-found path or create a new one
-    # Only create the lost-and-found article if it's necessary and such
-    # that the lost-and-found article can be deleted without being recreated!
-    ns = Namespace()  # nonlocal namespace backported to Python 2.x
-    ns.lost_and_found = None
-
-    def get_lost_and_found():
-        if ns.lost_and_found:
-            return ns.lost_and_found
-        try:
-            ns.lost_and_found = URLPath.objects.get(
-                slug=settings.LOST_AND_FOUND_SLUG,
-                parent=URLPath.root(),
-                site=site,
-            )
-        except URLPath.DoesNotExist:
-            article = Article(
-                group_read=True,
-                group_write=False,
-                other_read=False,
-                other_write=False,
-            )
-            article.add_revision(
-                ArticleRevision(
-                    content=_(
-                        "Articles who lost their parents\n"
-                        "===============================\n\n"
-                        "The children of this article have had their parents deleted."
-                        " You should probably find a new home for them."
-                    ),
-                    title=_("Lost and found"),
-                )
-            )
-            ns.lost_and_found = URLPath.objects.create(
-                slug=settings.LOST_AND_FOUND_SLUG,
-                parent=URLPath.root(),
-                site=site,
-                article=article,
-            )
-            article.add_object_relation(ns.lost_and_found)
-        return ns.lost_and_found
-
-    for urlpath in URLPath.objects.filter(articles__article=instance, site=site):
-        # Delete the children
-        for child in urlpath.get_children():
-            child.move_to(get_lost_and_found())
-        # ...and finally delete the path itself
-
-
-pre_delete.connect(on_article_delete, Article)
+    article_pks = {article.pk for article in articles}
+    pks = list(
+        URLPath.objects.filter(article__in=article_pks, site=site, parent__isnull=False)
+        .order_by()
+        .values_list("pk", flat=True)
+    )
+    if not pks:
+        return
+    # Decided once, before anything moves: so it doesn't matter which comes first.
+    found = URLPath.objects.filter(
+        slug=settings.LOST_AND_FOUND_SLUG, parent=URLPath.root(), site=site
+    ).first()
+    to_root = found is not None and found.article_id in article_pks
+    for pk in pks:
+        while child := URLPath.objects.filter(parent_id=pk).first():
+            # Each move shifts the tree's positions: both ends are read fresh for it.
+            root = URLPath.root()
+            target = root if to_root else lost_and_found(site, root)
+            slug = free_slug(child, target)
+            if slug != child.slug:
+                URLPath.objects.filter(pk=child.pk).update(slug=slug)
+                child.slug = slug
+            child.move_to(target, "last-child")

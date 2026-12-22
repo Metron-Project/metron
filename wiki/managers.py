@@ -1,7 +1,14 @@
-from django.db import models
-from django.db.models import Count, Q
-from django.db.models.query import EmptyQuerySet, QuerySet
+from django.db import models, transaction
+from django.db.models import Exists, OuterRef, Q
+from django.db.models.query import QuerySet
 from mptt.managers import TreeManager
+
+
+def in_group(user, group_field):
+    """Whether ``user`` is in the group the row's ``group_field`` names: a subquery, so
+    the filter needs no join through the group's members, and no GROUP BY to undo it.
+    """
+    return Exists(user.groups.filter(pk=OuterRef(group_field)))
 
 
 class ArticleQuerySet(QuerySet):
@@ -14,8 +21,8 @@ class ArticleQuerySet(QuerySet):
             q = self.filter(other_read=True)
         else:
             q = self.filter(
-                Q(other_read=True) | Q(owner=user) | (Q(group__user=user) & Q(group_read=True))
-            ).annotate(Count("id"))
+                Q(other_read=True) | Q(owner=user) | (Q(group_read=True) & in_group(user, "group"))
+            )
         return q
 
     def can_write(self, user):
@@ -27,26 +34,30 @@ class ArticleQuerySet(QuerySet):
             q = self.filter(other_write=True)
         else:
             q = self.filter(
-                Q(other_write=True) | Q(owner=user) | (Q(group__user=user) & Q(group_write=True))
+                Q(other_write=True)
+                | Q(owner=user)
+                | (Q(group_write=True) & in_group(user, "group"))
             )
         return q
 
     def active(self):
         return self.filter(current_revision__deleted=False)
 
+    def delete(self):
+        """Delete the articles, as ``Article.delete`` does one: what's below their
+        urlpaths moves to "lost and found" first. (The admin's bulk delete comes here.)
+        """
+        # Circular: wiki.models.urlpath imports the models, which import this module.
+        from wiki.models.urlpath import rehome_children  # noqa: PLC0415
 
-class ArticleEmptyQuerySet(EmptyQuerySet):
-    def can_read(self, user):
-        return self
-
-    def can_write(self, user):
-        return self
-
-    def active(self):
-        return self
+        with transaction.atomic():
+            rehome_children(list(self))
+            return super().delete()
 
 
-class ArticleFkQuerySetMixin:
+class ArticleFkQuerySet(QuerySet):
+    """The same filters as ``ArticleQuerySet``, for objects with an ``article``."""
+
     def can_read(self, user):
         """Filter objects so only the ones with a user's reading access
         are included"""
@@ -55,12 +66,11 @@ class ArticleFkQuerySetMixin:
         if user.is_anonymous:
             q = self.filter(article__other_read=True)
         else:
-            # https://github.com/django-wiki/django-wiki/issues/67
             q = self.filter(
                 Q(article__other_read=True)
                 | Q(article__owner=user)
-                | (Q(article__group__user=user) & Q(article__group_read=True))
-            ).annotate(Count("id"))
+                | (Q(article__group_read=True) & in_group(user, "article__group"))
+            )
         return q
 
     def can_write(self, user):
@@ -71,80 +81,18 @@ class ArticleFkQuerySetMixin:
         if user.is_anonymous:
             q = self.filter(article__other_write=True)
         else:
-            # https://github.com/django-wiki/django-wiki/issues/67
             q = self.filter(
                 Q(article__other_write=True)
                 | Q(article__owner=user)
-                | (Q(article__group__user=user) & Q(article__group_write=True))
-            ).annotate(Count("id"))
+                | (Q(article__group_write=True) & in_group(user, "article__group"))
+            )
         return q
 
     def active(self):
         return self.filter(article__current_revision__deleted=False)
 
 
-class ArticleFkEmptyQuerySetMixin:
-    def can_read(self, user):
-        return self
-
-    def can_write(self, user):
-        return self
-
-    def active(self):
-        return self
-
-
-class ArticleFkQuerySet(ArticleFkQuerySetMixin, QuerySet):
-    pass
-
-
-class ArticleFkEmptyQuerySet(ArticleFkEmptyQuerySetMixin, EmptyQuerySet):
-    pass
-
-
-class ArticleManager(models.Manager):
-    def get_empty_query_set(self):
-        return self.get_queryset().none()
-
-    def get_queryset(self):
-        return ArticleQuerySet(self.model, using=self._db)
-
-    def active(self):
-        return self.get_queryset().active()
-
-    def can_read(self, user):
-        return self.get_queryset().can_read(user)
-
-    def can_write(self, user):
-        return self.get_queryset().can_write(user)
-
-
-class ArticleFkManager(models.Manager):
-    def get_empty_query_set(self):
-        return self.get_queryset().none()
-
-    def get_queryset(self):
-        return ArticleFkQuerySet(self.model, using=self._db)
-
-    def active(self):
-        return self.get_queryset().active()
-
-    def can_read(self, user):
-        return self.get_queryset().can_read(user)
-
-    def can_write(self, user):
-        return self.get_queryset().can_write(user)
-
-
-class URLPathEmptyQuerySet(EmptyQuerySet, ArticleFkEmptyQuerySetMixin):
-    def select_related_common(self):
-        return self
-
-    def default_order(self):
-        return self
-
-
-class URLPathQuerySet(QuerySet, ArticleFkQuerySetMixin):
+class URLPathQuerySet(ArticleFkQuerySet):
     def select_related_common(self):
         return self.select_related("parent", "article__current_revision", "article__owner")
 
@@ -153,24 +101,7 @@ class URLPathQuerySet(QuerySet, ArticleFkQuerySetMixin):
         return self.order_by("article__current_revision__title")
 
 
-class URLPathManager(TreeManager):
-    def get_empty_query_set(self):
-        return self.get_queryset().none()
-
-    def get_queryset(self):
-        """Return a QuerySet with the same ordering as the TreeManager."""
-        return URLPathQuerySet(self.model, using=self._db).order_by(
-            self.tree_id_attr, self.left_attr
-        )
-
-    def select_related_common(self):
-        return self.get_queryset().common_select_related()
-
-    def active(self):
-        return self.get_queryset().active()
-
-    def can_read(self, user):
-        return self.get_queryset().can_read(user)
-
-    def can_write(self, user):
-        return self.get_queryset().can_write(user)
+ArticleManager = models.Manager.from_queryset(ArticleQuerySet)
+ArticleFkManager = models.Manager.from_queryset(ArticleFkQuerySet)
+# TreeManager keeps the tree order (tree id, then left) on every queryset it makes.
+URLPathManager = TreeManager.from_queryset(URLPathQuerySet)

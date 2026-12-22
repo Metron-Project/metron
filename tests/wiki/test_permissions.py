@@ -1,10 +1,10 @@
 """Tests for wiki permission logic (wiki/core/permissions.py)."""
 
 import pytest
-from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth.models import AnonymousUser, Group
 
 from wiki.core import permissions
-from wiki.models import Article, ArticleRevision
+from wiki.models import Article, ArticleRevision, URLPath
 
 pytestmark = pytest.mark.django_db
 
@@ -191,3 +191,58 @@ class TestCanChangePermissions:
     def test_assign_user_can_change_permissions(self, owner_article, wiki_assign_user):
         """Users with wiki.assign can change permissions."""
         assert permissions.can_change_permissions(owner_article, wiki_assign_user) is True
+
+
+# Access through the article's group
+
+
+@pytest.fixture
+def group_article(wiki_root, wiki_user, create_user):
+    group = Group.objects.create(name="wiki-writers")
+    wiki_user.groups.add(group)
+    # Another member, so the group has several: each user still gets the article once.
+    create_user(username="second_member").groups.add(group)
+    return URLPath.create_urlpath(
+        wiki_root,
+        "group-page",
+        title="Group page",
+        article_kwargs={
+            "group": group,
+            "group_read": True,
+            "group_write": True,
+            "other_read": False,
+            "other_write": False,
+        },
+    )
+
+
+def test_a_group_member_reads_and_writes_the_groups_article_once(wiki_user, group_article):
+    article = group_article.article
+
+    assert list(Article.objects.can_read(wiki_user).filter(pk=article.pk)) == [article]
+    assert list(Article.objects.can_write(wiki_user).filter(pk=article.pk)) == [article]
+    assert list(URLPath.objects.can_read(wiki_user).filter(pk=group_article.pk)) == [group_article]
+    assert list(URLPath.objects.can_write(wiki_user).filter(pk=group_article.pk)) == [group_article]
+    assert article.can_read(wiki_user)
+    assert article.can_write(wiki_user)
+
+
+def test_a_non_member_cannot_reach_the_groups_article(group_article, create_user):
+    outsider = create_user(username="outsider")
+    article = group_article.article
+
+    assert not Article.objects.can_read(outsider).filter(pk=article.pk).exists()
+    assert not Article.objects.can_write(outsider).filter(pk=article.pk).exists()
+    assert not URLPath.objects.can_read(outsider).filter(pk=group_article.pk).exists()
+    assert not article.can_read(outsider)
+    assert not article.can_write(outsider)
+
+
+def test_group_access_needs_the_groups_permission(wiki_user, group_article):
+    article = group_article.article
+    article.group_write = False
+    article.save()
+
+    assert Article.objects.can_read(wiki_user).filter(pk=article.pk).exists()
+    assert not Article.objects.can_write(wiki_user).filter(pk=article.pk).exists()
+    assert not article.can_write(wiki_user)

@@ -1,4 +1,7 @@
-"""What the wiki no longer has: its own accounts and the links plugin."""
+"""What the wiki no longer has: its own accounts, the links plugin, and the plugins it never
+installed."""
+
+import importlib
 
 import pytest
 from django.core.management import CommandError, call_command
@@ -18,6 +21,13 @@ def test_the_wiki_has_no_accounts_of_its_own(name):
 
 def test_the_links_plugin_is_gone():
     assert not any(plugin.slug == "links" for plugin in registry.get_plugins().values())
+
+
+@pytest.mark.parametrize("plugin", ["editsection", "globalhistory", "help", "pymdown", "redlinks"])
+def test_the_plugins_never_installed_are_gone(plugin):
+    # None was in INSTALLED_APPS, so none ever ran.
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module(f"wiki.plugins.{plugin}")
 
 
 def test_the_anonymous_notice_links_to_the_sites_own_accounts():
