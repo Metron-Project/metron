@@ -89,31 +89,25 @@ class URLPath(MPTTModel):
         related_name="moved_from",
     )
 
-    def __cached_ancestors(self):
+    @property
+    def cached_ancestors(self):
         """
-        This returns the ancestors of this urlpath. These ancestors are hopefully
-        cached from the article path lookup. Accessing a foreign key included in
-        add_selecte_related on one of these ancestors will not occur an additional
-        sql query, as they were retrieved with a select_related.
-
-        If the cached ancestors were not set explicitly, they will be retrieved from
-        the database.
+        This urlpath's ancestors, root first: set by whoever looked it up (e.g.
+        ``get_by_path``) when it can, so they cost no query, otherwise read from the
+        database once, with ``select_related_common``, and kept.
         """
-        # "not self.pk": HACK needed till PR#591 is included in all supported django-mptt
-        #   versions. Prevent accessing a deleted URLPath when deleting it from the admin
-        #   interface.
-        if not self.pk or not self.get_ancestors().exists():
-            self._cached_ancestors = []
         if not hasattr(self, "_cached_ancestors"):
-            self._cached_ancestors = list(self.get_ancestors().select_related_common())
-
+            # An unsaved (or just deleted, as from the admin) urlpath has no tree to ask,
+            # and a root has no ancestors: neither needs a query.
+            if not self.pk or self.is_root_node():
+                self._cached_ancestors = []
+            else:
+                self._cached_ancestors = list(self.get_ancestors().select_related_common())
         return self._cached_ancestors
 
-    def __cached_ancestors_setter(self, ancestors):
+    @cached_ancestors.setter
+    def cached_ancestors(self, ancestors):
         self._cached_ancestors = ancestors
-
-    # Python 2.5 compatible property constructor
-    cached_ancestors = property(__cached_ancestors, __cached_ancestors_setter)
 
     def set_cached_ancestors_from_parent(self, parent):
         self.cached_ancestors = [*parent.cached_ancestors, parent]

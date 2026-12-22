@@ -1,11 +1,7 @@
-import logging
-
 from django.views.generic.base import TemplateResponseMixin
 
 from wiki.conf import settings
 from wiki.core.plugins import registry
-
-log = logging.getLogger(__name__)
 
 
 class ArticleMixin(TemplateResponseMixin):
@@ -18,20 +14,35 @@ class ArticleMixin(TemplateResponseMixin):
         self.article = article
         self.children_slice = []
         if settings.SHOW_MAX_CHILDREN > 0:
-            try:
-                for child in self.article.get_children(
-                    max_num=settings.SHOW_MAX_CHILDREN + 1,
-                    articles__article__current_revision__deleted=False,
-                    user_can_read=request.user,
-                ):
-                    self.children_slice.append(child)
-            except AttributeError as e:
-                log.error(
-                    "Attribute error most likely caused by wrong MPTT version. Use 0.5.3+.\n\n%s",
-                    str(e),
-                )
-                raise
+            self.children_slice = self.get_children_slice(
+                request.user, settings.SHOW_MAX_CHILDREN + 1
+            )
         return super().dispatch(request, *args, **kwargs)
+
+    def get_children_slice(self, user, max_num):
+        """Up to ``max_num`` of the article's children ``user`` may read and that aren't
+        deleted, by title: in a fixed number of queries, however many there are.
+        """
+        if self.urlpath is None:
+            # An article without a URL path can only have children through another tree.
+            return list(
+                self.article.get_children(
+                    max_num=max_num,
+                    articles__article__current_revision__deleted=False,
+                    user_can_read=user,
+                )
+            )
+        children = list(
+            self.urlpath.get_children()
+            .can_read(user)
+            .active()
+            .select_related_common()
+            .order_by("article__current_revision__title")[:max_num]
+        )
+        # Their paths then need no query for their ancestors.
+        for child in children:
+            child.set_cached_ancestors_from_parent(self.urlpath)
+        return children
 
     def get_context_data(self, **kwargs):
         kwargs["urlpath"] = self.urlpath
