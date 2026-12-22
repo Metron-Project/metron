@@ -606,3 +606,48 @@ def test_a_change_after_it_is_read_is_a_new_notification(
     [new] = unread(author)
     assert new.pk != first.pk
     assert new.data["count"] == 1
+
+
+# Third review.
+
+
+def test_hidden_while_a_page_above_it_is_deleted(root, author, editor, create_user, on_commit):
+    section = URLPath.create_urlpath(root, "section", title="Section", content="x")
+    page = URLPath.create_urlpath(section, "page", title="Page", content="x").article
+    watcher = create_user(username="watcher")
+    services.watch(watcher, page)
+    add_revision(page, editor)
+    assert visible(watcher).count() == 1
+
+    # Deleting the section hides the page (the wiki shows the section's deleted page).
+    add_revision(section.article, author, deleted=True)
+    assert not visible(watcher).exists()
+    assert not unread(watcher).exists()
+
+    # Restoring it shows the notification again, still unread.
+    add_revision(section.article, author, deleted=False)
+    assert unread(watcher).count() == 1
+
+
+def test_a_file_cannot_be_switched_to_another_files_revision(
+    article, author, editor, client_for, on_commit
+):
+    notes = attach(article, editor, name="notes.txt")
+    other = attach(article, editor, name="other.txt")
+    Notification.objects.all().delete()
+
+    response = client_for(editor).post(
+        reverse(
+            "wiki:attachments_revision_change",
+            kwargs={
+                "article_id": article.pk,
+                "attachment_id": notes.pk,
+                "revision_id": other.current_revision.pk,
+            },
+        )
+    )
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    notes.refresh_from_db()
+    assert notes.current_revision.attachment_id == notes.pk
+    assert not told(author)

@@ -264,7 +264,7 @@ class AttachmentChangeRevisionView(ArticleMixin, View):
         self.revision = get_object_or_404(
             models.AttachmentRevision,
             id=revision_id,
-            attachment__articles=article,
+            attachment=self.attachment,
         )
         return super().dispatch(request, article, *args, **kwargs)
 

@@ -8,14 +8,14 @@ so a burst of edits doesn't flood their notifications. Opening the article reads
 
 from django.contrib.contenttypes.models import ContentType
 from django.db import models, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _, gettext_lazy, ngettext
 
 from notifications import registry, services
 from notifications.models import Notification
-from wiki.models import Article
+from wiki.models import Article, URLPath
 from wiki.plugins.watch.models import ArticleWatch
 
 KIND = "wiki.article"
@@ -93,10 +93,24 @@ class WikiArticleKind(registry.NotificationKind):
         """Those about an article ``user`` may still read: as ``Article.can_read`` has it,
         a deleted article only if they may delete it (write to it), which the article
         queryset's ``can_read`` leaves out.
+
+        Not one under a deleted page, for anyone: the wiki shows that page's "deleted"
+        page instead of it, so it can't be opened, nor its notification read. They come
+        back, unread, if the page is restored.
         """
-        readable = Article.objects.can_read(user).filter(
-            Q(current_revision__deleted=False)
-            | Q(pk__in=Article.objects.can_write(user).values("pk"))
+        deleted_ancestor = URLPath.objects.filter(
+            tree_id=OuterRef("urlpath__tree_id"),
+            lft__lt=OuterRef("urlpath__lft"),
+            rght__gt=OuterRef("urlpath__rght"),
+            article__current_revision__deleted=True,
+        )
+        readable = (
+            Article.objects.can_read(user)
+            .filter(
+                Q(current_revision__deleted=False)
+                | Q(pk__in=Article.objects.can_write(user).values("pk"))
+            )
+            .exclude(Exists(deleted_ancestor))
         )
         return Q(
             content_type=ContentType.objects.get_for_model(Article),
