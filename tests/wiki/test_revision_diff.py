@@ -1,5 +1,6 @@
 """A revision's changes: worked out on the server, loaded into the history page with HTMX."""
 
+from html.parser import HTMLParser
 from http import HTTPStatus
 
 import pytest
@@ -128,3 +129,48 @@ def test_the_history_page_loads_changes_when_a_revision_is_opened(client, create
     # The scripts that fetched and drew the changes are gone.
     assert "diff.js" not in content
     assert "diffview.js" not in content
+
+
+class FormRadios(HTMLParser):
+    """Counts the revision radio buttons inside and outside the page's form."""
+
+    VOID = {"input", "br", "img", "hr", "meta", "link", "source", "wbr"}
+
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.inside = self.outside = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "input" and attrs.get("name") == "revision_id":
+            if "form" in self.stack:
+                self.inside += 1
+            else:
+                self.outside += 1
+        if tag not in self.VOID:
+            self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if tag in self.VOID:
+            return
+        # Close up to the matching tag, as a browser does with a stray end tag.
+        if tag in self.stack:
+            while self.stack.pop() != tag:
+                pass
+
+
+def test_every_revision_is_inside_the_history_form(client, create_user, article, revision):
+    # A stray end tag in the revision loop closed the form after the first revisions, so
+    # the older ones' radio buttons were outside it, out of reach of Merge and Switch.
+    client.force_login(create_user(is_superuser=True))
+    for content in ("third\n", "fourth\n"):
+        later = ArticleRevision()
+        later.inherit_predecessor(article)
+        later.content = content
+        article.add_revision(later)
+
+    parser = FormRadios()
+    parser.feed(client.get(reverse("wiki:history", kwargs={"path": ""})).content.decode())
+
+    assert (parser.inside, parser.outside) == (4, 0)
