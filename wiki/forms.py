@@ -10,8 +10,6 @@ __all__ = [
     "SelectWidgetBootstrap",
     "SpamProtectionMixin",
     "TextInputPrepend",
-    "UserCreationForm",
-    "UserUpdateForm",
     "WikiSlugField",
 ]
 
@@ -35,7 +33,6 @@ from wiki.core import permissions
 from wiki.core.diff import simple_merge
 from wiki.core.plugins.base import PluginSettingsFormMixin
 from wiki.editors import get_editor
-from wiki.forms_account_handling import UserCreationForm, UserUpdateForm
 
 validate_slug_numbers = RegexValidator(
     r"^[0-9]+$",

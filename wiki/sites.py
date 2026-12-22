@@ -3,7 +3,6 @@ from django.urls import include, re_path
 from django.utils.functional import LazyObject
 from django.utils.module_loading import import_string
 
-from wiki.conf import settings
 from wiki.core.plugins import registry
 
 
@@ -18,7 +17,7 @@ class WikiSite:
     """
 
     def __init__(self, name="wiki"):
-        from wiki.views import accounts, article, deleted_list  # noqa: PLC0415
+        from wiki.views import article, deleted_list  # noqa: PLC0415
 
         self.name = name
 
@@ -57,10 +56,6 @@ class WikiSite:
         self.article_diff_view = getattr(self, "article_diff_view", article.DiffView.as_view())
 
         # account views
-        self.signup_view = getattr(self, "signup_view", accounts.Signup.as_view())
-        self.login_view = getattr(self, "login_view", accounts.Login.as_view())
-        self.logout_view = getattr(self, "logout_view", accounts.Logout.as_view())
-        self.profile_update_view = getattr(self, "profile_update_view", accounts.Update.as_view())
 
         # deleted list view
         self.deleted_list_view = getattr(
@@ -69,7 +64,6 @@ class WikiSite:
 
     def get_urls(self):
         urlpatterns = self.get_root_urls()
-        urlpatterns += self.get_accounts_urls()
         urlpatterns += self.get_deleted_list_urls()
         urlpatterns += self.get_revision_urls()
         urlpatterns += self.get_article_urls()
@@ -101,22 +95,6 @@ class WikiSite:
         return [
             re_path("^_admin/$", self.deleted_list_view, name="deleted_list"),
         ]
-
-    def get_accounts_urls(self):
-        if settings.ACCOUNT_HANDLING:
-            urlpatterns = [
-                re_path(r"^_accounts/sign-up/$", self.signup_view, name="signup"),
-                re_path(r"^_accounts/logout/$", self.logout_view, name="logout"),
-                re_path(r"^_accounts/login/$", self.login_view, name="login"),
-                re_path(
-                    r"^_accounts/settings/$",
-                    self.profile_update_view,
-                    name="profile_update",
-                ),
-            ]
-        else:
-            urlpatterns = []
-        return urlpatterns
 
     def get_revision_urls(self):
         urlpatterns = [

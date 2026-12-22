@@ -6,7 +6,7 @@ from django.utils.module_loading import import_string
 from wiki import sites
 from wiki.conf import settings
 from wiki.core.plugins import registry
-from wiki.views import accounts, article, deleted_list
+from wiki.views import article, deleted_list
 
 urlpatterns = [
     re_path(r"^", sites.site.urls),
@@ -41,18 +41,11 @@ class WikiURLPatterns:
     search_view_class = article.SearchView
     article_diff_view_class = article.DiffView
 
-    # account views
-    signup_view_class = accounts.Signup
-    login_view_class = accounts.Login
-    logout_view_class = accounts.Logout
-    profile_update_view_class = accounts.Update
-
     # deleted list view
     deleted_list_view_class = deleted_list.DeletedListView
 
     def get_urls(self):
         urlpatterns = self.get_root_urls()
-        urlpatterns += self.get_accounts_urls()
         urlpatterns += self.get_deleted_list_urls()
         urlpatterns += self.get_revision_urls()
         urlpatterns += self.get_article_urls()
@@ -97,34 +90,6 @@ class WikiURLPatterns:
                 name="deleted_list",
             ),
         ]
-
-    def get_accounts_urls(self):
-        if settings.ACCOUNT_HANDLING:
-            urlpatterns = [
-                re_path(
-                    r"^_accounts/sign-up/$",
-                    self.signup_view_class.as_view(),
-                    name="signup",
-                ),
-                re_path(
-                    r"^_accounts/logout/$",
-                    self.logout_view_class.as_view(),
-                    name="logout",
-                ),
-                re_path(
-                    r"^_accounts/login/$",
-                    self.login_view_class.as_view(),
-                    name="login",
-                ),
-                re_path(
-                    r"^_accounts/settings/$",
-                    self.profile_update_view_class.as_view(),
-                    name="profile_update",
-                ),
-            ]
-        else:
-            urlpatterns = []
-        return urlpatterns
 
     def get_revision_urls(self):
         return [

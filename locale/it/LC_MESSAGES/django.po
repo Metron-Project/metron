@@ -9281,10 +9281,6 @@ msgstr "Filtra..."
 msgid "Search..."
 msgstr "Cerca..."
 
-#: wiki/forms_account_handling.py
-msgid "Passwords don't match"
-msgstr "Le password non corrispondono"
-
 #: wiki/models/article.py wiki/models/pluginbase.py
 #: wiki/plugins/attachments/models.py
 msgid "current revision"
@@ -10537,18 +10533,6 @@ msgstr "Macro PyMdown"
 msgid "Wiki red links"
 msgstr "Link rossi del wiki"
 
-#: wiki/templates/wiki/accounts/login.html
-msgid "Please log in"
-msgstr "Accedi"
-
-#: wiki/templates/wiki/accounts/login.html
-msgid "Log me in..."
-msgstr "Accedi..."
-
-#: wiki/templates/wiki/accounts/signup.html
-msgid "Sign me up..."
-msgstr "Registrati..."
-
 #: wiki/templates/wiki/article.html
 msgid "This article was last modified:"
 msgstr "Ultima modifica di questo articolo:"
@@ -10848,10 +10832,6 @@ msgstr ""
 "Devi <a href=\"%(login_url)s\">accedere</a> o <a "
 "href=\"%(signup_url)s\">registrarti</a> per usare questa funzione."
 
-#: wiki/templates/wiki/includes/anonymous_blocked.html
-msgid "You need to log in or sign up to use this function."
-msgstr "Devi accedere o registrarti per usare questa funzione."
-
 #: wiki/templates/wiki/includes/article_menu.html
 msgid "View"
 msgstr "Visualizza"
@@ -11047,26 +11027,6 @@ msgstr "Sorgente di"
 #: wiki/templates/wiki/source.html
 msgid "This article is currently locked for editing."
 msgstr "Questo articolo è attualmente bloccato in modifica."
-
-#: wiki/views/accounts.py
-msgid "Account signup is only allowed for administrators."
-msgstr "La registrazione di account è consentita solo agli amministratori."
-
-#: wiki/views/accounts.py
-msgid "You are now signed up... and now you can sign in!"
-msgstr "Ora sei registrato... e puoi accedere!"
-
-#: wiki/views/accounts.py
-msgid "You are no longer logged in. Bye bye!"
-msgstr "Non sei più connesso. Ciao!"
-
-#: wiki/views/accounts.py
-msgid "You are now logged in! Have fun!"
-msgstr "Adesso sei autenticato! Buon divertimento!"
-
-#: wiki/views/accounts.py
-msgid "Account info saved!"
-msgstr "Informazioni dell'account salvate!"
 
 #: wiki/views/article.py
 #, python-format

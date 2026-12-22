@@ -1,7 +1,6 @@
 import bleach
 from django.conf import settings as django_settings
 from django.core.files.storage import default_storage
-from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
 
 #: Should urls be case sensitive?
@@ -192,23 +191,8 @@ ANONYMOUS_CREATE = getattr(django_settings, "WIKI_ANONYMOUS_CREATE", ANONYMOUS_W
 #: these plugins.
 ANONYMOUS_UPLOAD = getattr(django_settings, "WIKI_ANONYMOUS_UPLOAD", False)
 
-#: Sign up, login and logout views should be accessible.
-ACCOUNT_HANDLING = getattr(django_settings, "WIKI_ACCOUNT_HANDLING", True)
-
-#: Signup allowed? If it's not allowed, logged in superusers can still access
-#: the signup page to create new users.
-ACCOUNT_SIGNUP_ALLOWED = ACCOUNT_HANDLING and getattr(
-    django_settings, "WIKI_ACCOUNT_SIGNUP_ALLOWED", True
-)
-
-if ACCOUNT_HANDLING:
-    LOGIN_URL = reverse_lazy("wiki:login")
-    LOGOUT_URL = reverse_lazy("wiki:logout")
-    SIGNUP_URL = reverse_lazy("wiki:signup")
-else:
-    LOGIN_URL = getattr(django_settings, "LOGIN_URL", "/")
-    LOGOUT_URL = getattr(django_settings, "LOGOUT_URL", "/")
-    SIGNUP_URL = getattr(django_settings, "WIKI_SIGNUP_URL", "/")
+#: Where to log in: the site's own accounts (the wiki has none of its own).
+LOGIN_URL = getattr(django_settings, "LOGIN_URL", "/")
 
 ##################
 # OTHER SETTINGS #

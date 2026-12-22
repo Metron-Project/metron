@@ -6,7 +6,6 @@ from django.template import Engine
 class Tags:
     required_installed_apps = "required_installed_apps"
     context_processors = "context_processors"
-    fields_in_custom_user_model = "fields_in_custom_user_model"
 
 
 REQUIRED_INSTALLED_APPS = (
@@ -23,12 +22,6 @@ REQUIRED_CONTEXT_PROCESSORS = (
     ("django.contrib.auth.context_processors.auth", "E007"),
     ("django.template.context_processors.request", "E008"),
     ("sekizai.context_processors.sekizai", "E009"),
-)
-
-FIELDS_IN_CUSTOM_USER_MODEL = (
-    # check function, field fetcher, required field type, error code
-    ("check_user_field", "USERNAME_FIELD", "CharField", "E010"),
-    ("check_email_field", "get_email_field_name()", "EmailField", "E011"),
 )
 
 
@@ -70,38 +63,4 @@ def check_for_context_processors(app_configs, **kwargs):
                         id=f"wiki.{context_processor[1]}",
                     )
                 )
-    return errors
-
-
-def check_for_fields_in_custom_user_model(app_configs, **kwargs):
-    errors = []
-    from wiki.conf import settings  # noqa: PLC0415
-
-    if not settings.ACCOUNT_HANDLING:
-        return errors
-    from django.contrib.auth import get_user_model  # noqa: PLC0415
-
-    import wiki.forms_account_handling  # noqa: PLC0415
-
-    user_model = get_user_model()
-    for (
-        check_function_name,
-        field_fetcher,
-        required_field_type,
-        error_code,
-    ) in FIELDS_IN_CUSTOM_USER_MODEL:
-        function = getattr(wiki.forms_account_handling, check_function_name)
-        if not function(user_model):
-            errors.append(
-                Error(
-                    f"{user_model.__module__}.{user_model.__name__}.{field_fetcher}"
-                    f" refers to a field that is not of type {required_field_type}",
-                    hint=(
-                        "If you have your own login/logout views,"
-                        " turn off settings.WIKI_ACCOUNT_HANDLING"
-                    ),
-                    obj=user_model,
-                    id=f"wiki.{error_code}",
-                )
-            )
     return errors
