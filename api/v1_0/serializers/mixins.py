@@ -2,17 +2,18 @@ import copy
 
 from django.db.models import Model
 
+# The mixins below are described in comments, not docstrings: drf-spectacular uses
+# an inherited class docstring as the schema description of every serializer that
+# has none of its own.
 
+
+# Run the model's clean() when validating a serializer, since DRF doesn't call it.
+#
+# The request's values are applied to a copy of the instance being updated (or a new
+# instance on create), so a partial update is checked against the stored values for any
+# fields it leaves out. A Django ValidationError raised from validate() is converted
+# by DRF into a serializer error, keeping its field keys and error codes.
 class ModelCleanMixin:
-    """
-    Run the model's `clean()` when validating a serializer, since DRF doesn't call it.
-
-    The request's values are applied to a copy of the instance being updated (or a new
-    instance on create), so a partial update is checked against the stored values for any
-    fields it leaves out. A Django `ValidationError` raised from `validate()` is converted
-    by DRF into a serializer error, keeping its field keys and error codes.
-    """
-
     def build_instance(self, attrs) -> Model:
         """Return an unsaved model instance with the validated values in `attrs` applied."""
         model = self.Meta.model
@@ -29,9 +30,6 @@ class ModelCleanMixin:
         return attrs
 
 
-# A comment, not a docstring: drf-spectacular uses an inherited class docstring
-# as the description of every serializer without one of its own.
-#
 # create()/update() for a ModelSerializer with writable many-to-many fields.
 # Unlike ModelSerializer's own, update() writes the many-to-many fields before
 # save(), so the history record save() makes holds the whole edit, many-to-many
