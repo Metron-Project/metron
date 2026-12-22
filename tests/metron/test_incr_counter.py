@@ -1,10 +1,10 @@
 import uuid
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from django.core.cache.backends.locmem import LocMemCache
 
-from api.cache import incr_counter
+from metron.cache_backends import incr_counter
 
 
 @pytest.fixture
@@ -46,3 +46,21 @@ def test_new_counter_gets_timeout(local_cache):
     with patch.object(local_cache, "add", wraps=local_cache.add) as add:
         incr_counter(local_cache, "key", timeout=123)
     add.assert_called_once_with("key", 1, timeout=123)
+
+
+def test_increment_keeps_the_first_timeout(local_cache):
+    """The window starts at the first increment: later ones don't extend it."""
+    incr_counter(local_cache, "key", timeout=60)
+    expiry = local_cache._expire_info[local_cache.make_key("key")]
+    incr_counter(local_cache, "key", timeout=60)
+    assert local_cache._expire_info[local_cache.make_key("key")] == expiry
+
+
+def test_counter_expiring_after_lost_race_starts_fresh():
+    """If the rival's counter expires between our failed add() and the second
+    incr(), a fresh counter is started rather than raising."""
+    backend = MagicMock()
+    backend.incr.side_effect = [ValueError, ValueError]  # missing, then expired
+    backend.add.side_effect = [False, True]  # the rival wins, then ours starts fresh
+    assert incr_counter(backend, "key", timeout=60) == 1
+    assert backend.add.call_args_list == [call("key", 1, timeout=60)] * 2

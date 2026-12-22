@@ -11,7 +11,7 @@ from django.core.cache import cache
 from knox.auth import TokenAuthentication
 from rest_framework.authentication import BasicAuthentication, SessionAuthentication
 
-from api.cache import incr_counter
+from metron.cache_backends import incr_counter
 
 logger = logging.getLogger(__name__)
 

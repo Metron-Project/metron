@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from django.core.cache import cache
 
-from api.cache import incr_counter
+from metron.cache_backends import incr_counter
 
 logger = logging.getLogger(__name__)
 

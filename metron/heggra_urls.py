@@ -21,6 +21,8 @@ from django.views.decorators.http import require_POST
 from heggra import views as heggra_views
 from heggra.storage import CONFIG_SALT, get_max_age
 
+from metron.cache_backends import incr_counter
+
 UPLOAD_WINDOW = 60 * 60  # seconds
 # Enough for a contributor adding a week's covers in one sitting.
 UPLOAD_LIMIT = 100
@@ -37,15 +39,8 @@ def _reserve(user) -> int:
     incr() is atomic, so requests sent at the same time each get their own count and can't all
     slip in under the limit.
     """
-    key = _key(user)
-    # The window starts at the first upload; add() is a no-op once it exists.
-    cache.add(key, 0, timeout=UPLOAD_WINDOW)
-    try:
-        return cache.incr(key)
-    except ValueError:
-        # Expired between add() and incr(); start a fresh window.
-        cache.add(key, 1, timeout=UPLOAD_WINDOW)
-        return 1
+    # The window starts at the first upload.
+    return incr_counter(cache, _key(user), timeout=UPLOAD_WINDOW)
 
 
 def _release(user) -> None:
