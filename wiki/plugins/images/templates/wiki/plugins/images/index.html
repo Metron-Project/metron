@@ -40,7 +40,7 @@
                                           action="{% url 'wiki:images_restore' path=urlpath.path article_id=article.id image_id=image.id %}">
                                         {% csrf_token %}
                                         <button type="submit" class="button is-small">
-                                            <span class="icon"><i class="fa fa-refresh"></i></span>
+                                            <span class="icon"><i class="fa fa-sync-alt"></i></span>
                                             <span>{% trans "Restore image" %}</span>
                                         </button>
                                     </form>
@@ -54,7 +54,7 @@
                                           action="{% url 'wiki:images_delete' path=urlpath.path article_id=article.id image_id=image.id %}">
                                         {% csrf_token %}
                                         <button type="submit" class="button is-small is-danger">
-                                            <span class="icon"><i class="fa fa-remove"></i></span>
+                                            <span class="icon"><i class="fa fa-times"></i></span>
                                             <span>{% trans "Remove image" %}</span>
                                         </button>
                                     </form>
@@ -116,7 +116,7 @@
                                                   action="{% url 'wiki:images_set_revision' path=urlpath.path article_id=article.id image_id=image.id rev_id=old_revision.id %}">
                                                 {% csrf_token %}
                                                 <button type="submit" class="button is-small">
-                                                    <span class="icon"><i class="fa fa-refresh"></i></span>
+                                                    <span class="icon"><i class="fa fa-sync-alt"></i></span>
                                                     <span>{% trans "Revert to this version" %}</span>
                                                 </button>
                                             </form>

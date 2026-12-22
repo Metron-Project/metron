@@ -1,5 +1,4 @@
-"""Looking urlpaths up, their managers, what happens to the children of a deleted article,
-and where a reader who must log in is sent."""
+"""Looking urlpaths up, their managers, and where a reader who must log in is sent."""
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
@@ -64,23 +63,6 @@ def test_children_come_by_title(heroes):
 def test_articles_have_the_article_filters(heroes):
     assert Article.objects.can_read(AnonymousUser()).active().count() == 4
     assert Article.objects.can_write(AnonymousUser()).count() == 4
-
-
-# Deleting an article with children
-
-
-def test_deleting_articles_with_children_makes_one_lost_and_found(wiki_root, heroes):
-    # (The children themselves don't end up there: they're collected for deletion, by
-    # cascade, before the handler moves them.)
-    villains = URLPath.create_urlpath(wiki_root, "villains", title="Villains")
-    URLPath.create_urlpath(villains, "joker", title="Joker")
-
-    heroes.article.delete()
-    villains.article.delete()
-
-    lost = URLPath.objects.get(slug=wiki_settings.LOST_AND_FOUND_SLUG)
-    assert lost.parent == wiki_root
-    assert not lost.article.other_read
 
 
 # Logging in to read

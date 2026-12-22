@@ -6,7 +6,7 @@ from django.contrib.sites.models import Site
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import Q
-from django.db.models.signals import post_save, pre_delete
+from django.db.models.signals import post_save
 from django.urls import reverse
 from django.utils.translation import gettext, gettext_lazy as _
 from mptt.fields import TreeForeignKey
@@ -348,58 +348,62 @@ def on_article_relation_save(**kwargs):
 post_save.connect(on_article_relation_save, ArticleForObject)
 
 
-def on_article_delete(instance, *args, **kwargs):
-    # If an article is deleted, then throw out its URLPaths
-    # But move all descendants to a lost-and-found node.
+def lost_and_found(site, root):
+    """The "lost and found" page, made if there is none yet: where deleting an article
+    moves its children.
+    """
+    try:
+        return URLPath.objects.get(slug=settings.LOST_AND_FOUND_SLUG, parent=root, site=site)
+    except URLPath.DoesNotExist:
+        article = Article(
+            group_read=True,
+            group_write=False,
+            other_read=False,
+            other_write=False,
+        )
+        article.add_revision(
+            ArticleRevision(
+                content=_(
+                    "Articles who lost their parents\n"
+                    "===============================\n\n"
+                    "The children of this article have had their parents deleted."
+                    " You should probably find a new home for them."
+                ),
+                title=_("Lost and found"),
+            )
+        )
+        found = URLPath.objects.create(
+            slug=settings.LOST_AND_FOUND_SLUG, parent=root, site=site, article=article
+        )
+        article.add_object_relation(found)
+        return found
+
+
+def rehome_children(articles):
+    """Move the children of ``articles``' urlpaths, with all below them, to "lost and
+    found" (made the first time it's needed), or, for lost and found's own, to the root.
+    The root's are left: deleting it deletes the wiki.
+
+    Called before ``articles`` are deleted, not from ``pre_delete``: by then, Django has
+    collected everything below their urlpaths to be deleted with them, by cascade.
+    """
     site = Site.objects.get_current()
-
-    # Get the Lost-and-found path or create a new one
-    # Only create the lost-and-found article if it's necessary and such
-    # that the lost-and-found article can be deleted without being recreated!
-    lost_and_found = None
-
-    def get_lost_and_found():
-        nonlocal lost_and_found
-        if lost_and_found:
-            return lost_and_found
-        try:
-            lost_and_found = URLPath.objects.get(
-                slug=settings.LOST_AND_FOUND_SLUG,
-                parent=URLPath.root(),
-                site=site,
-            )
-        except URLPath.DoesNotExist:
-            article = Article(
-                group_read=True,
-                group_write=False,
-                other_read=False,
-                other_write=False,
-            )
-            article.add_revision(
-                ArticleRevision(
-                    content=_(
-                        "Articles who lost their parents\n"
-                        "===============================\n\n"
-                        "The children of this article have had their parents deleted."
-                        " You should probably find a new home for them."
-                    ),
-                    title=_("Lost and found"),
-                )
-            )
-            lost_and_found = URLPath.objects.create(
-                slug=settings.LOST_AND_FOUND_SLUG,
-                parent=URLPath.root(),
-                site=site,
-                article=article,
-            )
-            article.add_object_relation(lost_and_found)
-        return lost_and_found
-
-    for urlpath in URLPath.objects.filter(articles__article=instance, site=site):
-        # Delete the children
-        for child in urlpath.get_children():
-            child.move_to(get_lost_and_found())
-        # ...and finally delete the path itself
-
-
-pre_delete.connect(on_article_delete, Article)
+    pks = list(
+        URLPath.objects.filter(article__in=articles, site=site, parent__isnull=False)
+        .order_by()
+        .values_list("pk", flat=True)
+    )
+    found_pk = None
+    for pk in pks:
+        while child := URLPath.objects.filter(parent_id=pk).first():
+            # Each move shifts the tree's positions: both ends are read fresh for it.
+            root = URLPath.root()
+            urlpath = URLPath.objects.get(pk=pk)
+            if urlpath.parent_id == root.pk and urlpath.slug == settings.LOST_AND_FOUND_SLUG:
+                target = root
+            elif found_pk is None:
+                target = lost_and_found(site, root)
+                found_pk = target.pk
+            else:
+                target = URLPath.objects.get(pk=found_pk)
+            child.move_to(target, "last-child")

@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.query import QuerySet
 from mptt.managers import TreeManager
@@ -42,6 +42,17 @@ class ArticleQuerySet(QuerySet):
 
     def active(self):
         return self.filter(current_revision__deleted=False)
+
+    def delete(self):
+        """Delete the articles, as ``Article.delete`` does one: what's below their
+        urlpaths moves to "lost and found" first. (The admin's bulk delete comes here.)
+        """
+        # Circular: wiki.models.urlpath imports the models, which import this module.
+        from wiki.models.urlpath import rehome_children  # noqa: PLC0415
+
+        with transaction.atomic():
+            rehome_children(list(self))
+            return super().delete()
 
 
 class ArticleFkQuerySet(QuerySet):
