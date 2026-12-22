@@ -5,45 +5,15 @@ from urllib.parse import quote as urlquote
 from django import template
 from django.apps import apps
 from django.conf import settings as django_settings
-from django.contrib.contenttypes.models import ContentType
-from django.db.models import Model
 from django.forms import BaseForm
 from django.template.defaultfilters import striptags
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
-from wiki import models
 from wiki.conf import settings
 from wiki.core.plugins import registry as plugin_registry
 
 register = template.Library()
-
-
-# Cache for looking up objects for articles... article_for_object is
-# called more than once per page in multiple template blocks.
-_cache = {}
-
-
-@register.simple_tag(takes_context=True)
-def article_for_object(context, obj):
-    if not isinstance(obj, Model):
-        raise TypeError(
-            f"A Wiki article can only be associated to a Django Model instance, not {type(obj)}"
-        )
-
-    content_type = ContentType.objects.get_for_model(obj)
-
-    # TODO: This is disabled for now, as it should only fire once per request
-    # Maybe store cache in the request object?
-    if True:
-        try:
-            article = models.ArticleForObject.objects.get(
-                content_type=content_type, object_id=obj.pk
-            ).article
-        except models.ArticleForObject.DoesNotExist:
-            article = None
-        _cache[obj] = article
-    return _cache[obj]
 
 
 @register.inclusion_tag("wiki/includes/render.html", takes_context=True)

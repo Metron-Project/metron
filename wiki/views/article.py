@@ -6,7 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404
+from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -557,8 +557,8 @@ class Deleted(Delete):
         elif not article.current_revision.deleted:
             return redirect("wiki:get", article_id=article.id)
 
-        # Restore
-        if request.GET.get("restore", False):
+        # Restore: only by POST, so a link (or a prefetch) can't do it.
+        if request.method == "POST" and request.POST.get("restore"):
             can_restore = not article.current_revision.locked and article.can_delete(request.user)
             can_restore = can_restore or article.can_moderate(request.user)
 
@@ -747,27 +747,24 @@ class Settings(ArticleMixin, TemplateView):
 
     def get_form_classes(self):
         """
-        Return all settings forms that can be filled in
+        Every settings form that can be filled in, each with the action (the ``f`` it
+        posts to) that tells it apart: as ``(action, form_class)`` pairs.
         """
         settings_forms = []
         if permissions.can_change_permissions(self.article, self.request.user):
             settings_forms.append(self.permission_form_class)
-        plugin_forms = plugin_registry.get_settings_forms()
-        plugin_forms.sort(key=lambda form: form.settings_order)
-        settings_forms += plugin_forms
-        for i in range(len(settings_forms)):
-            # TODO: Do not set an attribute on a form class - this
-            # could be mixed up with a different instance
-            # Use strategy from Edit view...
-            settings_forms[i].action = f"form{i}"
-
-        return settings_forms
+        # Sorted into a new list: the registry's own is shared by every request.
+        settings_forms += sorted(
+            plugin_registry.get_settings_forms(), key=lambda form: form.settings_order
+        )
+        return [(f"form{i}", form_class) for i, form_class in enumerate(settings_forms)]
 
     def post(self, *args, **kwargs):
         self.forms = []
-        for form_class in self.get_form_classes():
-            if form_class.action == self.request.GET.get("f", None):
+        for action, form_class in self.get_form_classes():
+            if action == self.request.GET.get("f", None):
                 form = form_class(self.article, self.request, self.request.POST)
+                form.action = action
                 if form.is_valid():
                     form.save()
                     usermessage = form.get_usermessage()
@@ -778,6 +775,7 @@ class Settings(ArticleMixin, TemplateView):
                     return redirect("wiki:settings", article_id=self.article.id)
             else:
                 form = form_class(self.article, self.request)
+                form.action = action
             self.forms.append(form)
         return super().get(*args, **kwargs)
 
@@ -788,8 +786,10 @@ class Settings(ArticleMixin, TemplateView):
         # We fetch a fresh new article for this reason
         new_article = models.Article.objects.get(id=self.article.id)
 
-        for form_cls in self.get_form_classes():
-            self.forms.append(form_cls(new_article, self.request))
+        for action, form_cls in self.get_form_classes():
+            form = form_cls(new_article, self.request)
+            form.action = action
+            self.forms.append(form)
 
         return super().get(*args, **kwargs)
 
@@ -805,15 +805,22 @@ class Settings(ArticleMixin, TemplateView):
 
 
 class ChangeRevisionView(RedirectView):
+    """Switch an article to one of its revisions: by POST only, so a link (or a prefetch)
+    can't, and then back to its history.
+    """
+
     permanent = False
+    http_method_names = ["post"]
 
     @method_decorator(get_article(can_write=True, not_locked=True))
     def dispatch(self, request, article, *args, **kwargs):
         self.article = article
-        self.urlpath = kwargs.pop("kwargs", False)
-        self.change_revision()
-
+        self.urlpath = kwargs.pop("urlpath", None)
         return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self.change_revision()
+        return super().post(request, *args, **kwargs)
 
     def get_redirect_url(self, **kwargs):
         if self.urlpath:
@@ -938,6 +945,11 @@ class DiffView(DetailView):
 
 
 class MergeView(View):
+    """Merge one of an article's revisions with its current one: a preview of the result
+    (``preview=True``) by GET, the new revision it makes by POST only, so a link (or a
+    prefetch) can't make one.
+    """
+
     preview = False
     template_name = "wiki/preview_inline.html"
     template_error_name = "wiki/error.html"
@@ -946,57 +958,60 @@ class MergeView(View):
     @method_decorator(vary_on_headers("HX-Request"))
     @method_decorator(get_article(can_write=True))
     def dispatch(self, request, article, revision_id, *args, **kwargs):
+        self.urlpath = kwargs.pop("urlpath", None)
         return super().dispatch(request, article, revision_id, *args, **kwargs)
 
-    def get(self, request, article, revision_id, *args, **kwargs):
+    def merged(self, article, revision_id):
+        """The revision to merge, and its content merged with the current revision's."""
         revision = get_object_or_404(models.ArticleRevision, article=article, id=revision_id)
-
         current_text = article.current_revision.content if article.current_revision else ""
-        new_text = revision.content
+        return revision, simple_merge(current_text, revision.content)
 
-        content = simple_merge(current_text, new_text)
+    def post(self, request, article, revision_id, *args, **kwargs):
+        if self.preview:
+            return HttpResponseNotAllowed(["GET"])
+        revision, content = self.merged(article, revision_id)
+        old_revision = article.current_revision
 
-        # Save new revision
-        if not self.preview:
-            old_revision = article.current_revision
+        if revision.deleted:
+            c = {
+                "error_msg": _("You cannot merge with a deleted revision"),
+                "article": article,
+                "urlpath": self.urlpath,
+            }
+            return render(request, self.template_error_name, context=c)
 
-            if revision.deleted:
-                c = {
-                    "error_msg": _("You cannot merge with a deleted revision"),
-                    "article": article,
-                    "urlpath": self.urlpath,
-                }
-                return render(request, self.template_error_name, context=c)
+        new_revision = models.ArticleRevision()
+        new_revision.inherit_predecessor(article)
+        new_revision.deleted = False
+        new_revision.locked = False
+        new_revision.title = article.current_revision.title
+        new_revision.content = content
+        new_revision.automatic_log = _("Merge between revision #%(r1)d and revision #%(r2)d") % {
+            "r1": revision.revision_number,
+            "r2": old_revision.revision_number,
+        }
+        article.add_revision(new_revision, save=True)
 
-            new_revision = models.ArticleRevision()
-            new_revision.inherit_predecessor(article)
-            new_revision.deleted = False
-            new_revision.locked = False
-            new_revision.title = article.current_revision.title
-            new_revision.content = content
-            new_revision.automatic_log = _(
-                "Merge between revision #%(r1)d and revision #%(r2)d"
-            ) % {
+        old_revision.simpleplugin_set.all().update(article_revision=new_revision)
+        revision.simpleplugin_set.all().update(article_revision=new_revision)
+
+        messages.success(
+            request,
+            _("A new revision was created: Merge between revision #%(r1)d and revision #%(r2)d")
+            % {
                 "r1": revision.revision_number,
                 "r2": old_revision.revision_number,
-            }
-            article.add_revision(new_revision, save=True)
+            },
+        )
+        if self.urlpath:
+            return redirect("wiki:edit", path=self.urlpath.path)
+        return redirect("wiki:edit", article_id=article.id)
 
-            old_revision.simpleplugin_set.all().update(article_revision=new_revision)
-            revision.simpleplugin_set.all().update(article_revision=new_revision)
-
-            messages.success(
-                request,
-                _("A new revision was created: Merge between revision #%(r1)d and revision #%(r2)d")
-                % {
-                    "r1": revision.revision_number,
-                    "r2": old_revision.revision_number,
-                },
-            )
-            if self.urlpath:
-                return redirect("wiki:edit", path=self.urlpath.path)
-            return redirect("wiki:edit", article_id=article.id)
-
+    def get(self, request, article, revision_id, *args, **kwargs):
+        if not self.preview:
+            return HttpResponseNotAllowed(["POST"])
+        revision, content = self.merged(article, revision_id)
         c = {
             "article": article,
             "title": article.current_revision.title,

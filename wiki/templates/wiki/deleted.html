@@ -20,12 +20,15 @@
                 <h2 class="title is-4">{% trans "Restore" %}</h2>
                 <div class="content">
                     <p>{% trans "You may restore this article and its children by clicking restore." %}</p>
-                    <a href="?restore=1" class="button is-success">
-                        <span class="icon">
-                            <i class="fas fa-redo"></i>
-                        </span>
-                        <span>{% trans "Restore" %}</span>
-                    </a>
+                    <form method="post">
+                        {% csrf_token %}
+                        <button type="submit" name="restore" value="1" class="button is-success">
+                            <span class="icon">
+                                <i class="fas fa-redo"></i>
+                            </span>
+                            <span>{% trans "Restore" %}</span>
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>

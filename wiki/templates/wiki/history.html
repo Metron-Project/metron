@@ -11,7 +11,9 @@
             {% trans "Open each revision's changes to see a list of edited lines. Click the Preview button to see how the article looked at this stage. At the bottom of this page, you can change to a particular revision or merge an old revision with the current one." %}
         </p>
     </div>
-    <form method="get">
+    {% comment %}POST: switching to a revision, or merging one, changes the article.{% endcomment %}
+    <form method="post">
+        {% csrf_token %}
         <div class="tab-content" style="overflow: visible;">
             {% for revision in revisions %}
                 <div class="" id="accordion{{ revision.revision_number }}">
@@ -146,12 +148,12 @@
                         <span>{% trans "Back to history view" %}</span>
                     </button>
                     {% if article|can_write:user %}
-                        <a href="#" class="button is-link switch-to-revision">
+                        <button type="submit" class="button is-link switch-to-revision" disabled>
                             <span class="icon">
                                 <i class="fa fa-flag"></i>
                             </span>
                             <span>{% trans "Switch to this version" %}</span>
-                        </a>
+                        </button>
                     {% else %}
                         <button class="button" disabled>
                             <span class="icon">
@@ -187,12 +189,12 @@
                         <span>{% trans "Back to history view" %}</span>
                     </button>
                     {% if article|can_write:user %}
-                        <a href="#" class="button is-link merge-revision-commit">
+                        <button type="submit" class="button is-link merge-revision-commit" disabled>
                             <span class="icon">
                                 <i class="fa fa-file"></i>
                             </span>
                             <span>{% trans "Create new merged version" %}</span>
-                        </a>
+                        </button>
                     {% else %}
                         <button class="button" disabled>
                             <span class="icon">
@@ -215,7 +217,8 @@
     <script>
     // The history page's previews load into its modals with HTMX.
     // A modal shows only what it loaded for its button: it starts loading afresh, and its
-    // link (to switch to, or merge, that revision) is set once that has loaded.
+    // submit button (to switch to, or merge, that revision) is pointed there and enabled
+    // once that has loaded.
     const wikiHistory = {
         selected(form) {
             return form.querySelector("input[name=revision_id]:checked");
@@ -229,11 +232,14 @@
         start(modalId, target, link) {
             document.getElementById(modalId).classList.add("is-active");
             this.fill(target, "wikiHistoryLoading");
-            if (link) link.removeAttribute("href");
+            if (link) link.disabled = true;
         },
         finish(event, target, link, href) {
             if (event.detail.successful) {
-                if (link) link.setAttribute("href", href);
+                if (link) {
+                    link.formAction = href;
+                    link.disabled = false;
+                }
             } else {
                 // HTMX doesn't swap in an error response.
                 this.fill(target, "wikiHistoryFailed");

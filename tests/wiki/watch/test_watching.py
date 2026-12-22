@@ -510,7 +510,7 @@ def test_switching_back_to_an_older_revision_is_told(
     add_revision(article, author)
     Notification.objects.all().delete()
 
-    client_for(editor).get(
+    client_for(editor).post(
         reverse(
             "wiki:change_revision",
             kwargs={"article_id": article.pk, "revision_id": first.pk},
@@ -533,7 +533,7 @@ def test_switching_to_a_deleted_revision_is_told_as_a_deletion(
     add_revision(article, editor, deleted=False)
     Notification.objects.all().delete()
 
-    client_for(editor).get(
+    client_for(editor).post(
         reverse(
             "wiki:change_revision",
             kwargs={"article_id": article.pk, "revision_id": deleted.pk},
