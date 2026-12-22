@@ -27,3 +27,18 @@ def is_watching(user, article):
     if not user.is_authenticated:
         return False
     return ArticleWatch.objects.filter(user=user, article=article).exists()
+
+
+def button_context(request, article, next_url):
+    """What the Watch/Unwatch button (``wiki/plugins/watch/watch_button.html``) needs: it
+    is shown to a logged-in user who may read ``article``, and goes back to ``next_url``
+    without JavaScript.
+    """
+    user = getattr(request, "user", None)
+    shown = bool(user and user.is_authenticated and article.can_read(user))
+    return {
+        "shown": shown,
+        "article": article,
+        "watching": shown and is_watching(user, article),
+        "next": next_url,
+    }

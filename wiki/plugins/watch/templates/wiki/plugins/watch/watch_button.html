@@ -1,12 +1,16 @@
 {% load i18n %}
 {% if shown %}
+    {% comment %}Posted with HTMX, it swaps itself for the button's new state.{% endcomment %}
     <form method="post"
           action="{% url 'wiki:plugin' slug='watch' article_id=article.id %}"
-          class="is-inline">
+          class="is-inline"
+          hx-post="{% url 'wiki:plugin' slug='watch' article_id=article.id %}"
+          hx-swap="outerHTML">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
         {% if watching %}
-            <button class="button is-link is-light"
+            <button class="button is-link"
+                    id="wiki-watch-button"
                     type="submit"
                     name="action"
                     value="unwatch"
@@ -16,6 +20,7 @@
             </button>
         {% else %}
             <button class="button"
+                    id="wiki-watch-button"
                     type="submit"
                     name="action"
                     value="watch"

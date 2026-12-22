@@ -385,7 +385,19 @@ class AttachmentDeleteView(ArticleMixin, FormView):
 
 
 class AttachmentSearchView(ArticleMixin, ListView):
+    """Attachments to add from other articles, by file name, description or article title
+    (any case). For an HTMX request, as you type, only the results.
+    """
+
     template_name = "wiki/plugins/attachments/search.html"
+
+    def get_template_names(self):
+        # Not for HTMX restoring a page from history: that needs all of it.
+        htmx = self.request.htmx
+        if htmx and not htmx.history_restore_request:
+            return ["wiki/plugins/attachments/search_results.html"]
+        return [self.template_name]
+
     allow_empty = True
     context_object_name = "attachments"
     paginator_class = WikiPaginator
@@ -402,9 +414,9 @@ class AttachmentSearchView(ArticleMixin, ListView):
         else:
             qs = models.Attachment.objects.active().can_read(self.request.user)
             qs = qs.filter(
-                Q(original_filename__contains=self.query)
-                | Q(current_revision__description__contains=self.query)
-                | Q(article__current_revision__title__contains=self.query)
+                Q(original_filename__icontains=self.query)
+                | Q(current_revision__description__icontains=self.query)
+                | Q(article__current_revision__title__icontains=self.query)
             )
         return qs.order_by("original_filename")
 
