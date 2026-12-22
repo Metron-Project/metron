@@ -9393,14 +9393,12 @@ msgstr "utente"
 #: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
 #: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
 #: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
 #: wiki/templates/wiki/includes/revision_info.html
 #: wiki/templates/wiki/plugins/attachments/index.html
 msgid "deleted"
 msgstr "eliminato"
 
 #: wiki/models/article.py
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
 #: wiki/templates/wiki/article.html
 #: wiki/templates/wiki/includes/revision_info.html
 msgid "locked"
@@ -9927,164 +9925,25 @@ msgstr "Il file %s è stato cancellato"
 msgid "This article is no longer related to the file %s."
 msgstr "Questo articolo non è più collegato al file %s."
 
-#: wiki/plugins/editsection/apps.py
-msgid "Wiki edit section"
-msgstr "Modifica di sezione del wiki"
-
-#: wiki/plugins/editsection/settings.py
-msgid "[edit]"
-msgstr "[modifica]"
-
-#: wiki/plugins/editsection/views.py
-msgid ""
-"Unable to find the selected section. The article was modified meanwhile."
-msgstr ""
-"Impossibile trovare la sezione selezionata. Nel frattempo l'articolo è stato "
-"modificato."
-
-#: wiki/plugins/editsection/views.py
-msgid ""
-"Your changes must be re-applied in the new section structure of the article."
-msgstr ""
-"Devi riapplicare le tue modifiche alla nuova struttura delle sezioni "
-"dell'articolo."
-
-#: wiki/plugins/editsection/views.py
-msgid ""
-"Unable to find the selected section in the current article. The article was "
-"changed in between. Your changed section is still available as the last now "
-"inactive revision of this article."
-msgstr ""
-"Impossibile trovare la sezione selezionata nell'articolo attuale: nel "
-"frattempo è stato modificato. La sezione che hai modificato è ancora "
-"disponibile come ultima revisione, ora non attiva, di questo articolo."
-
-#: wiki/plugins/editsection/views.py
-msgid "Please try again."
-msgstr "Riprova."
-
-#: wiki/plugins/globalhistory/apps.py
-msgid "Wiki Global History"
-msgstr "Cronologia globale Wiki"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/menubaritem.html
-msgid "Global history"
-msgstr "Cronologia globale"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-#, python-format
-msgid "List of <strong>%(cnt)s change</strong> in the wiki."
-msgid_plural "List of <strong>%(cnt)s changes</strong> in the wiki."
-msgstr[0] "Elenco di <strong>%(cnt)s modifica</strong> nel wiki."
-msgstr[1] "Elenco di <strong>%(cnt)s modifiche</strong> nel wiki."
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "Show all revisions of all articles"
-msgstr "Mostra tutte le revisioni di tutti gli articoli"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "Show last revision of every article"
-msgstr "Mostra l'ultima revisione di tutti gli articoli"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "Revision ID"
-msgstr "ID revisione"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "Article"
-msgstr "Articolo"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "Message"
-msgstr "Messaggio"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
 #: wiki/templates/wiki/history.html
 msgid "no log message"
 msgstr "nessun messaggio di log"
 
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
 #: wiki/templates/wiki/includes/revision_info.html
 msgid "restored"
 msgstr "ripristinato"
 
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
 #: wiki/templates/wiki/includes/revision_info.html
 msgid "unlocked"
 msgstr "sbloccato"
 
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
 #: wiki/templates/wiki/includes/revision_info.html
 msgid "anonymous (IP logged)"
 msgstr "anonimo (IP registrato)"
 
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "Go to article history"
-msgstr "Vai alla cronologia dell'articolo"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "Go to article"
-msgstr "Vai all'articolo"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "No more changes to display !"
-msgstr "Non ci sono altre modifiche da mostrare!"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "Go back to previous page"
-msgstr "Torna alla pagina precedente"
-
-#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
-msgid "No changes to display !"
-msgstr "Nessuna modifica da mostrare!"
-
-#: wiki/plugins/help/apps.py
-msgid "Wiki help"
-msgstr "Guida del wiki"
-
-#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
-msgid "Adding new articles"
-msgstr "Aggiungere nuovi articoli"
-
-#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
-msgid ""
-"To create a new wiki article, create a link to it. Clicking the link gives "
-"you the creation page."
-msgstr ""
-"Per creare un nuovo articolo del wiki, crea un link a esso. Facendo clic sul "
-"link arriverai alla pagina di creazione."
-
-#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
 #: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
 msgid "An external link"
 msgstr "Un link esterno"
-
-#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
-msgid "Headers"
-msgstr "Intestazioni"
-
-#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
-msgid ""
-"Use these codes for headers and to automatically generate Tables of Contents."
-msgstr ""
-"Usa questi codici per i titoli e per generare automaticamente l'indice."
-
-#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
-msgid "Typography"
-msgstr "Tipografia"
-
-#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
-msgid "Lists"
-msgstr "Elenchi"
-
-#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
-msgid "Tables"
-msgstr "Tabelle"
-
-#: wiki/plugins/help/wiki_plugin.py
-msgid "Help"
-msgstr "Aiuto"
 
 #: wiki/plugins/images/apps.py
 msgid "Wiki images"
@@ -10425,109 +10284,6 @@ msgstr "Nessun articolo sotto questo livello"
 #: wiki/plugins/macros/wiki_plugin.py
 msgid "Macros"
 msgstr "Macro"
-
-#: wiki/plugins/pymdown/apps.py
-msgid "PyMDown Extension"
-msgstr "Estensione PyMDown"
-
-#: wiki/plugins/pymdown/settings.py
-msgid "Admonition"
-msgstr "Avviso"
-
-#: wiki/plugins/pymdown/settings.py
-msgid ""
-"Insert an Admonition html tag. <a "
-"href=\"https://facelessuser.github.io/pymdown-"
-"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Open "
-"external docs ↗</a>"
-msgstr ""
-"Inserisce un tag html di avviso (admonition). <a "
-"href=\"https://facelessuser.github.io/pymdown-"
-"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Apri la "
-"documentazione esterna ↗</a>"
-
-#: wiki/plugins/pymdown/settings.py
-msgid ""
-"These are Bootstrap alert levels. Possible values: note, attention, caution, "
-"danger, error, tip, hint, warning"
-msgstr ""
-"Sono i livelli di avviso di Bootstrap. Valori possibili: note, attention, "
-"caution, danger, error, tip, hint, warning"
-
-#: wiki/plugins/pymdown/settings.py
-msgid ""
-"These are attributes that are added to the admonition html tag. Example: "
-"{class: class-name: id: id-name}"
-msgstr ""
-"Sono gli attributi aggiunti al tag html dell'avviso. Esempio: {class: class-"
-"name: id: id-name}"
-
-#: wiki/plugins/pymdown/settings.py
-msgid "Definition"
-msgstr "Definizione"
-
-#: wiki/plugins/pymdown/settings.py
-msgid ""
-"Insert a Definition html tag. <a "
-"href=\"https://facelessuser.github.io/pymdown-"
-"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Open "
-"external docs ↗</a>"
-msgstr ""
-"Inserisce un tag html di definizione. <a "
-"href=\"https://facelessuser.github.io/pymdown-"
-"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Apri la "
-"documentazione esterna ↗</a>"
-
-#: wiki/plugins/pymdown/settings.py
-msgid ""
-"Insert a Details html tag. <a href=\"https://facelessuser.github.io/pymdown-"
-"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Open "
-"external docs ↗</a>"
-msgstr ""
-"Inserisce un tag html di dettagli (details). <a "
-"href=\"https://facelessuser.github.io/pymdown-"
-"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Apri la "
-"documentazione esterna ↗</a>"
-
-#: wiki/plugins/pymdown/settings.py
-msgid "These are Bootstrap alert levels. "
-msgstr "Sono i livelli di avviso di Bootstrap. "
-
-#: wiki/plugins/pymdown/settings.py
-msgid ""
-"Boolean value of 'True' or 'False' to indicate that it is by default open or "
-"closed. Default False."
-msgstr ""
-"Valore booleano 'True' o 'False' che indica se è aperto o chiuso per "
-"impostazione predefinita. Predefinito: False."
-
-#: wiki/plugins/pymdown/settings.py
-msgid "HTML"
-msgstr "HTML"
-
-#: wiki/plugins/pymdown/settings.py
-msgid ""
-"Insert a HTML html tag. NOTE: The wiki uses bleach to clean both HTML tags "
-"and certain attributes. <a href=\"https://facelessuser.github.io/pymdown-"
-"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Open "
-"external docs ↗</a>"
-msgstr ""
-"Inserisce un tag html. NOTA: il wiki usa bleach per ripulire sia i tag HTML "
-"sia alcuni attributi. <a href=\"https://facelessuser.github.io/pymdown-"
-"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Apri la "
-"documentazione esterna ↗</a>"
-
-#: wiki/plugins/pymdown/settings.py
-msgid ""
-"String value to control how Markdown content is processed. Valid options are:"
-" auto, block, inline, html, and raw."
-msgstr ""
-"Stringa che controlla come viene elaborato il contenuto Markdown. Opzioni "
-"valide: auto, block, inline, html e raw."
-
-#: wiki/plugins/pymdown/wiki_plugin.py
-msgid "PyMdown Macros"
-msgstr "Macro PyMdown"
 
 #: wiki/templates/wiki/article.html
 msgid "This article was last modified:"

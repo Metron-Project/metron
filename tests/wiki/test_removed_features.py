@@ -1,4 +1,5 @@
-"""What the wiki no longer has: its own accounts, and the links and red links plugins."""
+"""What the wiki no longer has: its own accounts, the links plugin, and the plugins it never
+installed."""
 
 import importlib
 
@@ -22,10 +23,11 @@ def test_the_links_plugin_is_gone():
     assert not any(plugin.slug == "links" for plugin in registry.get_plugins().values())
 
 
-def test_the_red_links_plugin_is_gone():
-    # It was never installed, so it never ran.
+@pytest.mark.parametrize("plugin", ["editsection", "globalhistory", "help", "pymdown", "redlinks"])
+def test_the_plugins_never_installed_are_gone(plugin):
+    # None was in INSTALLED_APPS, so none ever ran.
     with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("wiki.plugins.redlinks")
+        importlib.import_module(f"wiki.plugins.{plugin}")
 
 
 def test_the_anonymous_notice_links_to_the_sites_own_accounts():
