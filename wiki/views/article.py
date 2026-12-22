@@ -396,18 +396,44 @@ class Move(ArticleMixin, FormView):
 
     def destination_choices(self):
         """The pages the article can be moved under, in the wiki's order and indented by
-        depth: those the user may write to (moving it there creates a page under them),
-        but not itself, nor any page below it.
+        depth: its current parent (so renaming it alone keeps it there), and the others the
+        user may write to (moving it there creates a page under them), but not itself, any
+        page below it, nor a deleted page or one under it (it would count as deleted too).
         """
+        writable = models.URLPath.objects.can_write(self.request.user).values("pk")
         paths = (
-            models.URLPath.objects.can_write(self.request.user)
-            .filter(site=self.urlpath.site)
+            models.URLPath.objects.filter(site=self.urlpath.site)
+            .filter(Q(pk__in=writable) | Q(pk=self.urlpath.parent_id))
             .exclude(pk__in=self.urlpath.get_descendants(include_self=True).values("pk"))
             .select_related("article__current_revision")
             .order_by("tree_id", "lft")
         )
+        deleted = list(
+            models.URLPath.objects.filter(
+                site=self.urlpath.site, article__current_revision__deleted=True
+            ).values_list("tree_id", "lft", "rght")
+        )
+
+        def is_deleted(path):
+            return any(
+                path.tree_id == tree_id and lft <= path.lft and path.rght <= rght
+                for tree_id, lft, rght in deleted
+            )
+
         indent = "\u00a0" * 4
-        return [(path.pk, f"{indent * path.level}{path.article}") for path in paths]
+        return [
+            (path.pk, f"{indent * path.level}{path.article}")
+            for path in paths
+            if path.pk == self.urlpath.parent_id or not is_deleted(path)
+        ]
+
+    def may_move_to(self, dest_path):
+        """Whether the article may be moved under ``dest_path``: its current parent, or a
+        page the user may write to that isn't deleted, nor under a deleted page.
+        """
+        if dest_path.pk == self.urlpath.parent_id:
+            return True
+        return dest_path.article.can_write(self.request.user) and not dest_path.is_deleted()
 
     def get_context_data(self, **kwargs):
         kwargs["form"] = self.get_form()
@@ -423,7 +449,7 @@ class Move(ArticleMixin, FormView):
             return redirect("wiki:get", article_id=self.article.id)
 
         dest_path = get_object_or_404(models.URLPath, pk=form.cleaned_data["destination"])
-        if not dest_path.article.can_write(self.request.user):
+        if not self.may_move_to(dest_path):
             messages.error(
                 self.request,
                 _("You may not move this article there."),

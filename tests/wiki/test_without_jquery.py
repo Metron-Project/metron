@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from wiki.models import URLPath
+from wiki.models import ArticleRevision, URLPath
 
 pytestmark = pytest.mark.django_db
 
@@ -122,6 +122,56 @@ def test_only_pages_the_user_may_write_to_are_destinations(client, tree, restric
 def test_a_destination_the_user_may_not_write_to_is_refused(client, tree, restricted):
     response = client.post(
         move_url(tree["page"]), {"destination": restricted.pk, "slug": "page"}, follow=True
+    )
+
+    tree["page"].refresh_from_db()
+    assert tree["page"].parent == tree["section"]
+    assert "You may not move this article there." in response.content.decode()
+
+
+# Second review.
+
+
+def delete(path):
+    revision = ArticleRevision()
+    revision.inherit_predecessor(path.article)
+    revision.deleted = True
+    path.article.add_revision(revision)
+
+
+def test_renaming_keeps_a_parent_the_user_may_not_write_to(client, tree):
+    section = tree["section"].article
+    section.other_write = False
+    section.save()
+
+    response = client.get(move_url(tree["page"]))
+    labels = dict(response.context["form"].fields["destination"].widget.choices)
+    assert tree["section"].pk in labels  # Selected, so a rename keeps it there.
+
+    client.post(move_url(tree["page"]), {"destination": tree["section"].pk, "slug": "renamed"})
+
+    tree["page"].refresh_from_db()
+    assert (tree["page"].parent, tree["page"].slug) == (tree["section"], "renamed")
+
+
+def test_deleted_pages_are_not_destinations(client, tree):
+    below = URLPath.create_urlpath(tree["other"], "below", title="Below")
+    delete(tree["other"])
+
+    response = client.get(move_url(tree["page"]))
+
+    labels = dict(response.context["form"].fields["destination"].widget.choices)
+    # Nor one under a deleted page: the article would count as deleted too.
+    assert tree["other"].pk not in labels
+    assert below.pk not in labels
+    assert tree["root"].pk in labels
+
+
+def test_a_deleted_destination_is_refused(client, tree):
+    delete(tree["other"])
+
+    response = client.post(
+        move_url(tree["page"]), {"destination": tree["other"].pk, "slug": "page"}, follow=True
     )
 
     tree["page"].refresh_from_db()
