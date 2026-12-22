@@ -9006,3 +9006,2195 @@ msgstr "In attesa"
 #: moderation/templates/moderation
 msgid "Live"
 msgstr "Pubblicata"
+
+#: wiki/admin.py wiki/models/article.py
+msgid "created"
+msgstr "creato"
+
+#: wiki/conf/settings.py wiki/forms.py
+msgid "Contents"
+msgstr "Contenuti"
+
+#: wiki/core/plugins/base.py
+msgid "Settings for plugin"
+msgstr "Impostazioni plugin"
+
+#: wiki/forms.py
+msgid "A 'slug' cannot consist solely of numbers."
+msgstr "Uno slug non può essere composto solo da numeri."
+
+#: wiki/forms.py
+msgid "A slug may not begin with an underscore."
+msgstr "Uno slug non può iniziare con un trattino basso."
+
+#: wiki/forms.py
+msgid "'admin' is not a permitted slug name."
+msgstr "Lo slug \"admin\" non è permesso."
+
+#: wiki/forms.py
+#, python-format
+msgid "A deleted article with slug \"%s\" already exists."
+msgstr "Un articolo cancellato con slug \"%s\" esiste già."
+
+#: wiki/forms.py
+#, python-format
+msgid "A slug named \"%s\" already exists."
+msgstr "Esiste già uno slug \"%s\"."
+
+#: wiki/forms.py
+msgid "This slug conflicts with an existing URL."
+msgstr "Lo slug è in conflitto con un URL già esistente."
+
+#: wiki/forms.py
+msgid "Spam protection failed to find both a logged in user and an IP address."
+msgstr ""
+"La protezione spam non è riuscita a trovare una combinazione di utente "
+"loggato e indirizzo IP"
+
+#: wiki/forms.py
+#, python-format
+msgid ""
+"Spam protection: You are only allowed to create or edit %(revisions)d "
+"article(s) per %(interval_name)s."
+msgstr ""
+"Protezione Spam: Puoi creare o modificare un massimo di %(revisions)d "
+"articolo(i) ogni %(interval_name)s"
+
+#: wiki/forms.py
+msgid "minute"
+msgstr "minuto"
+
+#: wiki/forms.py
+#, python-format
+msgid "%d minutes"
+msgstr "%d minuti"
+
+#: wiki/forms.py
+msgid "hour"
+msgstr "ora"
+
+#: wiki/forms.py wiki/templates/wiki/dir.html wiki/templates/wiki/search.html
+msgid "Title"
+msgstr "Titolo"
+
+#: wiki/forms.py
+msgid "Initial title of the article. May be overridden with revision titles."
+msgstr ""
+"Titolo iniziale dell'articolo. Può essere sostituito dai titoli delle "
+"revisioni."
+
+#: wiki/forms.py
+msgid "Type in some contents"
+msgstr "Scrivi qualcosa"
+
+#: wiki/forms.py
+msgid ""
+"This is just the initial contents of your article. After creating it, you can"
+" use more complex features like adding plugins, meta data, related articles "
+"etc..."
+msgstr ""
+"Questo è solo il contenuto iniziale dell'articolo. Dopo averlo creato potrai "
+"usare funzionalità più complesse, come aggiungere plugin, metadati, articoli "
+"correlati ecc..."
+
+#: wiki/forms.py
+msgid "Destination"
+msgstr "Destinazione"
+
+#: wiki/forms.py
+msgid "Redirect pages"
+msgstr "Pagine di reindirizzamento"
+
+#: wiki/forms.py
+msgid "Create a redirect page for every moved article?"
+msgstr "Creare una pagina di reindirizzamento per ogni articolo spostato?"
+
+#: wiki/forms.py
+msgctxt "Revision comment"
+msgid "Summary"
+msgstr "Sommario"
+
+#: wiki/forms.py
+msgid ""
+"Give a short reason for your edit, which will be stated in the revision log."
+msgstr ""
+"Scrivi brevemente il motivo della modifica, sarà mostrato nel registro delle "
+"modifiche."
+
+#: wiki/forms.py
+msgid "Article is missing title or has an invalid title"
+msgstr "L'articolo non ha un titolo o il titolo non è valido"
+
+#: wiki/forms.py
+msgid ""
+"While you were editing, someone else changed the revision. Your contents have"
+" been automatically merged with the new contents. Please review the text "
+"below."
+msgstr ""
+"Mentre stavi modificando, qualcun altro ha cambiato la revisione. I tuoi "
+"contenuti sono stati automaticamente combinati con i nuovi contenuti. Per "
+"cortesia verifica il testo sottostante."
+
+#: wiki/forms.py
+msgid "No changes made. Nothing to save."
+msgstr "Nessun cambiamento. Nulla da salvare"
+
+#: wiki/forms.py wiki/templates/wiki/dir.html
+msgid "Slug"
+msgstr "Slug"
+
+#: wiki/forms.py
+msgid ""
+"This will be the address where your article can be found. Use only "
+"alphanumeric characters and - or _.<br>Note: If you change the slug later on,"
+" links pointing to this article are <b>not</b> updated."
+msgstr ""
+"Questo sarà l'indirizzo a cui si troverà l'articolo. Usa solo caratteri "
+"alfanumerici e - o _.<br>Nota: se cambi lo slug in seguito, i link che "
+"puntano a questo articolo <b>non</b> vengono aggiornati."
+
+#: wiki/forms.py
+msgid "Write a brief message for the article's history log."
+msgstr "Scrivi un breve messaggio da mostrare nel registro delle modifiche."
+
+#: wiki/forms.py
+msgid "Yes, I am sure"
+msgstr "Sì, sono sicuro"
+
+#: wiki/forms.py wiki/templates/wiki/deleted.html
+msgid "Purge"
+msgstr "Elimina definitivamente"
+
+#: wiki/forms.py
+msgid ""
+"Purge the article: Completely remove it (and all its contents) with no undo. "
+"Purging is a good idea if you want to free the slug such that users can "
+"create new articles in its place."
+msgstr ""
+"Elimina definitivamente l'articolo: lo rimuove del tutto (con tutti i suoi "
+"contenuti), senza possibilità di annullare. È utile se vuoi liberare lo slug,"
+" in modo che gli utenti possano creare nuovi articoli al suo posto."
+
+#: wiki/forms.py wiki/plugins/attachments/forms.py wiki/plugins/images/forms.py
+msgid "You are not sure enough!"
+msgstr "Non sei sicuro a sufficienza!"
+
+#: wiki/forms.py
+msgid "While you tried to delete this article, it was modified. TAKE CARE!"
+msgstr ""
+"Mentre cercavi di eliminare questo articolo, è stato modificato. FAI "
+"ATTENZIONE!"
+
+#: wiki/forms.py
+msgid "Lock article"
+msgstr "Blocca articolo"
+
+#: wiki/forms.py
+msgid "Deny all users access to edit this article."
+msgstr "Impedisci a tutti gli utenti di modificare questo articolo."
+
+#: wiki/forms.py
+msgid "Permissions"
+msgstr "Permessi"
+
+#: wiki/forms.py
+msgid "Owner"
+msgstr "Proprietario"
+
+#: wiki/forms.py
+msgid "Enter the username of the owner."
+msgstr "Inserisci l'username del proprietario."
+
+#: wiki/forms.py
+msgid "(none)"
+msgstr "(nessuno)"
+
+#: wiki/forms.py
+msgid "Group"
+msgstr "Gruppo"
+
+#: wiki/forms.py
+msgid "Inherit permissions"
+msgstr "Eredita permessi"
+
+#: wiki/forms.py
+msgid ""
+"Check here to apply the above permissions (excluding group and owner of the "
+"article) recursively to articles below this one."
+msgstr ""
+"Seleziona per applicare i permessi qui sopra (esclusi gruppo e proprietario "
+"dell'articolo) anche, ricorsivamente, agli articoli sotto questo."
+
+#: wiki/forms.py
+msgid "Inherit owner"
+msgstr "Eredita proprietario"
+
+#: wiki/forms.py
+msgid ""
+"Check here to apply the ownership setting recursively to articles below this "
+"one."
+msgstr ""
+"Seleziona per applicare il proprietario anche, ricorsivamente, agli articoli "
+"sotto questo."
+
+#: wiki/forms.py
+msgid "Inherit group"
+msgstr "Eredita gruppo"
+
+#: wiki/forms.py
+msgid ""
+"Check here to apply the group setting recursively to articles below this one."
+msgstr ""
+"Seleziona per applicare il gruppo anche, ricorsivamente, agli articoli sotto "
+"questo."
+
+#: wiki/forms.py
+msgid "Permission settings for the article were updated."
+msgstr "Le impostazioni dei permessi dell'articolo sono state aggiornate."
+
+#: wiki/forms.py
+msgid "Your permission settings were unchanged, so nothing saved."
+msgstr ""
+"Le impostazioni dei permessi non sono cambiate, nessuna modifica salvata."
+
+#: wiki/forms.py
+msgid "No user with that username"
+msgstr "Nessun utente ha questo nome utente"
+
+#: wiki/forms.py
+msgid "Article locked for editing"
+msgstr "Articolo bloccato per modifiche"
+
+#: wiki/forms.py
+msgid "Article unlocked for editing"
+msgstr "Articolo sbloccato per modifiche"
+
+#: wiki/forms.py wiki/templates/wiki/dir.html
+msgid "Filter..."
+msgstr "Filtra..."
+
+#: wiki/forms.py wiki/templates/wiki/search.html
+msgid "Search..."
+msgstr "Cerca..."
+
+#: wiki/forms_account_handling.py
+msgid "Passwords don't match"
+msgstr "Le password non corrispondono"
+
+#: wiki/models/article.py wiki/models/pluginbase.py
+#: wiki/plugins/attachments/models.py
+msgid "current revision"
+msgstr "revisione attuale"
+
+#: wiki/models/article.py
+msgid ""
+"The revision being displayed for this article. If you need to do a roll-back,"
+" simply change the value of this field."
+msgstr ""
+"La revisione mostrata per questo articolo. Se devi tornare a una versione "
+"precedente, cambia il valore di questo campo."
+
+#: wiki/models/article.py
+msgid "modified"
+msgstr "modificato"
+
+#: wiki/models/article.py
+msgid "Article properties last modified"
+msgstr "Ultima modifica delle proprietà dell'articolo"
+
+#: wiki/models/article.py
+msgid "owner"
+msgstr "proprietario"
+
+#: wiki/models/article.py
+msgid ""
+"The owner of the article, usually the creator. The owner always has both read"
+" and write access."
+msgstr ""
+"Il proprietario dell'articolo, di solito chi l'ha creato. Il proprietario ha "
+"sempre accesso in lettura e in scrittura."
+
+#: wiki/models/article.py
+msgid "group"
+msgstr "gruppo"
+
+#: wiki/models/article.py
+msgid ""
+"Like in a UNIX file system, permissions can be given to a user according to "
+"group membership. Groups are handled through the Django auth system."
+msgstr ""
+"Alla stregua di un file system UNIX, i permessi possono essere concessi ad un"
+" utente in base all’appartenenza ad un gruppo. I gruppi sono gestiti tramite "
+"il sistema di autenticazione di Django."
+
+#: wiki/models/article.py
+msgid "group read access"
+msgstr "accesso in lettura del gruppo"
+
+#: wiki/models/article.py
+msgid "group write access"
+msgstr "accesso in scrittura del gruppo"
+
+#: wiki/models/article.py
+msgid "others read access"
+msgstr "accesso in lettura per gli altri"
+
+#: wiki/models/article.py
+msgid "others write access"
+msgstr "accesso in scrittura per gli altri"
+
+#: wiki/models/article.py
+msgid "Can edit all articles and lock/unlock/restore"
+msgstr ""
+"Può modificare tutti gli articoli e bloccarli, sbloccarli e ripristinarli"
+
+#: wiki/models/article.py
+msgid "Can change ownership of any article"
+msgstr "Può cambiare il proprietario di qualsiasi articolo"
+
+#: wiki/models/article.py
+msgid "Can assign permissions to other users"
+msgstr "Può assegnare permessi ad altri utenti"
+
+#: wiki/models/article.py
+#, python-format
+msgid "Article without content (%(id)d)"
+msgstr "Articolo senza contenuto (%(id)d)"
+
+#: wiki/models/article.py
+msgid "content type"
+msgstr "tipo di contenuto"
+
+#: wiki/models/article.py
+msgid "object ID"
+msgstr "ID oggetto"
+
+#: wiki/models/article.py
+msgid "Article for object"
+msgstr "Articolo per oggetto"
+
+#: wiki/models/article.py
+msgid "Articles for object"
+msgstr "Articoli per oggetto"
+
+#: wiki/models/article.py
+msgid "revision number"
+msgstr "numero di revisione"
+
+#: wiki/models/article.py
+msgid "IP address"
+msgstr "Indirizzo IP"
+
+#: wiki/models/article.py
+msgid "user"
+msgstr "utente"
+
+#: wiki/models/article.py
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+#: wiki/templates/wiki/includes/revision_info.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "deleted"
+msgstr "eliminato"
+
+#: wiki/models/article.py
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+#: wiki/templates/wiki/article.html
+#: wiki/templates/wiki/includes/revision_info.html
+msgid "locked"
+msgstr "bloccato"
+
+#: wiki/models/article.py wiki/models/pluginbase.py wiki/models/urlpath.py
+msgid "article"
+msgstr "articolo"
+
+#: wiki/models/article.py
+msgid "article contents"
+msgstr "contenuto dell'articolo"
+
+#: wiki/models/article.py
+msgid "article title"
+msgstr "titolo dell'articolo"
+
+#: wiki/models/article.py
+msgid ""
+"Each revision contains a title field that must be filled out, even if the "
+"title has not changed"
+msgstr ""
+"Ogni revisione contiene un campo titolo che deve essere compilato anche se il"
+" titolo non è cambiato."
+
+#: wiki/models/pluginbase.py
+msgid "original article"
+msgstr "articolo originale"
+
+#: wiki/models/pluginbase.py
+msgid "Permissions are inherited from this article"
+msgstr "I permessi sono ereditati da questo articolo"
+
+#: wiki/models/pluginbase.py
+msgid "A plugin was changed"
+msgstr "Un plugin è stato cambiato"
+
+#: wiki/models/pluginbase.py
+msgid ""
+"The revision being displayed for this plugin. If you need to do a roll-back, "
+"simply change the value of this field."
+msgstr ""
+"La revisione mostrata per questo plugin. Se devi tornare indietro cambia "
+"semplicemente il valore di questo campo."
+
+#: wiki/models/urlpath.py
+msgid ""
+"This field is automatically updated, but you need to populate it when "
+"creating a new URL path."
+msgstr ""
+"Questo campo viene aggiornato automaticamente, ma devi compilarlo quando crei"
+" un nuovo percorso URL."
+
+#: wiki/models/urlpath.py
+msgid "slug"
+msgstr "slug"
+
+#: wiki/models/urlpath.py
+msgid "Position of URL path in the tree."
+msgstr "Posizione del percorso URL nell'albero."
+
+#: wiki/models/urlpath.py
+msgid "Moved to"
+msgstr "Spostato in"
+
+#: wiki/models/urlpath.py
+msgid "Article path was moved to this location"
+msgstr "Il percorso dell'articolo è stato spostato qui"
+
+#: wiki/models/urlpath.py
+msgid "(root)"
+msgstr "(root)"
+
+#: wiki/models/urlpath.py
+msgid "URL path"
+msgstr "percorso URL"
+
+#: wiki/models/urlpath.py
+msgid "URL paths"
+msgstr "percorsi URL"
+
+#: wiki/models/urlpath.py
+msgid "Sorry but you cannot have a root article with a slug."
+msgstr "Spiacenti, l'articolo radice non può avere uno slug."
+
+#: wiki/models/urlpath.py
+msgid "A non-root note must always have a slug."
+msgstr "Una pagina che non è la radice deve sempre avere uno slug."
+
+#: wiki/models/urlpath.py
+#, python-format
+msgid "There is already a root node on %s"
+msgstr "C'è già un nodo radice su %s"
+
+#: wiki/models/urlpath.py
+msgid ""
+"Articles who lost their parents\n"
+"===============================\n"
+"\n"
+"The children of this article have had their parents deleted. You should probably find a new home for them."
+msgstr ""
+"Articoli rimasti senza genitore\n"
+"===============================\n"
+"\n"
+"I genitori dei sotto-articoli di questo articolo sono stati eliminati. Probabilmente dovresti trovare loro una nuova collocazione."
+
+#: wiki/models/urlpath.py
+msgid "Lost and found"
+msgstr "Oggetti smarriti"
+
+#: wiki/plugins/attachments/apps.py
+msgid "Wiki attachments"
+msgstr "Allegati del wiki"
+
+#: wiki/plugins/attachments/forms.py
+msgid "A short summary of what the file contains"
+msgstr "Un breve riassunto del contenuto del file"
+
+#: wiki/plugins/attachments/forms.py
+msgid "Remove previous"
+msgstr "Rimuovi precedente"
+
+#: wiki/plugins/attachments/forms.py
+msgid "Remove previous attachment revisions and their files (to save space)?"
+msgstr ""
+"Rimuovere le revisioni precedenti dell'allegato e i loro file (per "
+"risparmiare spazio)?"
+
+#: wiki/plugins/attachments/forms.py
+msgid "File or zip archive"
+msgstr "File o zip"
+
+#: wiki/plugins/attachments/forms.py
+msgid "Unzip file"
+msgstr "Estrai il file"
+
+#: wiki/plugins/attachments/forms.py
+msgid ""
+"Create individual attachments for files in a .zip file - directories do not "
+"work."
+msgstr ""
+"Crea un allegato per ciascun file contenuto in un file .zip (le cartelle non "
+"sono supportate)."
+
+#: wiki/plugins/attachments/forms.py
+msgid "Not a zip file"
+msgstr "Non è un file zip"
+
+#: wiki/plugins/attachments/forms.py
+msgid "User not allowed to moderate this article"
+msgstr "L'utente non può moderare questo articolo"
+
+#: wiki/plugins/attachments/forms.py
+msgid "Yes I am sure..."
+msgstr "Sì sono sicuro..."
+
+#: wiki/plugins/attachments/models.py
+msgid ""
+"The revision of this attachment currently in use (on all articles using the "
+"attachment)"
+msgstr ""
+"La revisione di questo allegato attualmente in uso (in tutti gli articoli che"
+" lo usano)"
+
+#: wiki/plugins/attachments/models.py
+msgid "original filename"
+msgstr "nome file originale"
+
+#: wiki/plugins/attachments/models.py
+msgid "attachment"
+msgstr "allegato"
+
+#: wiki/plugins/attachments/models.py
+msgid "attachments"
+msgstr "allegati"
+
+#: wiki/plugins/attachments/models.py
+msgid "No file extension found in filename. That's not okay!"
+msgstr "Il file non ha alcuna estensione. Non va bene!"
+
+#: wiki/plugins/attachments/models.py
+msgid ""
+"The following filename is illegal: {filename:s}. Extension has to be one of "
+"{extensions:s}"
+msgstr ""
+"Il seguente nome di file non è consentito: {filename:s}. L'estensione deve "
+"essere una tra {extensions:s}"
+
+#: wiki/plugins/attachments/models.py
+msgid "file"
+msgstr "file"
+
+#: wiki/plugins/attachments/models.py
+msgid "attachment revision"
+msgstr "revisione allegato"
+
+#: wiki/plugins/attachments/models.py
+msgid "attachment revisions"
+msgstr "revisioni allegato"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/delete.html
+#: wiki/templates/wiki/plugins/attachments/delete.html
+msgid ""
+"The file may be referenced on other articles. Deleting it means that they "
+"will loose their references to this file. The following articles reference "
+"this file:"
+msgstr ""
+"Il file potrebbe essere usato in altri articoli. Eliminandolo, perderanno il "
+"riferimento a questo file. I seguenti articoli fanno riferimento a questo "
+"file:"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/delete.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/replace.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+#: wiki/plugins/images/templates/wiki/plugins/images/purge.html
+#: wiki/plugins/images/templates/wiki/plugins/images/revision_add.html
+#: wiki/templates/wiki/create.html wiki/templates/wiki/delete.html
+#: wiki/templates/wiki/move.html
+#: wiki/templates/wiki/plugins/attachments/delete.html
+#: wiki/templates/wiki/plugins/attachments/replace.html
+msgid "Go back"
+msgstr "Torna indietro"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/delete.html
+#: wiki/templates/wiki/plugins/attachments/delete.html
+msgid "Delete it!"
+msgstr "Eliminalo!"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/delete.html
+#: wiki/templates/wiki/plugins/attachments/delete.html
+msgid ""
+"You can remove a reference to a file, but it will retain its references on "
+"other articles."
+msgstr ""
+"Puoi rimuovere il riferimento a un file, ma resteranno i suoi riferimenti "
+"negli altri articoli."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/delete.html
+#: wiki/templates/wiki/plugins/attachments/delete.html
+msgid "Remove reference"
+msgstr "Rimuovi riferimento"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
+msgid "History of"
+msgstr "Cronologia di"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "File"
+msgstr "File"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Size"
+msgstr "Dimensione"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "Action"
+msgstr "Azione"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "Download"
+msgstr "Download"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/history.html
+msgid "Use this!"
+msgstr "Usa questo!"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/plugins/attachments/wiki_plugin.py
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "Attachments"
+msgstr "Allegati"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid ""
+"The following files are available for this article. Copy the markdown tag to "
+"directly refer to a file from the article text."
+msgstr ""
+"Per questo articolo sono disponibili i seguenti file. Copia il tag markdown "
+"per fare riferimento a un file direttamente dal testo dell'articolo."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid ""
+"Complete markdown code syntax: <code>[attachment:id title:\"text\" "
+"size]</code> <br> &nbsp;&nbsp;title: Link text replacement for the file name."
+" size: Show file size after the title."
+msgstr ""
+"Sintassi markdown completa: <code>[attachment:id title:\"testo\" size]</code>"
+" <br> &nbsp;&nbsp;title: testo del link al posto del nome del file. size: "
+"mostra la dimensione del file dopo il titolo."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Markdown tag"
+msgstr "Tag markdown"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Uploaded by"
+msgstr "Caricato da"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/replace.html
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/replace.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Replace"
+msgstr "Sostituisci"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "Detach"
+msgstr "Scollega"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "File history"
+msgstr "Cronologia file"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "revisions"
+msgstr "revisioni"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "There are no attachments for this article."
+msgstr "Non ci sono allegati per questo articolo."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "Upload new file"
+msgstr "Carica un nuovo file"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "Upload file"
+msgstr "Carica file"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "Search and add file"
+msgstr "Cerca e aggiungi file"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid ""
+"You can reuse files from other articles. These files are subject to updates "
+"on other articles which may or may not be a good thing."
+msgstr ""
+"Puoi riutilizzare file di altri articoli. Questi file seguono gli "
+"aggiornamenti fatti negli altri articoli, il che può essere un bene o meno."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "Restore attachments"
+msgstr "Ripristina allegati"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/deleted.html wiki/templates/wiki/deleted_list.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "Restore"
+msgstr "Ripristina"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid "Nothing to restore"
+msgstr "Niente da ripristinare"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/index.html
+#: wiki/templates/wiki/plugins/attachments/index.html
+msgid ""
+"The article is currently locked for editing, and therefore no new attachments"
+" can be added."
+msgstr ""
+"L'articolo è attualmente bloccato in modifica, quindi non è possibile "
+"aggiungere nuovi allegati."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/render.html
+msgid "This attachment is not permitted on this page."
+msgstr "Questo allegato non è consentito in questa pagina."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/render.html
+msgid "Click to download"
+msgstr "Clicca per scaricare"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/replace.html
+#, python-format
+msgid ""
+"Replacing an attachment means adding a new file that will be used in its "
+"place. All references to the file will be replaced by the one you upload and "
+"the file will be downloaded as <strong>%(filename)s</strong>. Please note "
+"that this attachment is in use on other articles, you may distort contents. "
+"However, do not hesitate to take advantage of this and make replacements for "
+"the listed articles where necessary. This way of working is more "
+"efficient...."
+msgstr ""
+"Sostituire un allegato significa aggiungere un nuovo file da usare al suo "
+"posto. Tutti i riferimenti al file verranno sostituiti da quello che carichi,"
+" e il file verrà scaricato come <strong>%(filename)s</strong>. Tieni presente"
+" che questo allegato è usato in altri articoli, il cui contenuto potrebbe "
+"risultarne alterato. Non esitare però ad approfittarne per fare le "
+"sostituzioni necessarie negli articoli elencati. Così si lavora in modo più "
+"efficiente...."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/replace.html
+#: wiki/templates/wiki/plugins/attachments/replace.html
+#, python-format
+msgid "Articles using %(filename)s"
+msgstr "Articoli che usano %(filename)s"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/replace.html
+#: wiki/templates/wiki/plugins/attachments/replace.html
+#, python-format
+msgid ""
+"Replacing an attachment means adding a new file that will be used in its "
+"place. All references to the file will be replaced by the one you upload and "
+"the file will be downloaded as <strong>%(filename)s</strong>."
+msgstr ""
+"Sostituire un allegato significa aggiungere un nuovo file da usare al suo "
+"posto. Tutti i riferimenti al file verranno sostituiti da quello che carichi,"
+" e il file verrà scaricato come <strong>%(filename)s</strong>."
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/replace.html
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/plugins/images/templates/wiki/plugins/images/revision_add.html
+#: wiki/templates/wiki/plugins/attachments/replace.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Upload replacement"
+msgstr "Carica il sostituto"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "Add file to"
+msgstr "Aggiungi file a"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "Add attachment from other article"
+msgstr "Aggiungi un allegato da un altro articolo"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "Search files and articles"
+msgstr "Cerca file e articoli"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "Main article"
+msgstr "Articolo principale"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "Add to article"
+msgstr "Aggiungi all'articolo"
+
+#: wiki/plugins/attachments/templates/wiki/plugins/attachments/search.html
+msgid "Your search did not return any results"
+msgstr "La ricerca non ha prodotto risultati"
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "Successfully added: %s"
+msgstr "Aggiunta riuscita: %s"
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "%s was successfully added."
+msgstr "%s è stato aggiunto."
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "%s uploaded and replaces old attachment."
+msgstr "%s è stato caricato e sostituisce il vecchio allegato."
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "Your file could not be saved: %s"
+msgstr "Impossibile salvare il file: %s"
+
+#: wiki/plugins/attachments/views.py
+msgid ""
+"Your new file will automatically be renamed to match the file already "
+"present. Files with different extensions are not allowed."
+msgstr ""
+"Il nuovo file sarà rinominato per coincidere con quello già esistente. Non "
+"sono ammessi file con estensioni differenti."
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "Current revision changed for %s."
+msgstr "Revisione corrente di %s cambiata."
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "Added a reference to \"%(att)s\" from \"%(art)s\"."
+msgstr "Aggiunto un riferimento a \"%(att)s\" da \"%(art)s\"."
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "\"%(att)s\" is already referenced."
+msgstr "\"%(att)s\" ha già un riferimento."
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "The file %s was deleted."
+msgstr "Il file %s è stato cancellato"
+
+#: wiki/plugins/attachments/views.py
+#, python-format
+msgid "This article is no longer related to the file %s."
+msgstr "Questo articolo non è più collegato al file %s."
+
+#: wiki/plugins/editsection/apps.py
+msgid "Wiki edit section"
+msgstr "Modifica di sezione del wiki"
+
+#: wiki/plugins/editsection/settings.py
+msgid "[edit]"
+msgstr "[modifica]"
+
+#: wiki/plugins/editsection/views.py
+msgid ""
+"Unable to find the selected section. The article was modified meanwhile."
+msgstr ""
+"Impossibile trovare la sezione selezionata. Nel frattempo l'articolo è stato "
+"modificato."
+
+#: wiki/plugins/editsection/views.py
+msgid ""
+"Your changes must be re-applied in the new section structure of the article."
+msgstr ""
+"Devi riapplicare le tue modifiche alla nuova struttura delle sezioni "
+"dell'articolo."
+
+#: wiki/plugins/editsection/views.py
+msgid ""
+"Unable to find the selected section in the current article. The article was "
+"changed in between. Your changed section is still available as the last now "
+"inactive revision of this article."
+msgstr ""
+"Impossibile trovare la sezione selezionata nell'articolo attuale: nel "
+"frattempo è stato modificato. La sezione che hai modificato è ancora "
+"disponibile come ultima revisione, ora non attiva, di questo articolo."
+
+#: wiki/plugins/editsection/views.py
+msgid "Please try again."
+msgstr "Riprova."
+
+#: wiki/plugins/globalhistory/apps.py
+msgid "Wiki Global History"
+msgstr "Cronologia globale Wiki"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/menubaritem.html
+msgid "Global history"
+msgstr "Cronologia globale"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+#, python-format
+msgid "List of <strong>%(cnt)s change</strong> in the wiki."
+msgid_plural "List of <strong>%(cnt)s changes</strong> in the wiki."
+msgstr[0] "Elenco di <strong>%(cnt)s modifica</strong> nel wiki."
+msgstr[1] "Elenco di <strong>%(cnt)s modifiche</strong> nel wiki."
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "Show all revisions of all articles"
+msgstr "Mostra tutte le revisioni di tutti gli articoli"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "Show last revision of every article"
+msgstr "Mostra l'ultima revisione di tutti gli articoli"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "Revision ID"
+msgstr "ID revisione"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "Article"
+msgstr "Articolo"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "Message"
+msgstr "Messaggio"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+#: wiki/templates/wiki/history.html
+msgid "no log message"
+msgstr "nessun messaggio di log"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+#: wiki/templates/wiki/includes/revision_info.html
+msgid "restored"
+msgstr "ripristinato"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+#: wiki/templates/wiki/includes/revision_info.html
+msgid "unlocked"
+msgstr "sbloccato"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+#: wiki/templates/wiki/includes/revision_info.html
+msgid "anonymous (IP logged)"
+msgstr "anonimo (IP registrato)"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "Go to article history"
+msgstr "Vai alla cronologia dell'articolo"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "Go to article"
+msgstr "Vai all'articolo"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "No more changes to display !"
+msgstr "Non ci sono altre modifiche da mostrare!"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "Go back to previous page"
+msgstr "Torna alla pagina precedente"
+
+#: wiki/plugins/globalhistory/templates/wiki/plugins/globalhistory/globalhistory.html
+msgid "No changes to display !"
+msgstr "Nessuna modifica da mostrare!"
+
+#: wiki/plugins/help/apps.py
+msgid "Wiki help"
+msgstr "Guida del wiki"
+
+#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
+msgid "Adding new articles"
+msgstr "Aggiungere nuovi articoli"
+
+#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
+msgid ""
+"To create a new wiki article, create a link to it. Clicking the link gives "
+"you the creation page."
+msgstr ""
+"Per creare un nuovo articolo del wiki, crea un link a esso. Facendo clic sul "
+"link arriverai alla pagina di creazione."
+
+#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
+#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
+msgid "An external link"
+msgstr "Un link esterno"
+
+#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
+msgid "Headers"
+msgstr "Intestazioni"
+
+#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
+msgid ""
+"Use these codes for headers and to automatically generate Tables of Contents."
+msgstr ""
+"Usa questi codici per i titoli e per generare automaticamente l'indice."
+
+#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
+msgid "Typography"
+msgstr "Tipografia"
+
+#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
+msgid "Lists"
+msgstr "Elenchi"
+
+#: wiki/plugins/help/templates/wiki/plugins/help/sidebar.html
+msgid "Tables"
+msgstr "Tabelle"
+
+#: wiki/plugins/help/wiki_plugin.py
+msgid "Help"
+msgstr "Aiuto"
+
+#: wiki/plugins/images/apps.py
+msgid "Wiki images"
+msgstr "Immagini del wiki"
+
+#: wiki/plugins/images/forms.py
+#, python-format
+msgid ""
+"New image %s was successfully uploaded. You can use it by selecting it from "
+"the list of available images."
+msgstr ""
+"La nuova immagine %s è stata caricata. Puoi usarla selezionandola dall'elenco"
+" delle immagini disponibili."
+
+#: wiki/plugins/images/forms.py
+msgid "Are you sure?"
+msgstr "Sei sicuro?"
+
+#: wiki/plugins/images/models.py
+msgid "image"
+msgstr "immagine"
+
+#: wiki/plugins/images/models.py
+msgid "images"
+msgstr "immagini"
+
+#: wiki/plugins/images/models.py
+#, python-format
+msgid "Image: %s"
+msgstr "Immagine: %s"
+
+#: wiki/plugins/images/models.py
+msgid "Current revision not set!!"
+msgstr "Revisione attuale non impostata!!"
+
+#: wiki/plugins/images/models.py
+msgid "image revision"
+msgstr "revisione immagine"
+
+#: wiki/plugins/images/models.py
+msgid "image revisions"
+msgstr "revisioni immagini"
+
+#: wiki/plugins/images/models.py
+#, python-format
+msgid "Image Revision: %d"
+msgstr "Revisione dell'immagine: %d"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/plugins/images/wiki_plugin.py
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Images"
+msgstr "Immagini"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid ""
+"The following images are available for this article. Copy the markdown tag to"
+" directly refer to an image from the article text."
+msgstr ""
+"Per questo articolo sono disponibili le seguenti immagini. Copia il tag "
+"markdown per fare riferimento a un'immagine direttamente dal testo "
+"dell'articolo."
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Back to edit page"
+msgstr "Torna alla pagina di modifica"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "No file"
+msgstr "Nessun file"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Upload and publish new image"
+msgstr "Carica e pubblica una nuova immagine"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Restore image"
+msgstr "Ripristina immagine"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Remove image"
+msgstr "Elimina immagine"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Completely delete"
+msgstr "Rimuovi totalmente"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "Revert to this version"
+msgstr "Ripristina questa versione"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/index.html
+#: wiki/templates/wiki/plugins/images/index.html
+msgid "There are no images for this article."
+msgstr "Non ci sono immagini per questo articolo."
+
+#: wiki/plugins/images/templates/wiki/plugins/images/purge.html
+#: wiki/templates/wiki/deleted.html
+msgid "Purge deletion"
+msgstr "Eliminazione definitiva"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/purge.html
+msgid "Purge image: Completely remove image file and all revisions."
+msgstr ""
+"Elimina definitivamente l'immagine: rimuove del tutto il file e tutte le "
+"revisioni."
+
+#: wiki/plugins/images/templates/wiki/plugins/images/purge.html
+msgid "Remove it completely!"
+msgstr "Cancellala definitivamente!"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/render.html
+#: wiki/templates/wiki/plugins/images/render.html
+msgid "Image not found"
+msgstr "Immagine non trovata"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/revision_add.html
+msgid "Replace image"
+msgstr "Sostituisci immagine"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/revision_add.html
+msgid "Choose an image file to replace current image."
+msgstr "Scegli un file immagine per rimpiazzare l'immagine attuale."
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Insert Image"
+msgstr "Inserisci immagine"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Image id"
+msgstr "Id immagine"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Insert"
+msgstr "Inserisci"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "No images found for this article"
+msgstr "Nessuna immagine trovata per questo articolo"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Manage images"
+msgstr "Gestisci immagini"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Add new image"
+msgstr "Aggiungi una nuova immagine"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Add image"
+msgstr "Aggiungi immagine"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "You do not have permissions to add images."
+msgstr "Non hai i permessi per aggiungere immagini."
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "How to use images"
+msgstr "Come utilizzare le immagini"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid ""
+"After uploading an image, it is attached to this particular article and can "
+"be used only here. Other users may replace the image, but older versions are "
+"kept. To show the image press the Insert button and select the options you "
+"want to use. You can use Markdown in the caption. The Markdown code syntax "
+"for images looks like this"
+msgstr ""
+"Dopo il caricamento, un'immagine resta allegata a questo specifico articolo e"
+" può essere usata solo qui. Altri utenti possono sostituirla, ma le versioni "
+"precedenti vengono conservate. Per mostrare l'immagine premi il pulsante "
+"Inserisci e scegli le opzioni che vuoi usare. Nella didascalia puoi usare "
+"Markdown. La sintassi Markdown per le immagini è questa"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Possible values for align are"
+msgstr "I possibili valori di allineamento sono"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Possible values for size are"
+msgstr "I possibili valori della dimensione sono"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Alignment"
+msgstr "Allineamento"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Caption"
+msgstr "Didascalia"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Enter caption"
+msgstr "Inserisci didascalia"
+
+#: wiki/plugins/images/templates/wiki/plugins/images/sidebar.html
+#: wiki/templates/wiki/plugins/images/sidebar.html
+msgid "Insert image"
+msgstr "Inserisci immagine"
+
+#: wiki/plugins/images/views.py
+#, python-format
+msgid "%s has been restored"
+msgstr "%s è stato ripristinato"
+
+#: wiki/plugins/images/views.py
+#, python-format
+msgid "%s has been marked as deleted"
+msgstr "%s è stato contrassegnato come eliminato"
+
+#: wiki/plugins/images/views.py
+#, python-format
+msgid "%(file)s has been changed to revision #%(revision)d"
+msgstr "%(file)s è passato alla revisione n. %(revision)d"
+
+#: wiki/plugins/images/views.py
+#, python-format
+msgid "%(file)s has been saved."
+msgstr "%(file)s è stato salvato."
+
+#: wiki/plugins/links/apps.py
+msgid "Wiki links"
+msgstr "Link del wiki"
+
+#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
+msgid "Link to another wiki page"
+msgstr "Link a un'altra pagina del wiki"
+
+#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
+msgid ""
+"Type in something from another wiki page's title and auto-complete will help "
+"you create a tag for your wiki link. Tags for links look like this:"
+msgstr ""
+"Scrivi una parte del titolo di un'altra pagina del wiki e il completamento "
+"automatico ti aiuterà a creare il tag del link. I tag dei link sono così:"
+
+#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
+msgid ""
+"You can link to another website simply by inserting an address example.com or"
+" http://example.com or by using the markdown syntax:"
+msgstr ""
+"Puoi creare un link a un altro sito semplicemente inserendo un indirizzo, "
+"come example.com o http://example.com, oppure con la sintassi markdown:"
+
+#: wiki/plugins/links/wiki_plugin.py
+msgid "Links"
+msgstr "Link"
+
+#: wiki/plugins/macros/apps.py
+msgid "Wiki macros"
+msgstr "Macro del wiki"
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Article list"
+msgstr "Elenco degli articoli"
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Insert a list of articles in this level."
+msgstr "Inserisce un elenco degli articoli di questo livello."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Maximum depth to show levels for."
+msgstr "Profondità massima dei livelli da mostrare."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Table of contents"
+msgstr "Indice"
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Insert a table of contents matching the headings."
+msgstr "Inserisce un indice corrispondente ai titoli."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Title to insert in the Table of Contents' <div>. Defaults to Contents."
+msgstr "Titolo da inserire nel <div> dell'indice. Predefinito: Contents."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Base level for headers. Defaults to 1."
+msgstr "Livello di base dei titoli. Predefinito: 1."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid ""
+"Word separator. Character which replaces white space in id. Defaults to “-”."
+msgstr ""
+"Separatore di parole: il carattere che sostituisce gli spazi negli id. "
+"Predefinito: “-”."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid ""
+"Set to True to cause all headers to link to themselves. Default is False."
+msgstr ""
+"Imposta a True per fare in modo che ogni titolo sia un link a sé stesso. "
+"Predefinito: False."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "CSS class(es) used for the link. Defaults to toclink."
+msgstr "Classi CSS usate per il link. Predefinito: toclink."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid ""
+"Set to True or a string to generate permanent links at the end of each "
+"header. Useful with Sphinx style sheets."
+msgstr ""
+"Imposta a True, o a una stringa, per generare link permanenti alla fine di "
+"ogni titolo. Utile con i fogli di stile in stile Sphinx."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "CSS class(es) used for the link. Defaults to headerlink."
+msgstr "Classi CSS usate per il link. Predefinito: headerlink."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Title attribute of the permanent link. Defaults to Permanent link."
+msgstr "Attributo title del link permanente. Predefinito: Permanent link."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid ""
+"Define the range of section levels to include in the Table of Contents. A "
+"single integer (b) defines the bottom section level (<h1>..<hb>) only. A "
+"string consisting of two digits separated by a hyphen in between ('2-5'), "
+"define the top (t) and the bottom (b) (<ht>..<hb>). Defaults to 6 (bottom)."
+msgstr ""
+"Definisce l'intervallo dei livelli di sezione da includere nell'indice. Un "
+"singolo intero (b) definisce solo il livello di sezione più basso "
+"(<h1>..<hb>). Una stringa di due cifre separate da un trattino ('2-5') "
+"definisce il livello più alto (t) e quello più basso (b) (<ht>..<hb>). "
+"Predefinito: 6 (il più basso)."
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "WikiLinks"
+msgstr "WikiLinks"
+
+#: wiki/plugins/macros/mdx/macro.py
+msgid "Insert a link to another wiki page with a short notation."
+msgstr "Inserisce un link a un'altra pagina del wiki con una notazione breve."
+
+#: wiki/plugins/macros/templates/wiki/plugins/macros/article_list.html
+msgid "Article index"
+msgstr "Indice degli articoli"
+
+#: wiki/plugins/macros/templates/wiki/plugins/macros/article_list.html
+msgid "Nothing below this level"
+msgstr "Nessun articolo sotto questo livello"
+
+#: wiki/plugins/macros/wiki_plugin.py
+msgid "Macros"
+msgstr "Macro"
+
+#: wiki/plugins/pymdown/apps.py
+msgid "PyMDown Extension"
+msgstr "Estensione PyMDown"
+
+#: wiki/plugins/pymdown/settings.py
+msgid "Admonition"
+msgstr "Avviso"
+
+#: wiki/plugins/pymdown/settings.py
+msgid ""
+"Insert an Admonition html tag. <a "
+"href=\"https://facelessuser.github.io/pymdown-"
+"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Open "
+"external docs ↗</a>"
+msgstr ""
+"Inserisce un tag html di avviso (admonition). <a "
+"href=\"https://facelessuser.github.io/pymdown-"
+"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Apri la "
+"documentazione esterna ↗</a>"
+
+#: wiki/plugins/pymdown/settings.py
+msgid ""
+"These are Bootstrap alert levels. Possible values: note, attention, caution, "
+"danger, error, tip, hint, warning"
+msgstr ""
+"Sono i livelli di avviso di Bootstrap. Valori possibili: note, attention, "
+"caution, danger, error, tip, hint, warning"
+
+#: wiki/plugins/pymdown/settings.py
+msgid ""
+"These are attributes that are added to the admonition html tag. Example: "
+"{class: class-name: id: id-name}"
+msgstr ""
+"Sono gli attributi aggiunti al tag html dell'avviso. Esempio: {class: class-"
+"name: id: id-name}"
+
+#: wiki/plugins/pymdown/settings.py
+msgid "Definition"
+msgstr "Definizione"
+
+#: wiki/plugins/pymdown/settings.py
+msgid ""
+"Insert a Definition html tag. <a "
+"href=\"https://facelessuser.github.io/pymdown-"
+"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Open "
+"external docs ↗</a>"
+msgstr ""
+"Inserisce un tag html di definizione. <a "
+"href=\"https://facelessuser.github.io/pymdown-"
+"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Apri la "
+"documentazione esterna ↗</a>"
+
+#: wiki/plugins/pymdown/settings.py
+msgid ""
+"Insert a Details html tag. <a href=\"https://facelessuser.github.io/pymdown-"
+"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Open "
+"external docs ↗</a>"
+msgstr ""
+"Inserisce un tag html di dettagli (details). <a "
+"href=\"https://facelessuser.github.io/pymdown-"
+"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Apri la "
+"documentazione esterna ↗</a>"
+
+#: wiki/plugins/pymdown/settings.py
+msgid "These are Bootstrap alert levels. "
+msgstr "Sono i livelli di avviso di Bootstrap. "
+
+#: wiki/plugins/pymdown/settings.py
+msgid ""
+"Boolean value of 'True' or 'False' to indicate that it is by default open or "
+"closed. Default False."
+msgstr ""
+"Valore booleano 'True' o 'False' che indica se è aperto o chiuso per "
+"impostazione predefinita. Predefinito: False."
+
+#: wiki/plugins/pymdown/settings.py
+msgid "HTML"
+msgstr "HTML"
+
+#: wiki/plugins/pymdown/settings.py
+msgid ""
+"Insert a HTML html tag. NOTE: The wiki uses bleach to clean both HTML tags "
+"and certain attributes. <a href=\"https://facelessuser.github.io/pymdown-"
+"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Open "
+"external docs ↗</a>"
+msgstr ""
+"Inserisce un tag html. NOTA: il wiki usa bleach per ripulire sia i tag HTML "
+"sia alcuni attributi. <a href=\"https://facelessuser.github.io/pymdown-"
+"extensions/extensions/blocks/plugins/admonition/\" target=\"_blank\">Apri la "
+"documentazione esterna ↗</a>"
+
+#: wiki/plugins/pymdown/settings.py
+msgid ""
+"String value to control how Markdown content is processed. Valid options are:"
+" auto, block, inline, html, and raw."
+msgstr ""
+"Stringa che controlla come viene elaborato il contenuto Markdown. Opzioni "
+"valide: auto, block, inline, html e raw."
+
+#: wiki/plugins/pymdown/wiki_plugin.py
+msgid "PyMdown Macros"
+msgstr "Macro PyMdown"
+
+#: wiki/plugins/redlinks/apps.py
+msgid "Wiki red links"
+msgstr "Link rossi del wiki"
+
+#: wiki/templates/wiki/accounts/login.html
+msgid "Please log in"
+msgstr "Accedi"
+
+#: wiki/templates/wiki/accounts/login.html
+msgid "Log me in..."
+msgstr "Accedi..."
+
+#: wiki/templates/wiki/accounts/signup.html
+msgid "Sign me up..."
+msgstr "Registrati..."
+
+#: wiki/templates/wiki/article.html
+msgid "This article was last modified:"
+msgstr "Ultima modifica di questo articolo:"
+
+#: wiki/templates/wiki/create.html
+msgid "Add new article"
+msgstr "Aggiungi un nuovo articolo"
+
+#: wiki/templates/wiki/create.html
+msgid "Create article"
+msgstr "Crea articolo"
+
+#: wiki/templates/wiki/create_root.html
+msgid "Create root article"
+msgstr "Crea l'articolo radice"
+
+#: wiki/templates/wiki/create_root.html wiki/templates/wiki/root_missing.html
+msgid "Congratulations!"
+msgstr "Congratulazioni!"
+
+#: wiki/templates/wiki/create_root.html
+msgid ""
+"You have django-wiki installed... but there are no articles. So it's time to "
+"create the first one, the root article."
+msgstr ""
+"Hai installato django-wiki... ma non ci sono articoli. È ora di creare il "
+"primo, l'articolo radice."
+
+#: wiki/templates/wiki/create_root.html
+msgid ""
+"In the beginning, it will only be editable by administrators, but you can "
+"define permissions after."
+msgstr ""
+"All'inizio potranno modificarlo solo gli amministratori, ma potrai definire i"
+" permessi in seguito."
+
+#: wiki/templates/wiki/create_root.html
+msgid "Root article"
+msgstr "Articolo radice"
+
+#: wiki/templates/wiki/create_root.html
+msgid "Create root"
+msgstr "Crea radice"
+
+#: wiki/templates/wiki/delete.html wiki/templates/wiki/edit.html
+msgid "Delete article"
+msgstr "Elimina articolo"
+
+#: wiki/templates/wiki/delete.html
+msgid "You cannot delete a root article."
+msgstr "Non puoi eliminare un articolo radice."
+
+#: wiki/templates/wiki/delete.html
+msgid ""
+"You cannot delete this article because you do not have permission to delete "
+"articles with children. Try to remove the children manually one-by-one."
+msgstr ""
+"Non puoi eliminare questo articolo perché non hai il permesso di eliminare "
+"articoli con sotto-articoli. Prova a rimuovere i sotto-articoli manualmente, "
+"uno alla volta."
+
+#: wiki/templates/wiki/delete.html
+msgid ""
+"You are deleting an article. This means that its children will be deleted as "
+"well. If you choose to purge, children will also be purged!"
+msgstr ""
+"Stai eliminando un articolo. Verranno eliminati anche i suoi sotto-articoli. "
+"Se scegli l'eliminazione definitiva, anche i sotto-articoli verranno "
+"eliminati definitivamente!"
+
+#: wiki/templates/wiki/delete.html
+msgid "Articles that will be deleted"
+msgstr "Articoli che verranno eliminati"
+
+#: wiki/templates/wiki/delete.html
+msgid "...and more!"
+msgstr "... e molto altro!"
+
+#: wiki/templates/wiki/delete.html
+msgid "You are deleting an article. Please confirm."
+msgstr "Stai eliminando un articolo. Conferma."
+
+#: wiki/templates/wiki/deleted.html
+msgid "Article deleted"
+msgstr "Articolo eliminato"
+
+#: wiki/templates/wiki/deleted.html
+msgid "The article you were looking for has been deleted."
+msgstr "L'articolo che cercavi è stato eliminato."
+
+#: wiki/templates/wiki/deleted.html
+msgid "You may restore this article and its children by clicking restore."
+msgstr ""
+"Puoi ripristinare questo articolo e i suoi sotto-articoli facendo clic su "
+"Ripristina."
+
+#: wiki/templates/wiki/deleted.html
+msgid ""
+"You may remove this article and any children permanently and free their slugs"
+" by clicking the below button. This action cannot be undone."
+msgstr ""
+"Puoi rimuovere definitivamente questo articolo e tutti i suoi sotto-articoli,"
+" liberandone gli slug, con il pulsante qui sotto. L'azione non può essere "
+"annullata."
+
+#: wiki/templates/wiki/deleted_list.html
+msgid "Admin Panel"
+msgstr "Pannello di amministrazione"
+
+#: wiki/templates/wiki/deleted_list.html
+msgid "Deleted Articles"
+msgstr "Articoli eliminati"
+
+#: wiki/templates/wiki/deleted_list.html
+msgid "Page Title"
+msgstr "Titolo della pagina"
+
+#: wiki/templates/wiki/deleted_list.html
+msgid "Date Deleted"
+msgstr "Data di eliminazione"
+
+#: wiki/templates/wiki/deleted_list.html
+msgid "Restore Article"
+msgstr "Ripristina l'articolo"
+
+#: wiki/templates/wiki/deleted_list.html
+msgid "No deleted articles to display"
+msgstr "Nessun articolo eliminato da mostrare"
+
+#: wiki/templates/wiki/dir.html
+msgid "Listing articles in"
+msgstr "Articoli in"
+
+#: wiki/templates/wiki/dir.html
+msgid "Up one level"
+msgstr "Su di un livello"
+
+#: wiki/templates/wiki/dir.html
+msgid "Add article"
+msgstr "Aggiungi articolo"
+
+#: wiki/templates/wiki/dir.html
+msgid "clear"
+msgstr "cancella"
+
+#: wiki/templates/wiki/dir.html
+msgid "article,articles"
+msgstr "articolo,articoli"
+
+#: wiki/templates/wiki/dir.html
+msgid "is,are"
+msgstr "è presente,sono presenti"
+
+#: wiki/templates/wiki/dir.html
+#, python-format
+msgid ""
+"Browsing <strong><a href=\"%(self_url)s\">/%(path)s</a></strong>. There "
+"%(articles_plur_verb)s <strong>%(cnt)s %(articles_plur)s</strong> in this "
+"level."
+msgstr ""
+"Stai sfogliando <strong><a href=\"%(self_url)s\">/%(path)s</a></strong>. In "
+"questo livello %(articles_plur_verb)s <strong>%(cnt)s "
+"%(articles_plur)s</strong>."
+
+#: wiki/templates/wiki/dir.html wiki/templates/wiki/search.html
+msgid "Last modified"
+msgstr "Ultima modifica"
+
+#: wiki/templates/wiki/dir.html wiki/templates/wiki/search.html
+msgid "There are no articles in this level"
+msgstr "Non ci sono articoli in questo livello"
+
+#: wiki/templates/wiki/edit.html
+msgid "Warning:"
+msgstr "Attenzione:"
+
+#: wiki/templates/wiki/edit.html
+msgid "You are not logged in. Your IP address will be logged."
+msgstr "Non hai effettuato l'accesso. Il tuo indirizzo IP verrà registrato."
+
+#: wiki/templates/wiki/edit.html
+msgid "Click here to log in"
+msgstr "Fai clic qui per accedere"
+
+#: wiki/templates/wiki/edit.html
+msgid "Preview"
+msgstr "Anteprima"
+
+#: wiki/templates/wiki/edit.html wiki/templates/wiki/settings.html
+msgid "Save changes"
+msgstr "Salva modifiche"
+
+#: wiki/templates/wiki/edit.html wiki/templates/wiki/move.html
+msgid "Move article"
+msgstr "Sposta l'articolo"
+
+#: wiki/templates/wiki/edit.html
+msgid "Back to editor"
+msgstr "Torna all'editor"
+
+#: wiki/templates/wiki/error.html
+msgid "Error"
+msgstr "Errore"
+
+#: wiki/templates/wiki/error.html
+msgid "Not found"
+msgstr "Non trovato"
+
+#: wiki/templates/wiki/error.html
+msgid "This article was not found, and neither was its parent article."
+msgstr ""
+"Questo articolo non è stato trovato, e nemmeno il suo articolo superiore."
+
+#: wiki/templates/wiki/error.html
+msgid "Start page"
+msgstr "Pagina iniziale"
+
+#: wiki/templates/wiki/error.html
+msgid "There was some sort of error accessing this page. Sorry!"
+msgstr "Si è verificato un errore nell'accesso a questa pagina. Ci dispiace!"
+
+#: wiki/templates/wiki/error.html
+msgid "Back to"
+msgstr "Torna a"
+
+#: wiki/templates/wiki/history.html
+msgid ""
+"Click each revision to see a list of edited lines. Click the Preview button "
+"to see how the article looked at this stage. At the bottom of this page, you "
+"can change to a particular revision or merge an old revision with the current"
+" one."
+msgstr ""
+"Fai clic su ogni revisione per vedere l'elenco delle righe modificate. Fai "
+"clic sul pulsante Anteprima per vedere com'era l'articolo in quel momento. In"
+" fondo a questa pagina puoi passare a una revisione specifica o unire una "
+"vecchia revisione con quella attuale."
+
+#: wiki/templates/wiki/history.html
+msgid "Preview this revision"
+msgstr "Anteprima di questa revisione"
+
+#: wiki/templates/wiki/history.html
+msgid "Auto log:"
+msgstr "Registro automatico:"
+
+#: wiki/templates/wiki/history.html
+msgid "Merge selected with current..."
+msgstr "Unisci la selezionata con quella attuale..."
+
+#: wiki/templates/wiki/history.html
+msgid "Switch to selected version"
+msgstr "Passa alla versione selezionata"
+
+#: wiki/templates/wiki/history.html
+msgid "Back to history view"
+msgstr "Torna alla cronologia"
+
+#: wiki/templates/wiki/history.html
+msgid "Switch to this version"
+msgstr "Passa a questa versione"
+
+#: wiki/templates/wiki/history.html
+msgid "Merge with current"
+msgstr "Unisci all'attuale"
+
+#: wiki/templates/wiki/history.html
+msgid ""
+"When you merge a revision with the current, all data will be retained from "
+"both versions and merged at its approximate location from each revision."
+msgstr ""
+"Quando unisci una revisione con l'attuale, tutti i dati saranno mantenuti in "
+"entrambe le versioni e unite nella posizione approssimativa di ogni "
+"revisione."
+
+#: wiki/templates/wiki/history.html
+msgid "After this, it's important to do a manual review."
+msgstr "Dopo questa operazione è importante fare una revisione manuale."
+
+#: wiki/templates/wiki/history.html
+msgid "Create new merged version"
+msgstr "Crea una nuova versione unita"
+
+#: wiki/templates/wiki/includes/anonymous_blocked.html
+#, python-format
+msgid ""
+"You need to <a href=\"%(login_url)s\">log in</a> or <a "
+"href=\"%(signup_url)s\">sign up</a> to use this function."
+msgstr ""
+"Devi <a href=\"%(login_url)s\">accedere</a> o <a "
+"href=\"%(signup_url)s\">registrarti</a> per usare questa funzione."
+
+#: wiki/templates/wiki/includes/anonymous_blocked.html
+msgid "You need to log in or sign up to use this function."
+msgstr "Devi accedere o registrarti per usare questa funzione."
+
+#: wiki/templates/wiki/includes/article_menu.html
+msgid "View"
+msgstr "Visualizza"
+
+#: wiki/templates/wiki/includes/article_menu.html
+msgid "View Source"
+msgstr "Visualizza sorgente"
+
+#: wiki/templates/wiki/includes/article_menu.html
+#: wiki/templates/wiki/settings.html
+msgid "Settings"
+msgstr "Impostazioni"
+
+#: wiki/templates/wiki/includes/breadcrumbs.html
+msgid "Sub-articles for"
+msgstr "Sotto-articoli di"
+
+#: wiki/templates/wiki/includes/breadcrumbs.html
+msgid "No sub-articles"
+msgstr "Nessun sotto-articolo"
+
+#: wiki/templates/wiki/includes/breadcrumbs.html
+msgid "...and more"
+msgstr "...e altri"
+
+#: wiki/templates/wiki/includes/breadcrumbs.html
+msgid "Browse articles in this level"
+msgstr "Sfoglia gli articoli di questo livello"
+
+#: wiki/templates/wiki/includes/breadcrumbs.html
+msgid "Create new article"
+msgstr "Crea un nuovo articolo"
+
+#: wiki/templates/wiki/includes/breadcrumbs.html
+#, python-format
+msgid "New article next to %(title)s"
+msgstr "Nuovo articolo accanto a %(title)s"
+
+#: wiki/templates/wiki/includes/breadcrumbs.html
+#, python-format
+msgid "New article below %(title)s"
+msgstr "Nuovo articolo sotto %(title)s"
+
+#: wiki/templates/wiki/includes/revision_info.html
+msgid "by"
+msgstr "di"
+
+#: wiki/templates/wiki/includes/revision_info.html
+msgid "anonymous (IP not logged)"
+msgstr "anonimo (IP non registrato)"
+
+#: wiki/templates/wiki/includes/revision_info.html
+msgid "current"
+msgstr "attuale"
+
+#: wiki/templates/wiki/move.html
+msgid "Move"
+msgstr "Sposta"
+
+#: wiki/templates/wiki/move.html
+#, python-format
+msgid ""
+"%(cnt)s nested article will also be moved. <br> Be careful, links to this "
+"article and %(cnt)s article nested in this hierarchy will not be updated."
+msgid_plural ""
+"%(cnt)s nested articles will also be moved. <br> Be careful, links to this "
+"article and %(cnt)s articles nested in this hierarchy will not be updated."
+msgstr[0] ""
+"Verrà spostato anche %(cnt)s articolo annidato. <br> Attenzione: i link a "
+"questo articolo e all'articolo annidato in questa gerarchia non verranno "
+"aggiornati."
+msgstr[1] ""
+"Verranno spostati anche %(cnt)s articoli annidati. <br> Attenzione: i link a "
+"questo articolo e ai %(cnt)s articoli annidati in questa gerarchia non "
+"verranno aggiornati."
+
+#: wiki/templates/wiki/permission_denied.html
+msgid "Permission Denied"
+msgstr "Permesso negato"
+
+#: wiki/templates/wiki/permission_denied.html
+msgid "Sorry, you don't have permission to access this page."
+msgstr "Spiacenti, non hai il permesso di accedere a questa pagina."
+
+#: wiki/templates/wiki/permission_denied.html
+msgid "This article is locked for editing."
+msgstr "Questo articolo è bloccato in modifica."
+
+#: wiki/templates/wiki/permission_denied.html
+msgid "Back to article"
+msgstr "Torna all'articolo"
+
+#: wiki/templates/wiki/plugins/attachments/replace.html
+#, python-format
+msgid ""
+"Replacing an attachment means adding a new file that will be used in its "
+"place. All references to the file will be replaced by the one you upload and "
+"the file will be downloaded as <strong>%(filename)s</strong>. Please note "
+"that this attachment is in use on other articles, you may distort contents. "
+"However, do not hestitate to take advantage of this and make replacements for"
+" the listed articles where necessary. This way of working is more "
+"efficient...."
+msgstr ""
+"Sostituire un allegato significa aggiungere un nuovo file da usare al suo "
+"posto. Tutti i riferimenti al file verranno sostituiti da quello che carichi,"
+" e il file verrà scaricato come <strong>%(filename)s</strong>. Tieni presente"
+" che questo allegato è usato in altri articoli, il cui contenuto potrebbe "
+"risultarne alterato. Non esitare però ad approfittarne per fare le "
+"sostituzioni necessarie negli articoli elencati. Così si lavora in modo più "
+"efficiente...."
+
+#: wiki/templates/wiki/preview_inline.html
+msgid "Previewing revision"
+msgstr "Anteprima della revisione"
+
+#: wiki/templates/wiki/preview_inline.html
+msgid "Previewing merge between"
+msgstr "Anteprima dell'unione tra"
+
+#: wiki/templates/wiki/preview_inline.html
+msgid "and"
+msgstr "e"
+
+#: wiki/templates/wiki/preview_inline.html wiki/views/article.py
+msgid "You cannot merge with a deleted revision"
+msgstr "Non puoi unire una revisione eliminata"
+
+#: wiki/templates/wiki/preview_inline.html
+msgid "This revision has been deleted."
+msgstr "Questa revisione è stata eliminata."
+
+#: wiki/templates/wiki/preview_inline.html
+msgid "Restoring to this revision will mark the article as deleted."
+msgstr ""
+"Ripristinare questa revisione contrassegnerà l'articolo come eliminato."
+
+#: wiki/templates/wiki/root_missing.html
+msgid ""
+"You have django-wiki installed and it seems to be working. But there are no "
+"articles yet."
+msgstr ""
+"Hai installato django-wiki e sembra funzionare. Ma non ci sono ancora "
+"articoli."
+
+#: wiki/templates/wiki/root_missing.html
+msgid ""
+"Not to worry! You simply have to login with a superuser account and create "
+"the first article in the root of the URL hierarchy."
+msgstr ""
+"Nessun problema! Basta accedere con un account di superutente e creare il "
+"primo articolo nella radice della gerarchia degli URL."
+
+#: wiki/templates/wiki/root_missing.html
+msgid "Click here to login"
+msgstr "Fai clic qui per accedere"
+
+#: wiki/templates/wiki/root_missing.html
+msgid ""
+"But since you're logged in as a superuser, we should really get started..."
+msgstr ""
+"Ma visto che hai effettuato l'accesso come superutente, dovremmo proprio "
+"iniziare..."
+
+#: wiki/templates/wiki/root_missing.html
+msgid "Yes, I'll go and create the first article"
+msgstr "Sì, vado a creare il primo articolo"
+
+#: wiki/templates/wiki/root_missing.html
+msgid "No thanks, I'd rather read the documentation"
+msgstr "No grazie, preferisco leggere la documentazione"
+
+#: wiki/templates/wiki/search.html
+msgid "Search results for:"
+msgstr "Risultati della ricerca per:"
+
+#: wiki/templates/wiki/search.html
+#, python-format
+msgid "Your search returned <strong>%(cnt)s</strong> results."
+msgstr "La ricerca ha prodotto <strong>%(cnt)s</strong> risultati."
+
+#: wiki/templates/wiki/search.html
+msgid "Searching in"
+msgstr "Ricerca in"
+
+#: wiki/templates/wiki/search.html
+msgid "Searching whole wiki"
+msgstr "Ricerca in tutto il wiki"
+
+#: wiki/templates/wiki/source.html
+msgid "Source of"
+msgstr "Sorgente di"
+
+#: wiki/templates/wiki/source.html
+msgid "This article is currently locked for editing."
+msgstr "Questo articolo è attualmente bloccato in modifica."
+
+#: wiki/views/accounts.py
+msgid "Account signup is only allowed for administrators."
+msgstr "La registrazione di account è consentita solo agli amministratori."
+
+#: wiki/views/accounts.py
+msgid "You are now signed up... and now you can sign in!"
+msgstr "Ora sei registrato... e puoi accedere!"
+
+#: wiki/views/accounts.py
+msgid "You are no longer logged in. Bye bye!"
+msgstr "Non sei più connesso. Ciao!"
+
+#: wiki/views/accounts.py
+msgid "You are now logged in! Have fun!"
+msgstr "Adesso sei autenticato! Buon divertimento!"
+
+#: wiki/views/accounts.py
+msgid "Account info saved!"
+msgstr "Informazioni dell'account salvate!"
+
+#: wiki/views/article.py
+#, python-format
+msgid "New article '%s' created."
+msgstr "Nuovo articolo \"%s\" creato."
+
+#: wiki/views/article.py
+#, python-format
+msgid "There was an error creating this article: %s"
+msgstr "Si è verificato un errore nella creazione di questo articolo: %s"
+
+#: wiki/views/article.py
+msgid "There was an error creating this article."
+msgstr "Si è verificato un errore durante la creazione di questo articolo."
+
+#: wiki/views/article.py
+msgid ""
+"This article cannot be deleted because it has children or is a root article."
+msgstr ""
+"Questo articolo non può essere eliminato perché ha sotto-articoli o è un "
+"articolo radice."
+
+#: wiki/views/article.py
+msgid ""
+"This article together with all its contents are now completely gone! Thanks!"
+msgstr ""
+"Questo articolo e tutti i suoi contenuti sono stati eliminati del tutto! "
+"Grazie!"
+
+#: wiki/views/article.py
+#, python-format
+msgid ""
+"The article \"%s\" is now marked as deleted! Thanks for keeping the site free"
+" from unwanted material!"
+msgstr ""
+"L'articolo \"%s\" è ora contrassegnato come eliminato! Grazie per aiutarci a "
+"tenere il sito libero da contenuti indesiderati!"
+
+#: wiki/views/article.py
+msgid "Your changes were saved."
+msgstr "I cambiamenti sono stati salvati."
+
+#: wiki/views/article.py
+msgid "Please note that your article text has not yet been saved!"
+msgstr "Nota: il testo del tuo articolo non è ancora stato salvato!"
+
+#: wiki/views/article.py
+msgid "A new revision of the article was successfully added."
+msgstr "Una nuova revisione dell'articolo è stata aggiunta."
+
+#: wiki/views/article.py
+msgid "This article cannot be moved because it is a root article."
+msgstr "Questo articolo non può essere spostato perché è un articolo radice."
+
+#: wiki/views/article.py
+msgid "This article cannot be moved to a child of itself."
+msgstr "Questo articolo non può essere spostato in un suo sotto-articolo."
+
+#: wiki/views/article.py
+#, python-brace-format
+msgid "Moved: {title}"
+msgstr "Spostato: {title}"
+
+#: wiki/views/article.py
+#, python-brace-format
+msgid "Article moved to {link}"
+msgstr "Articolo spostato in {link}"
+
+#: wiki/views/article.py
+msgid "Created redirect (auto)"
+msgstr "Creato il reindirizzamento (auto)"
+
+#: wiki/views/article.py
+#, python-brace-format
+msgid "Article successfully moved! Created {n} redirect."
+msgid_plural "Article successfully moved! Created {n} redirects."
+msgstr[0] "Articolo correttamente spostato! Creato {n} reindirizzamento."
+msgstr[1] "Articolo correttamente spostato! Creati {n} reindirizzamenti."
+
+#: wiki/views/article.py
+msgid "Article successfully moved!"
+msgstr "Articolo spostato!"
+
+#: wiki/views/article.py
+msgid "Restoring article"
+msgstr "Ripristino articolo"
+
+#: wiki/views/article.py
+#, python-format
+msgid "The article \"%s\" and its children are now restored."
+msgstr "L'articolo \"%s\" e i suoi sotto-articoli sono stati ripristinati."
+
+#: wiki/views/article.py
+#, python-format
+msgid ""
+"The article %(title)s is now set to display revision #%(revision_number)d"
+msgstr "L'articolo %(title)s ora mostra la revisione n. %(revision_number)d"
+
+#: wiki/views/article.py
+msgid "New title"
+msgstr "Nuovo titolo"
+
+#: wiki/views/article.py
+#, python-format
+msgid "Merge between revision #%(r1)d and revision #%(r2)d"
+msgstr "Unione tra la revisione n. %(r1)d e la revisione n. %(r2)d"
+
+#: wiki/views/article.py
+#, python-format
+msgid ""
+"A new revision was created: Merge between revision #%(r1)d and revision "
+"#%(r2)d"
+msgstr ""
+"È stata creata una nuova revisione: unione tra la revisione n. %(r1)d e la "
+"revisione n. %(r2)d"
