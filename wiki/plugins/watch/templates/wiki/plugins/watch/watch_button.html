@@ -1,0 +1,28 @@
+{% load i18n %}
+{% if shown %}
+    <form method="post"
+          action="{% url 'wiki:plugin' slug='watch' article_id=article.id %}"
+          class="is-inline">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        {% if watching %}
+            <button class="button is-link is-light"
+                    type="submit"
+                    name="action"
+                    value="unwatch"
+                    title="{% trans 'Stop being told when someone else changes this article' %}">
+                <span class="icon is-small"><i class="fa fa-eye-slash" aria-hidden="true"></i></span>
+                <span>{% trans "Unwatch" %}</span>
+            </button>
+        {% else %}
+            <button class="button"
+                    type="submit"
+                    name="action"
+                    value="watch"
+                    title="{% trans 'Be told when someone else changes this article' %}">
+                <span class="icon is-small"><i class="fa fa-eye" aria-hidden="true"></i></span>
+                <span>{% trans "Watch" %}</span>
+            </button>
+        {% endif %}
+    </form>
+{% endif %}

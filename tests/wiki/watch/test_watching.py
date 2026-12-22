@@ -1,0 +1,362 @@
+"""Watching wiki articles: who watches, who is told what, the button and reading."""
+
+from http import HTTPStatus
+
+import pytest
+from django.urls import reverse
+
+from notifications.models import Notification
+from notifications.services import for_display, message, unread, url, visible
+from tests.wiki.watch.conftest import (
+    add_image,
+    add_revision,
+    attach,
+    delete_file,
+    replace_file,
+)
+from wiki.models import URLPath
+from wiki.plugins.watch import services
+from wiki.plugins.watch.models import ArticleWatch
+from wiki.plugins.watch.notifications import KIND, Action
+
+pytestmark = pytest.mark.django_db
+
+
+def watch_url(article):
+    """The article's watch plugin page, which the button posts to."""
+    return reverse("wiki:plugin", kwargs={"slug": "watch", "article_id": article.pk})
+
+
+def told(user):
+    return list(Notification.objects.filter(recipient=user, kind=KIND))
+
+
+def only_notification(user):
+    [notification] = told(user)
+    return notification
+
+
+# Who watches.
+
+
+def test_creating_an_article_watches_it(article, author):
+    assert services.is_watching(author, article)
+
+
+def test_editing_an_article_watches_it(article, editor, on_commit):
+    add_revision(article, editor)
+
+    assert services.is_watching(editor, article)
+
+
+def test_deleting_an_article_does_not_watch_it(article, editor, on_commit):
+    add_revision(article, editor, deleted=True)
+
+    assert not services.is_watching(editor, article)
+
+
+def test_watch_and_unwatch(article, editor):
+    assert services.watch(editor, article) is True
+    assert services.watch(editor, article) is False
+    assert ArticleWatch.objects.filter(user=editor).count() == 1
+    assert services.unwatch(editor, article) is True
+    assert services.unwatch(editor, article) is False
+
+
+# Who is told what.
+
+
+def test_watchers_are_told_of_an_edit_but_not_its_author(article, author, editor, on_commit):
+    add_revision(article, editor)
+
+    notification = only_notification(author)
+    assert notification.actor == editor
+    assert notification.target == article
+    assert notification.data == {"action": Action.EDITED, "title": "Editing Guide", "count": 1}
+    assert message(notification) == "editor edited Editing Guide."
+    assert url(notification) == f"/wiki/{article.pk}/"
+    assert not told(editor)
+
+
+def test_creating_an_article_tells_nobody(root, author, editor, on_commit):
+    services.watch(editor, root.article)
+
+    URLPath.create_urlpath(root, "new", title="New", content="x", user=author)
+
+    assert not Notification.objects.exists()
+
+
+def test_inactive_watchers_are_not_told(article, author, editor, on_commit):
+    author.is_active = False
+    author.save()
+
+    add_revision(article, editor)
+
+    assert not told(author)
+
+
+def test_watchers_who_cannot_read_it_are_not_told(article, author, editor, create_user, on_commit):
+    outsider = create_user()
+    services.watch(outsider, article)
+    article.other_read = False
+    article.save()
+
+    add_revision(article, author)
+
+    assert not told(outsider)
+
+
+def test_nothing_is_sent_until_the_change_commits(article, author, editor):
+    add_revision(article, editor)
+
+    assert not told(author)
+
+
+@pytest.mark.parametrize(
+    ("deleted_before", "action", "text"),
+    [
+        (False, Action.DELETED, "editor deleted Editing Guide."),
+        (True, Action.RESTORED, "editor restored Editing Guide."),
+    ],
+)
+def test_deleting_and_restoring(
+    article, author, editor, django_capture_on_commit_callbacks, deleted_before, action, text
+):
+    if deleted_before:
+        # Never committed, so nobody is told of it.
+        add_revision(article, editor, deleted=True)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        add_revision(article, editor, deleted=not deleted_before)
+
+    notification = only_notification(author)
+    assert notification.data["action"] == action
+    assert message(notification) == text
+
+
+def test_a_deletion_is_told_only_to_those_who_may_still_read_it(
+    article, author, editor, create_user, django_capture_on_commit_callbacks
+):
+    # A deleted article can be read only by those who may delete it: here its owner.
+    reader = create_user()
+    services.watch(reader, article)
+    article.owner = author
+    article.other_write = False
+    article.save()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        add_revision(article, editor, deleted=True)
+
+    assert not told(reader)
+    assert only_notification(author).data["action"] == Action.DELETED
+
+
+def test_attaching_replacing_and_deleting_a_file(article, author, editor, on_commit):
+    attachment = attach(article, editor)
+    notification = only_notification(author)
+    assert notification.data["action"] == Action.FILE_ADDED
+    assert message(notification) == "editor attached notes.txt to Editing Guide."
+    notification.read_at = notification.created_on
+    notification.save()
+
+    replace_file(attachment, editor)
+    replaced = Notification.objects.get(recipient=author, read_at__isnull=True)
+    assert message(replaced) == "editor replaced notes.txt on Editing Guide."
+    replaced.delete()
+
+    delete_file(attachment, editor)
+    deleted = Notification.objects.get(recipient=author, read_at__isnull=True)
+    assert message(deleted) == "editor deleted notes.txt from Editing Guide."
+
+
+def test_adding_an_image(article, author, editor, on_commit):
+    add_image(article, editor)
+
+    notification = only_notification(author)
+    assert message(notification) == "editor added an image to Editing Guide."
+
+
+# One unread notification per article.
+
+
+def test_changes_collect_in_one_unread_notification(
+    article, author, editor, create_user, on_commit
+):
+    other = create_user(username="other")
+    add_revision(article, editor)
+    first = only_notification(author)
+    first.emailed_at = first.created_on
+    first.save()
+
+    add_revision(article, other)
+    attach(article, editor)
+
+    notification = only_notification(author)
+    assert notification.pk == first.pk
+    assert notification.actor == editor
+    assert notification.data["count"] == 3
+    assert notification.data["action"] == Action.FILE_ADDED
+    assert notification.created_on > first.created_on
+    # Emailed again, in the next digest.
+    assert notification.emailed_at is None
+    assert message(notification) == (
+        "Editing Guide has changed 3 times since you last looked, most recently by editor."
+    )
+
+
+def test_a_change_after_reading_sends_a_new_one(article, author, editor, client_for, on_commit):
+    add_revision(article, editor)
+    client_for(author).get(reverse("wiki:get", kwargs={"article_id": article.pk}))
+
+    add_revision(article, editor)
+
+    assert len(told(author)) == 2
+    assert unread(author).count() == 1
+
+
+# Showing and reading.
+
+
+def test_hidden_once_it_cannot_be_read(article, author, editor, create_user, on_commit):
+    reader = create_user()
+    services.watch(reader, article)
+    add_revision(article, editor)
+    assert visible(reader).count() == 1
+
+    article.other_read = False
+    article.save()
+
+    assert not visible(reader).exists()
+
+
+def test_purging_an_article_deletes_its_notifications(article, author, editor, on_commit):
+    add_revision(article, editor)
+
+    article.delete()
+
+    assert not told(author)
+    assert not ArticleWatch.objects.exists()
+
+
+def test_listing_takes_the_same_queries_however_many(
+    root, author, editor, on_commit, django_assert_num_queries
+):
+    for slug in ("a", "b", "c"):
+        page = URLPath.create_urlpath(root, slug, title=slug.upper(), content="x", user=author)
+        add_revision(page.article, editor)
+    list(for_display(visible(author)))
+
+    # The notifications with their actors, then the articles with their revisions.
+    with django_assert_num_queries(2):
+        texts = sorted(message(n) for n in for_display(visible(author)))
+
+    assert texts == ["editor edited A.", "editor edited B.", "editor edited C."]
+
+
+def test_opening_the_article_reads_its_notifications(
+    article, author, editor, root, client_for, on_commit
+):
+    add_revision(article, editor)
+    add_revision(root.article, editor)
+    services.watch(author, root.article)
+    add_revision(root.article, editor)
+
+    response = client_for(author).get(reverse("wiki:get", kwargs={"path": "guide/"}))
+
+    assert response.status_code == HTTPStatus.OK
+    assert [n.target for n in unread(author)] == [root.article]
+
+
+def test_a_prefetch_reads_nothing(article, author, editor, client_for, on_commit):
+    add_revision(article, editor)
+
+    client_for(author).get(
+        reverse("wiki:get", kwargs={"article_id": article.pk}), HTTP_SEC_PURPOSE="prefetch"
+    )
+
+    assert unread(author).count() == 1
+
+
+def test_the_notifications_page_lists_them(article, author, editor, client_for, on_commit):
+    add_revision(article, editor)
+
+    response = client_for(author).get(reverse("notifications:list"))
+
+    content = response.content.decode()
+    assert "editor edited Editing Guide." in content
+    assert f'href="/wiki/{article.pk}/"' in content
+
+
+# The button.
+
+
+def test_the_button_shows_whether_you_watch_it(article, author, editor, client_for):
+    path = reverse("wiki:get", kwargs={"path": "guide/"})
+
+    assert "Unwatch" in client_for(author).get(path).content.decode()
+    content = client_for(editor).get(path).content.decode()
+    assert "Unwatch" not in content
+    assert 'value="watch"' in content
+
+
+def test_no_button_for_anonymous_users(article, client):
+    response = client.get(reverse("wiki:get", kwargs={"path": "guide/"}))
+
+    assert watch_url(article) not in response.content.decode()
+
+
+def test_watching_and_unwatching_from_the_button(article, editor, client_for):
+    client = client_for(editor)
+    url = watch_url(article)
+
+    response = client.post(url, {"action": "watch", "next": "/wiki/guide/"})
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert response.url == "/wiki/guide/"
+    assert services.is_watching(editor, article)
+
+    client.post(url, {"action": "unwatch"})
+
+    assert not services.is_watching(editor, article)
+
+
+def test_an_unsafe_next_goes_to_the_article(article, editor, client_for):
+    response = client_for(editor).post(
+        watch_url(article),
+        {"action": "watch", "next": "https://evil.example/"},
+    )
+
+    assert response.url == reverse("wiki:get", kwargs={"article_id": article.pk})
+
+
+def test_the_button_needs_a_known_action(article, editor, client_for):
+    response = client_for(editor).post(watch_url(article), {"action": "follow"})
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert not services.is_watching(editor, article)
+
+
+def test_the_button_needs_login(article, client):
+    watches = ArticleWatch.objects.count()
+
+    response = client.post(watch_url(article), {"action": "watch"})
+
+    assert response.status_code == HTTPStatus.FOUND
+    assert ArticleWatch.objects.count() == watches
+
+
+def test_an_article_you_cannot_read_cannot_be_watched(article, create_user, client_for):
+    outsider = create_user()
+    article.other_read = False
+    article.save()
+
+    response = client_for(outsider).post(watch_url(article), {"action": "watch"})
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert not services.is_watching(outsider, article)
+
+
+def test_the_button_only_posts(article, editor, client_for):
+    response = client_for(editor).get(watch_url(article))
+
+    assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED

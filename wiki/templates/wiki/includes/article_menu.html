@@ -1,4 +1,4 @@
-{% load i18n wiki_tags %}
+{% load i18n wiki_tags wiki_watch_tags %}
 {% with selected_tab as selected %}
     <a href="{% url 'wiki:get' article_id=article.id path=urlpath.path %}"
        class="button{% if selected == "view" %} is-link{% endif %}">
@@ -49,4 +49,5 @@
             <span>{% trans "Settings" %}</span>
         </a>
     {% endif %}
+    {% watch_button article %}
 {% endwith %}

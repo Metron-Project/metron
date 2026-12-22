@@ -1,0 +1,109 @@
+"""Signal handlers: watch what you edit, and tell watchers about changes.
+
+Watchers are told once the change commits, so the article is read as it is after it
+(e.g. a deleted one only by those who may still read it), and a change that is rolled
+back tells nobody.
+"""
+
+from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
+from django.db.models.signals import post_delete, post_save
+from django.db.transaction import on_commit
+
+from notifications.models import Notification
+from wiki.models import Article, ArticleRevision
+from wiki.plugins.attachments.models import AttachmentRevision
+from wiki.plugins.images.models import ImageRevision
+from wiki.plugins.watch import notifications, services
+from wiki.plugins.watch.notifications import Action
+from wiki.signals import article_viewed
+
+
+def _notify_on_commit(article_id, actor, action, *, file=None):
+    actor_id = actor.pk if actor is not None else None
+
+    def send():
+        article = Article.objects.select_related("current_revision").filter(pk=article_id).first()
+        if article is None or article.current_revision is None:
+            return
+        user = get_user_model().objects.filter(pk=actor_id).first() if actor_id else None
+        notifications.notify_watchers(article, user, action, file=file)
+
+    on_commit(send)
+
+
+def article_revision_saved(sender, instance, created, raw=False, **kwargs):
+    """A new article revision: its author watches the article, and its watchers are told
+    of an edit, a deletion or a restoration (not of its creation: nobody watches it yet).
+    """
+    if raw or not created:
+        return
+    actor = instance.user
+    if actor is not None and not instance.deleted:
+        services.watch(actor, instance.article)
+    previous = instance.previous_revision
+    if previous is None:
+        return
+    if instance.deleted and not previous.deleted:
+        action = Action.DELETED
+    elif previous.deleted and not instance.deleted:
+        action = Action.RESTORED
+    elif not instance.deleted:
+        action = Action.EDITED
+    else:
+        return
+    _notify_on_commit(instance.article_id, actor, action)
+
+
+def attachment_revision_saved(sender, instance, created, raw=False, **kwargs):
+    """A new attachment revision: a file attached, replaced or deleted.
+
+    Told apart by the attachment's current revision, not ``previous_revision``: replacing
+    a file saves the new revision before setting that.
+    """
+    if raw or not created:
+        return
+    attachment = instance.attachment
+    if instance.deleted:
+        action = Action.FILE_DELETED
+    elif attachment.current_revision_id in (None, instance.pk):
+        action = Action.FILE_ADDED
+    else:
+        action = Action.FILE_REPLACED
+    file = attachment.original_filename or instance.get_filename()
+    _notify_on_commit(attachment.article_id, instance.user, action, file=file)
+
+
+def image_revision_saved(sender, instance, created, raw=False, **kwargs):
+    """A new image: its first revision (later ones replace or delete it, unannounced)."""
+    if raw or not created or instance.deleted or instance.previous_revision_id is not None:
+        return
+    _notify_on_commit(instance.plugin.article_id, instance.user, Action.IMAGE_ADDED)
+
+
+def article_deleted(sender, instance, **kwargs):
+    """A purged article's notifications go with it (its watches do, by cascade)."""
+    Notification.objects.filter(
+        kind=notifications.KIND,
+        content_type=ContentType.objects.get_for_model(Article),
+        object_id=instance.pk,
+    ).delete()
+
+
+def article_was_viewed(sender, request, article, **kwargs):
+    """Opening an article reads its notifications."""
+    notifications.mark_read_on(request, article)
+
+
+def connect():
+    post_save.connect(
+        article_revision_saved, sender=ArticleRevision, dispatch_uid="wiki_watch_article"
+    )
+    post_save.connect(
+        attachment_revision_saved,
+        sender=AttachmentRevision,
+        dispatch_uid="wiki_watch_attachment",
+    )
+    post_save.connect(image_revision_saved, sender=ImageRevision, dispatch_uid="wiki_watch_image")
+    post_delete.connect(article_deleted, sender=Article, dispatch_uid="wiki_watch_purge")
+    article_viewed.connect(article_was_viewed, dispatch_uid="wiki_watch_viewed")

@@ -11198,3 +11198,133 @@ msgid ""
 msgstr ""
 "È stata creata una nuova revisione: unione tra la revisione n. %(r1)d e la "
 "revisione n. %(r2)d"
+
+#: wiki/plugins/watch/apps.py
+msgid "Wiki watching"
+msgstr "Osservazione del wiki"
+
+#: wiki/plugins/watch/models.py
+msgid "Article Watch"
+msgstr "Articolo osservato"
+
+#: wiki/plugins/watch/models.py
+msgid "Article Watches"
+msgstr "Articoli osservati"
+
+#: wiki/plugins/watch/notifications.py
+msgid "Edited"
+msgstr "Modificato"
+
+#: wiki/plugins/watch/notifications.py
+msgid "Restored"
+msgstr "Ripristinato"
+
+#: wiki/plugins/watch/notifications.py
+msgid "File attached"
+msgstr "File allegato"
+
+#: wiki/plugins/watch/notifications.py
+msgid "File replaced"
+msgstr "File sostituito"
+
+#: wiki/plugins/watch/notifications.py
+msgid "File deleted"
+msgstr "File eliminato"
+
+#: wiki/plugins/watch/notifications.py
+msgid "Image added"
+msgstr "Immagine aggiunta"
+
+#: wiki/plugins/watch/notifications.py
+msgid "an article"
+msgstr "un articolo"
+
+#: wiki/plugins/watch/notifications.py
+msgid "a file"
+msgstr "un file"
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid ""
+"%(title)s has changed %(count)d time since you last looked, most recently by "
+"%(actor)s."
+msgid_plural ""
+"%(title)s has changed %(count)d times since you last looked, most recently "
+"by %(actor)s."
+msgstr[0] ""
+"%(title)s è cambiato %(count)d volta dalla tua ultima visita, l'ultima da "
+"%(actor)s."
+msgstr[1] ""
+"%(title)s è cambiato %(count)d volte dalla tua ultima visita, l'ultima da "
+"%(actor)s."
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid "%(actor)s edited %(title)s."
+msgstr "%(actor)s ha modificato %(title)s."
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid "%(actor)s deleted %(title)s."
+msgstr "%(actor)s ha eliminato %(title)s."
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid "%(actor)s restored %(title)s."
+msgstr "%(actor)s ha ripristinato %(title)s."
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid "%(actor)s attached %(file)s to %(title)s."
+msgstr "%(actor)s ha allegato %(file)s a %(title)s."
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid "%(actor)s replaced %(file)s on %(title)s."
+msgstr "%(actor)s ha sostituito %(file)s in %(title)s."
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid "%(actor)s deleted %(file)s from %(title)s."
+msgstr "%(actor)s ha eliminato %(file)s da %(title)s."
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid "%(actor)s added an image to %(title)s."
+msgstr "%(actor)s ha aggiunto un'immagine a %(title)s."
+
+#: wiki/plugins/watch/notifications.py
+#, python-format
+msgid "%(title)s was changed."
+msgstr "%(title)s è stato modificato."
+
+#: wiki/plugins/watch/notifications.py
+msgid "Watched wiki article changed"
+msgstr "Articolo del wiki osservato modificato"
+
+#: wiki/plugins/watch/views.py
+#, python-format
+msgid "You are watching %(title)s: you will be told when someone else changes it."
+msgstr ""
+"Stai osservando %(title)s: verrai avvisato quando qualcun altro lo modifica."
+
+#: wiki/plugins/watch/views.py
+#, python-format
+msgid "You are no longer watching %(title)s."
+msgstr "Non stai più osservando %(title)s."
+
+#: wiki/plugins/watch/templates/wiki/plugins/watch/watch_button.html
+msgid "Stop being told when someone else changes this article"
+msgstr "Smetti di essere avvisato quando qualcun altro modifica questo articolo"
+
+#: wiki/plugins/watch/templates/wiki/plugins/watch/watch_button.html
+msgid "Unwatch"
+msgstr "Non osservare più"
+
+#: wiki/plugins/watch/templates/wiki/plugins/watch/watch_button.html
+msgid "Be told when someone else changes this article"
+msgstr "Ricevi un avviso quando qualcun altro modifica questo articolo"
+
+#: wiki/plugins/watch/templates/wiki/plugins/watch/watch_button.html
+msgid "Watch"
+msgstr "Osserva"
