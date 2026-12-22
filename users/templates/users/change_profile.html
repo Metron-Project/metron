@@ -21,7 +21,7 @@
                     {% csrf_token %}
                     {# Form Errors #}
                     {% if form.non_field_errors %}
-                        <div class="notification is-danger is-light">
+                        <div class="notification is-danger is-soft">
                             <button class="delete"
                                     aria-label="{% trans 'close' %}"
                                     onclick="this.parentElement.remove();"></button>
@@ -92,7 +92,7 @@
                     {# Password Change Link #}
                     <div class="field">
                         <label class="label">{% trans "Password" %}</label>
-                        <div class="notification is-light">
+                        <div class="notification is-info is-soft">
                             <p>
                                 <span class="icon">
                                     <i class="fas fa-lock"></i>
@@ -127,7 +127,7 @@
                 </form>
             </div>
             {# Help Information #}
-            <div class="notification is-info is-light">
+            <div class="notification is-info is-soft">
                 <p class="has-text-weight-bold mb-2">
                     <span class="icon">
                         <i class="fas fa-info-circle"></i>

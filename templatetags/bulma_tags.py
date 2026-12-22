@@ -71,9 +71,10 @@ def is_multiple(field):
 @register.filter
 def bulma_message_tag(tag):
     """
-    messages use type "error", while bulma use class "danger"
+    messages use type "error", while bulma use class "danger"; "debug" has no Bulma
+    colour, so it is shown as "info"
     """
-    return {"error": "danger"}.get(tag, tag)
+    return {"error": "danger", "debug": "info"}.get(tag, tag)
 
 
 @register.filter

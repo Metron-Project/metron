@@ -77,12 +77,12 @@
                         </form>
                     </div>
                 {% elif poll.status == "upcoming" %}
-                    <div class="notification is-info is-light">
+                    <div class="notification is-info is-soft">
                         <span class="icon"><i class="fas fa-clock"></i></span>
                         {% blocktrans with start_date=poll.start_date|date:"F j, Y" %}Voting opens on {{ start_date }}.{% endblocktrans %}
                     </div>
                 {% elif not user.is_authenticated and poll.status == "active" %}
-                    <div class="notification is-warning is-light">
+                    <div class="notification is-warning is-soft">
                         <a href="{% url 'login' %}?next={{ request.path }}">{% trans "Log in" %}</a>
                         {% trans "to cast your vote." %}
                     </div>

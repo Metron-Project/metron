@@ -21,7 +21,7 @@
         {% if active_announcements %}
             <div class="announcements px-4 pt-4">
                 {% for announcement in active_announcements %}
-                    <div class="notification is-{{ announcement.display_type }} is-light"
+                    <div class="notification is-{{ announcement.display_type }} is-soft"
                          role="alert">
                         <button class="delete"
                                 aria-label="{% trans 'Dismiss announcement' %}"

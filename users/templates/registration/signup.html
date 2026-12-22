@@ -25,7 +25,7 @@
                     {% for field in form.hidden_fields %}{{ field }}{% endfor %}
                     {# Form Errors #}
                     {% if form.non_field_errors %}
-                        <div class="notification is-danger is-light">
+                        <div class="notification is-danger is-soft">
                             <button class="delete"
                                     aria-label="{% trans 'close' %}"
                                     onclick="this.parentElement.remove();"></button>
@@ -81,7 +81,7 @@
                 </form>
             </div>
             {# Information Box #}
-            <div class="notification is-info is-light">
+            <div class="notification is-info is-soft">
                 <p class="has-text-weight-bold mb-2">{% trans "Why create an account?" %}</p>
                 <div class="content">
                     <ul>

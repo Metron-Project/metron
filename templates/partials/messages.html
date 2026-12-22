@@ -8,7 +8,7 @@
 {% endcomment %}
 <div class="messages">
     {% for message in messages %}
-        <div class="notification is-{{ message.tags|bulma_message_tag }} is-light"
+        <div class="notification is-{{ message.tags|bulma_message_tag }} is-soft"
              role="alert"
              {% if message.level_tag == 'success' or message.level_tag == 'info' or message.level_tag == 'debug' %}data-auto-dismiss{% endif %}>
             <button class="delete"

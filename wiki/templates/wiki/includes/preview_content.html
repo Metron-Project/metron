@@ -5,27 +5,27 @@
     as a page of its own.
 {% endcomment %}
 {% if revision %}
-    <div class="notification is-info is-light">
+    <div class="notification is-info is-soft">
         <strong>{% trans "Previewing revision" %}:</strong>
         {% include "wiki/includes/revision_info.html" %}
     </div>
 {% endif %}
 {% if merge %}
-    <div class="notification is-info is-light">
+    <div class="notification is-info is-soft">
         <strong>{% trans "Previewing merge between" %}:</strong>
         {% include "wiki/includes/revision_info.html" with revision=merge1 %}
         <strong>{% trans "and" %}</strong>
         {% include "wiki/includes/revision_info.html" with revision=merge2 %}
     </div>
     {% if merge1.deleted %}
-        <div class="notification is-danger is-light">
+        <div class="notification is-danger is-soft">
             <strong>{% trans "You cannot merge with a deleted revision" %}</strong>
         </div>
     {% endif %}
 {% endif %}
 <h1 class="title is-2">{{ title }}</h1>
 {% if revision and revision.deleted %}
-    <div class="notification is-warning is-light">
+    <div class="notification is-warning is-soft">
         <strong>{% trans "This revision has been deleted." %}</strong>
         <p>{% trans "Restoring to this revision will mark the article as deleted." %}</p>
     </div>

@@ -78,6 +78,39 @@ a:focus-visible {
     }
 }
 
+/* Soft notifications (is-soft): a gentle tint that follows the light and dark themes,
+   with matching readable text. Bulma's is-light keeps a fixed light shade, which is
+   faint, and doesn't change in dark mode. */
+.notification.is-soft.is-primary {
+    background-color: var(--bulma-primary-soft);
+    color: var(--bulma-primary-soft-invert);
+}
+
+.notification.is-soft.is-link {
+    background-color: var(--bulma-link-soft);
+    color: var(--bulma-link-soft-invert);
+}
+
+.notification.is-soft.is-info {
+    background-color: var(--bulma-info-soft);
+    color: var(--bulma-info-soft-invert);
+}
+
+.notification.is-soft.is-success {
+    background-color: var(--bulma-success-soft);
+    color: var(--bulma-success-soft-invert);
+}
+
+.notification.is-soft.is-warning {
+    background-color: var(--bulma-warning-soft);
+    color: var(--bulma-warning-soft-invert);
+}
+
+.notification.is-soft.is-danger {
+    background-color: var(--bulma-danger-soft);
+    color: var(--bulma-danger-soft-invert);
+}
+
 /* External link indicator */
 .external-link-icon {
     margin-left: 0.25em;
