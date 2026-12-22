@@ -496,7 +496,7 @@ class Move(ArticleMixin, FormView):
 
             for descendant in descendants:
                 # Without this descendant.get_ancestors() and as a result
-                # descendant.path is wrong after the first create_article() due
+                # descendant.path is wrong after the first create_urlpath() due
                 # to path caching
                 descendant.refresh_from_db()
                 dst_path = descendant.path

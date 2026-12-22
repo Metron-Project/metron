@@ -1,6 +1,6 @@
 from django.db import models
 from django.db.models import Count, Q
-from django.db.models.query import EmptyQuerySet, QuerySet
+from django.db.models.query import QuerySet
 from mptt.managers import TreeManager
 
 
@@ -35,18 +35,9 @@ class ArticleQuerySet(QuerySet):
         return self.filter(current_revision__deleted=False)
 
 
-class ArticleEmptyQuerySet(EmptyQuerySet):
-    def can_read(self, user):
-        return self
+class ArticleFkQuerySet(QuerySet):
+    """The same filters as ``ArticleQuerySet``, for objects with an ``article``."""
 
-    def can_write(self, user):
-        return self
-
-    def active(self):
-        return self
-
-
-class ArticleFkQuerySetMixin:
     def can_read(self, user):
         """Filter objects so only the ones with a user's reading access
         are included"""
@@ -83,68 +74,7 @@ class ArticleFkQuerySetMixin:
         return self.filter(article__current_revision__deleted=False)
 
 
-class ArticleFkEmptyQuerySetMixin:
-    def can_read(self, user):
-        return self
-
-    def can_write(self, user):
-        return self
-
-    def active(self):
-        return self
-
-
-class ArticleFkQuerySet(ArticleFkQuerySetMixin, QuerySet):
-    pass
-
-
-class ArticleFkEmptyQuerySet(ArticleFkEmptyQuerySetMixin, EmptyQuerySet):
-    pass
-
-
-class ArticleManager(models.Manager):
-    def get_empty_query_set(self):
-        return self.get_queryset().none()
-
-    def get_queryset(self):
-        return ArticleQuerySet(self.model, using=self._db)
-
-    def active(self):
-        return self.get_queryset().active()
-
-    def can_read(self, user):
-        return self.get_queryset().can_read(user)
-
-    def can_write(self, user):
-        return self.get_queryset().can_write(user)
-
-
-class ArticleFkManager(models.Manager):
-    def get_empty_query_set(self):
-        return self.get_queryset().none()
-
-    def get_queryset(self):
-        return ArticleFkQuerySet(self.model, using=self._db)
-
-    def active(self):
-        return self.get_queryset().active()
-
-    def can_read(self, user):
-        return self.get_queryset().can_read(user)
-
-    def can_write(self, user):
-        return self.get_queryset().can_write(user)
-
-
-class URLPathEmptyQuerySet(EmptyQuerySet, ArticleFkEmptyQuerySetMixin):
-    def select_related_common(self):
-        return self
-
-    def default_order(self):
-        return self
-
-
-class URLPathQuerySet(QuerySet, ArticleFkQuerySetMixin):
+class URLPathQuerySet(ArticleFkQuerySet):
     def select_related_common(self):
         return self.select_related("parent", "article__current_revision", "article__owner")
 
@@ -153,24 +83,7 @@ class URLPathQuerySet(QuerySet, ArticleFkQuerySetMixin):
         return self.order_by("article__current_revision__title")
 
 
-class URLPathManager(TreeManager):
-    def get_empty_query_set(self):
-        return self.get_queryset().none()
-
-    def get_queryset(self):
-        """Return a QuerySet with the same ordering as the TreeManager."""
-        return URLPathQuerySet(self.model, using=self._db).order_by(
-            self.tree_id_attr, self.left_attr
-        )
-
-    def select_related_common(self):
-        return self.get_queryset().select_related_common()
-
-    def active(self):
-        return self.get_queryset().active()
-
-    def can_read(self, user):
-        return self.get_queryset().can_read(user)
-
-    def can_write(self, user):
-        return self.get_queryset().can_write(user)
+ArticleManager = models.Manager.from_queryset(ArticleQuerySet)
+ArticleFkManager = models.Manager.from_queryset(ArticleFkQuerySet)
+# TreeManager keeps the tree order (tree id, then left) on every queryset it makes.
+URLPathManager = TreeManager.from_queryset(URLPathQuerySet)

@@ -1,9 +1,7 @@
 import re
 from html import unescape
-from urllib.parse import quote as urlquote
 
 from django import template
-from django.apps import apps
 from django.conf import settings as django_settings
 from django.forms import BaseForm
 from django.template.defaultfilters import striptags
@@ -12,6 +10,7 @@ from django.utils.safestring import mark_safe
 
 from wiki.conf import settings
 from wiki.core.plugins import registry as plugin_registry
+from wiki.decorators import login_url_for
 
 register = template.Library()
 
@@ -96,15 +95,6 @@ def get_content_snippet(content, keyword, max_words=30):
 
 
 @register.filter
-def can_read(obj, user):
-    """
-    Takes article or related to article model.
-    Check if user can read article.
-    """
-    return obj.can_read(user)
-
-
-@register.filter
 def can_write(obj, user):
     """
     Takes article or related to article model.
@@ -141,28 +131,9 @@ def is_locked(model):
 
 @register.simple_tag(takes_context=True)
 def login_url(context):
-    request = context["request"]
-    qs = request.META.get("QUERY_STRING", "")
-    qs = urlquote("?" + qs) if qs else ""
-    return settings.LOGIN_URL + "?next=" + request.path + qs
-
-
-@register.filter
-def plugin_enabled(plugin_name):
-    """
-    Example: {% if 'wiki.plugins.attachments'|plugin_enabled %}
-
-    :param: plugin_name: String specifying the full name of the plugin, e.g.
-                         'wiki.plugins.attachments'
-    """
-    return apps.is_installed(plugin_name)
+    return login_url_for(context["request"])
 
 
 @register.filter
 def wiki_settings(name):
     return getattr(settings, name, "")
-
-
-@register.filter
-def starts_with(value, arg):
-    return value.startswith(arg)

@@ -1,5 +1,4 @@
 import logging
-import warnings
 
 from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.contenttypes.models import ContentType
@@ -193,37 +192,23 @@ class URLPath(MPTTModel):
             raise ValidationError(_("There is already a root node on %s") % self.site)
 
     @classmethod
-    def get_by_path(cls, path, select_related=False):
+    def get_by_path(cls, path):
         """
         Strategy: Don't handle all kinds of weird cases. Be strict.
         Accepts paths both starting with and without '/'
+
+        Each urlpath on the way is looked up from its parent, so each knows its
+        ancestors without another query.
         """
-
-        # TODO: Save paths directly in the model for constant time lookups?
-
-        # Or: Save the parents in a lazy property because the parents are
-        # always fetched anyways so it's fine to fetch them here.
-        path = path.lstrip("/")
-        path = path.rstrip("/")
-
-        # Root page requested
-        if not path:
-            return cls.root()
-
-        slugs = path.split("/")
-        level = 1
+        lookup = "slug" if settings.URL_CASE_SENSITIVE else "slug__iexact"
         parent = cls.root()
-        for slug in slugs:
-            if settings.URL_CASE_SENSITIVE:
-                child = parent.get_children().select_related_common().get(slug=slug)
-                child.cached_ancestors = [*parent.cached_ancestors, parent]
-                parent = child
-            else:
-                child = parent.get_children().select_related_common().get(slug__iexact=slug)
-                child.cached_ancestors = [*parent.cached_ancestors, parent]
-                parent = child
-            level += 1
-
+        path = path.strip("/")
+        if not path:
+            return parent
+        for slug in path.split("/"):
+            child = parent.get_children().select_related_common().get(**{lookup: slug})
+            child.set_cached_ancestors_from_parent(parent)
+            parent = child
         return parent
 
     def get_absolute_url(self):
@@ -322,19 +307,6 @@ class URLPath(MPTTModel):
             },
         )
 
-    @classmethod
-    def create_article(cls, *args, **kwargs):
-        warnings.warn(
-            "Pending removal: URLPath.create_article renamed to create_urlpath",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return cls.create_urlpath(*args, **kwargs)
-
-    def get_ordered_children(self):
-        """Return an ordered list of all chilren"""
-        return self.children.order_by("slug")
-
 
 ######################################################
 # SIGNAL HANDLERS
@@ -352,13 +324,6 @@ def on_article_relation_save(**kwargs):
 post_save.connect(on_article_relation_save, ArticleForObject)
 
 
-class Namespace:
-    # An instance of Namespace simulates "nonlocal variable_name" declaration
-    # in any nested function, that is possible in Python 3. It allows assigning
-    # to non local variable without rebinding it local. See PEP 3104.
-    pass
-
-
 def on_article_delete(instance, *args, **kwargs):
     # If an article is deleted, then throw out its URLPaths
     # But move all descendants to a lost-and-found node.
@@ -367,14 +332,14 @@ def on_article_delete(instance, *args, **kwargs):
     # Get the Lost-and-found path or create a new one
     # Only create the lost-and-found article if it's necessary and such
     # that the lost-and-found article can be deleted without being recreated!
-    ns = Namespace()  # nonlocal namespace backported to Python 2.x
-    ns.lost_and_found = None
+    lost_and_found = None
 
     def get_lost_and_found():
-        if ns.lost_and_found:
-            return ns.lost_and_found
+        nonlocal lost_and_found
+        if lost_and_found:
+            return lost_and_found
         try:
-            ns.lost_and_found = URLPath.objects.get(
+            lost_and_found = URLPath.objects.get(
                 slug=settings.LOST_AND_FOUND_SLUG,
                 parent=URLPath.root(),
                 site=site,
@@ -397,14 +362,14 @@ def on_article_delete(instance, *args, **kwargs):
                     title=_("Lost and found"),
                 )
             )
-            ns.lost_and_found = URLPath.objects.create(
+            lost_and_found = URLPath.objects.create(
                 slug=settings.LOST_AND_FOUND_SLUG,
                 parent=URLPath.root(),
                 site=site,
                 article=article,
             )
-            article.add_object_relation(ns.lost_and_found)
-        return ns.lost_and_found
+            article.add_object_relation(lost_and_found)
+        return lost_and_found
 
     for urlpath in URLPath.objects.filter(articles__article=instance, site=site):
         # Delete the children
