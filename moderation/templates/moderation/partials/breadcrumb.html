@@ -1,0 +1,13 @@
+{% comment %}Breadcrumbs: `parent_url` and `parent_label` (optional) then `current`.{% endcomment %}
+<nav class="breadcrumb" aria-label="breadcrumbs">
+    <ul>
+        {% if parent_url %}
+            <li>
+                <a href="{{ parent_url }}">{{ parent_label }}</a>
+            </li>
+        {% endif %}
+        <li class="is-active">
+            <a href="{{ request.path }}" aria-current="page">{{ current }}</a>
+        </li>
+    </ul>
+</nav>

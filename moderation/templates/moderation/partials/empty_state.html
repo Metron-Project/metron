@@ -1,0 +1,6 @@
+{% comment %}An empty list's message. Expects `icon` (a Font Awesome name), `title` and optionally `text`.{% endcomment %}
+<div class="box has-text-centered py-6">
+    <span class="icon is-large has-text-grey-light" aria-hidden="true"><i class="fas fa-2x {{ icon }}"></i></span>
+    <p class="title is-5 mt-3 mb-1">{{ title }}</p>
+    {% if text %}<p class="has-text-grey">{{ text }}</p>{% endif %}
+</div>

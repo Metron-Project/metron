@@ -1,0 +1,3 @@
+{% load i18n %}
+{% comment %}A changeset's mode (held or live) as a tag. Expects `changeset`. A reviewed change is just "Held" or "Live": "awaiting review" only holds while it is pending.{% endcomment %}
+<span class="tag {% if changeset.mode == 'held' %}is-danger{% else %}is-info{% endif %} is-light">{% if changeset.status == "pending" %}{{ changeset.get_mode_display }}{% elif changeset.mode == "held" %}{% trans "Held" %}{% else %}{% trans "Live" %}{% endif %}</span>

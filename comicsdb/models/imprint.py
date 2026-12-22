@@ -5,6 +5,7 @@ from django.db import models
 from django.db.models.functions import Upper
 from django.db.models.signals import pre_save
 from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
 from simple_history.models import HistoricalRecords
 from sorl.thumbnail import ImageField
 
@@ -17,7 +18,7 @@ from users.models import CustomUser
 
 class Imprint(ReplaceImageMixin, CommonInfo):
     publisher = models.ForeignKey(Publisher, on_delete=models.CASCADE, related_name="imprints")
-    founded = models.PositiveSmallIntegerField("Year Founded", null=True, blank=True)
+    founded = models.PositiveSmallIntegerField(_("Year Founded"), null=True, blank=True)
     image = ImageField("Logo", upload_to="imprint/%Y/%m/%d", null=True, blank=True)
     attribution = GenericRelation(Attribution, related_query_name="imprints")
     created_by = models.ForeignKey(

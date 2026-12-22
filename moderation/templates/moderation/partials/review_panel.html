@@ -4,9 +4,7 @@
     {% if feedback %}
         {% include "partials/messages.html" with messages=feedback %}
     {% endif %}
-    <p class="block">
-        <span class="tag is-medium {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% elif changeset.status == 'withdrawn' %}is-dark{% else %}is-warning{% endif %}">{{ changeset.get_status_display }}</span>
-    </p>
+    <p class="block">{% include "moderation/partials/status_tag.html" with size="is-medium" %}</p>
     {% if changeset.reviewer %}
         <p class="block">
             {% url 'user-detail' username=changeset.reviewer.username as reviewer_url %}
@@ -57,7 +55,8 @@
               hx-swap="outerHTML">
             {% csrf_token %}
             <div class="field">
-                <label class="label" for="{{ reject_form.guideline.id_for_label }}">{{ reject_form.guideline.label }}</label>
+                <label class="label"
+                       for="{{ reject_form.guideline.id_for_label }}">{{ reject_form.guideline.label }}</label>
                 <div class="control">
                     <div class="select is-fullwidth">{{ reject_form.guideline }}</div>
                 </div>

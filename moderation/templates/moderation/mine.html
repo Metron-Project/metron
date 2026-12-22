@@ -4,7 +4,7 @@
     {% trans "My Contributions - Metron" %}
 {% endblock title %}
 {% block content %}
-    <header class="block">
+    <header class="block has-text-centered">
         <h1 class="title">{% trans "My Contributions" %}</h1>
     </header>
     <div class="columns is-multiline">
@@ -76,16 +76,10 @@
                             <p class="mb-1">
                                 <a href="{% url 'moderation:detail' changeset.pk %}">
                                     {{ changeset.content_type.name|capfirst }}:
-                                    {% if changeset.target %}
-                                        {{ changeset.target }}
-                                    {% elif changeset.object_id %}
-                                        {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
-                                    {% else %}
-                                        {% trans "New object" %}
-                                    {% endif %}
+                                    {% include "moderation/partials/change_target.html" with changeset=changeset %}
                                 </a>
-                                <span class="tag {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% elif changeset.status == 'withdrawn' %}is-dark{% else %}is-warning{% endif %}">{{ changeset.get_status_display }}</span>
-                                <span class="tag {% if changeset.mode == 'held' %}is-danger{% else %}is-info{% endif %}">{{ changeset.get_mode_display }}</span>
+                                {% include "moderation/partials/status_tag.html" %}
+                                {% include "moderation/partials/mode_tag.html" %}
                                 {% if changeset.points_awarded %}
                                     <span class="tag is-link">
                                         {% blocktrans count counter=changeset.points_awarded %}{{ counter }} point{% plural %}{{ counter }} points{% endblocktrans %}
@@ -118,8 +112,11 @@
                                     </p>
                                     {% if comment.guideline %}
                                         <p>
-                                            <a href="{{ comment.guideline.url }}" target="_blank" rel="noopener noreferrer">
-                                                <span class="icon is-small" aria-hidden="true"><i class="fas fa-book-open"></i></span>
+                                            <a href="{{ comment.guideline.url }}"
+                                               target="_blank"
+                                               rel="noopener noreferrer">
+                                                <span class="icon is-small"
+                                                      aria-hidden="true"><i class="fas fa-book-open"></i></span>
                                                 <span>{{ comment.guideline.title }}</span>
                                             </a>
                                         </p>
@@ -130,7 +127,8 @@
                         </article>
                     {% endfor %}
                 {% else %}
-                    <p>{% trans "You haven't made any changes that go through review yet." %}</p>
+                    {% trans "No changes yet" as empty_title %}{% trans "You haven't made any changes that go through review yet." as empty_text %}
+                    {% include "moderation/partials/empty_state.html" with icon="fa-pen" title=empty_title text=empty_text %}
                 {% endif %}
             </section>
             {% if is_paginated %}

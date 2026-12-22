@@ -19,7 +19,7 @@ from users.models import CustomUser
 
 
 class Publisher(ReplaceImageMixin, CommonInfo):
-    founded = models.PositiveSmallIntegerField("Year Founded", null=True, blank=True)
+    founded = models.PositiveSmallIntegerField(_("Year Founded"), null=True, blank=True)
     alt_names = ArrayField(
         models.CharField(max_length=255),
         blank=True,

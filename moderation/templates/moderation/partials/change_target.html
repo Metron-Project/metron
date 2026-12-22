@@ -1,0 +1,13 @@
+{% load i18n %}
+{% comment %}What a changeset changes: its object's name, "#id (deleted)" or "New object". Expects `changeset`; `link` links the name to the object.{% endcomment %}
+{% if changeset.target %}
+    {% if link %}
+        <a href="{{ changeset.target.get_absolute_url }}">{{ changeset.target }}</a>
+    {% else %}
+        {{ changeset.target }}
+    {% endif %}
+{% elif changeset.object_id %}
+    {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
+{% else %}
+    {% trans "New object" %}
+{% endif %}

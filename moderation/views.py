@@ -85,6 +85,14 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
     def filter_form(self):
         return QueueFilterForm(self.request.GET or None)
 
+    @cached_property
+    def filtered(self):
+        """Whether a filter narrows the queue: a blank form submitted, or only a page
+        number, filters nothing.
+        """
+        form = self.filter_form
+        return form.is_bound and form.is_valid() and any(form.cleaned_data.values())
+
     def get_queryset(self):
         queryset = (
             reviewable_changesets(self.request.user, permissions.for_request(self.request).tier)
@@ -112,6 +120,7 @@ class ReviewQueueView(ModerationEnabledMixin, LoginRequiredMixin, UserPassesTest
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["filter_form"] = self.filter_form
+        context["filtered"] = self.filtered
         user_permissions = permissions.for_request(self.request)
         if user_permissions.can_resolve_any:
             context["open_flags"] = flags.resolvable_flags(
