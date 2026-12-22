@@ -132,7 +132,7 @@
             {% endif %}
         </div>
         <div class="modal" id="previewModal">
-            <div class="modal-background"></div>
+            <div class="modal-background" onclick="wikiHistory.close(this)"></div>
             <div class="modal-card">
                 <section class="modal-card-body">
                     <div id="previewContent" aria-live="polite">
@@ -165,7 +165,7 @@
             </div>
         </div>
         <div class="modal" id="mergeModal">
-            <div class="modal-background"></div>
+            <div class="modal-background" onclick="wikiHistory.close(this)"></div>
             <div class="modal-card">
                 <header class="modal-card-head">
                     <p class="modal-card-title">{% trans "Merge with current" %}</p>

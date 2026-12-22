@@ -4,7 +4,8 @@
     The wiki's pages use the site's base: its navbar, messages, footer, HTMX (with the
     CSRF header) and scripts. Wiki templates fill the blocks below; plugins add their CSS
     and JavaScript to sekizai's "css" and "js" blocks, which the site's base renders (sekizai's
-    render_block only works in the top-level template).
+    render_block only works in the top-level template). No jQuery: only the markItUp editor
+    needs it, and its media loads it (includes/editormedia.html).
 {% endcomment %}
 {% block title %}
     {% block wiki_pagetitle %}{% endblock %}
@@ -19,7 +20,3 @@
 {% endblock content %}
 {# Wiki pages paginate within their content. #}
 {% block pagination_section %}{% endblock %}
-{% block js %}
-    <script src="{% static "wiki/js/jquery-3.6.0.min.js" %}"></script>
-    <script src="{% static "wiki/js/core.js" %}"></script>
-{% endblock js %}

@@ -17,7 +17,8 @@
 
 /* A revision's changes on the history page (wiki/includes/revision_diff.html). Soft
    colours that follow the light and dark themes. */
-.wiki-revision-changes summary {
+.wiki-revision-changes summary,
+.wiki-sidebar-panel summary {
     cursor: pointer;
 }
 

@@ -5,6 +5,7 @@ from http import HTTPStatus
 import pytest
 from django.urls import reverse
 
+from wiki.core.plugins import registry as plugin_registry
 from wiki.models import ArticleRevision, URLPath
 
 pytestmark = pytest.mark.django_db
@@ -121,13 +122,27 @@ def test_previews_vary_on_htmx(client, article, older):
     assert "HX-Request" in merge["Vary"]
 
 
+class MediaPlugin:
+    """A plugin whose rendered articles need CSS and JavaScript of their own."""
+
+    slug = "media-test"
+
+    class RenderMedia:
+        js = ["wiki/test/render.js"]
+        css = {"screen": "wiki/test/render.css"}
+
+
 @pytest.mark.parametrize("page", ["wiki:edit", "wiki:history"])
-def test_pages_with_previews_load_what_rendering_an_article_needs(client, article, page):
+def test_pages_with_previews_load_what_rendering_an_article_needs(
+    client, article, page, monkeypatch
+):
     # A preview loaded into the modal can't add its plugins' CSS and JavaScript itself.
+    monkeypatch.setitem(plugin_registry._cache, MediaPlugin, MediaPlugin())
+
     content = client.get(reverse(page, kwargs={"path": ""})).content.decode()
 
-    assert "wiki/js/article.js" in content
-    assert "wiki/colorbox/jquery.colorbox-min.js" in content  # The images plugin's.
+    assert "wiki/test/render.js" in content
+    assert "wiki/test/render.css" in content
 
 
 def test_the_history_modals_wait_for_their_preview_before_linking_it(client, article, older):
