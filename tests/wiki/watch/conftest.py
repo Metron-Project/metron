@@ -1,5 +1,7 @@
 """Fixtures for watching wiki articles."""
 
+import contextlib
+
 import pytest
 from django.test import Client
 
@@ -44,12 +46,22 @@ def article(root, author):
 
 @pytest.fixture
 def on_commit(monkeypatch):
-    """Tell watchers at once, not on commit (which a test never reaches).
-
-    The article is then read as it was before the change: tests where that matters use
-    ``django_capture_on_commit_callbacks`` instead.
+    """Tell watchers at once, as in production, where requests aren't atomic: with no
+    transaction, ``on_commit`` runs its callback straight away. (A test runs in one,
+    whose commit it never reaches.)
     """
     monkeypatch.setattr(handlers, "on_commit", lambda send: send())
+
+
+@pytest.fixture(params=["at once", "on commit"])
+def committing(request, monkeypatch, django_capture_on_commit_callbacks):
+    """A context manager to make a change in, telling watchers at once (as in
+    production, see ``on_commit``) or when a surrounding transaction commits.
+    """
+    if request.param == "at once":
+        monkeypatch.setattr(handlers, "on_commit", lambda send: send())
+        return contextlib.nullcontext
+    return lambda: django_capture_on_commit_callbacks(execute=True)
 
 
 def add_revision(article, user, **fields):

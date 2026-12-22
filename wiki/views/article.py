@@ -522,6 +522,8 @@ class Deleted(Delete):
                     return redirect("wiki:get", path=self.urlpath.path)
                 return redirect("wiki:get", article_id=article.id)
 
+        # Opening a deleted article shows it here.
+        article_viewed.send(sender=type(self), request=request, article=article)
         return super().dispatch1(request, article, *args, **kwargs)
 
     def get_initial(self):

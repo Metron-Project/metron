@@ -1,9 +1,13 @@
 """Signal handlers: watch what you edit, and tell watchers about changes.
 
-Watchers are told once the change commits, so the article is read as it is after it
-(e.g. a deleted one only by those who may still read it), and a change that is rolled
-back tells nobody.
+Watchers are told once the change commits: at once when there is no transaction (as in
+the wiki's views, since requests aren't atomic), so a rolled-back change tells nobody.
+Either way, the article is judged as it is after the change (e.g. a deleted one only by
+those who may still read it), using the new revision, not what the database holds yet:
+``post_save`` comes before ``Article.add_revision`` points the article at it.
 """
+
+import logging
 
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -18,30 +22,61 @@ from wiki.plugins.watch import notifications, services
 from wiki.plugins.watch.notifications import Action
 from wiki.signals import article_viewed
 
+LOGGER = logging.getLogger(__name__)
 
-def _notify_on_commit(article_id, actor, action, *, file=None):
+
+def _notify_on_commit(article_id, actor, action, *, file=None, revision=None):
+    """Tell ``article_id``'s watchers of ``action`` once the change commits.
+
+    ``revision`` is the article revision the change made, if it made one: the article is
+    judged with it, unless a later one is already current. A failure is logged, not
+    raised: it mustn't undo, or interrupt, the change it reports.
+    """
     actor_id = actor.pk if actor is not None else None
 
     def send():
         article = Article.objects.select_related("current_revision").filter(pk=article_id).first()
-        if article is None or article.current_revision is None:
+        if article is None:
+            return
+        current = article.current_revision
+        if revision is not None and (
+            current is None or current.revision_number < revision.revision_number
+        ):
+            article.current_revision = revision
+        if article.current_revision is None:
             return
         user = get_user_model().objects.filter(pk=actor_id).first() if actor_id else None
-        notifications.notify_watchers(article, user, action, file=file)
+        try:
+            notifications.notify_watchers(article, user, action, file=file)
+        except Exception:
+            LOGGER.exception("Telling the watchers of article %s failed", article_id)
 
     on_commit(send)
+
+
+def _only_lock_changed(revision, previous):
+    """Whether ``revision`` changes nothing a reader sees: e.g. it locks the article."""
+    return (
+        revision.content == previous.content
+        and revision.title == previous.title
+        and revision.deleted == previous.deleted
+    )
 
 
 def article_revision_saved(sender, instance, created, raw=False, **kwargs):
     """A new article revision: its author watches the article, and its watchers are told
     of an edit, a deletion or a restoration (not of its creation: nobody watches it yet).
+
+    Not a revision that changes nothing a reader sees, such as locking the article.
     """
     if raw or not created:
         return
     actor = instance.user
+    previous = instance.previous_revision
+    if previous is not None and _only_lock_changed(instance, previous):
+        return
     if actor is not None and not instance.deleted:
         services.watch(actor, instance.article)
-    previous = instance.previous_revision
     if previous is None:
         return
     if instance.deleted and not previous.deleted:
@@ -52,11 +87,12 @@ def article_revision_saved(sender, instance, created, raw=False, **kwargs):
         action = Action.EDITED
     else:
         return
-    _notify_on_commit(instance.article_id, actor, action)
+    _notify_on_commit(instance.article_id, actor, action, revision=instance)
 
 
 def attachment_revision_saved(sender, instance, created, raw=False, **kwargs):
-    """A new attachment revision: a file attached, replaced or deleted.
+    """A new attachment revision: a file attached, replaced or deleted, on every article
+    it is attached to (one file can be shared by several).
 
     Told apart by the attachment's current revision, not ``previous_revision``: replacing
     a file saves the new revision before setting that.
@@ -71,7 +107,9 @@ def attachment_revision_saved(sender, instance, created, raw=False, **kwargs):
     else:
         action = Action.FILE_REPLACED
     file = attachment.original_filename or instance.get_filename()
-    _notify_on_commit(attachment.article_id, instance.user, action, file=file)
+    article_ids = {attachment.article_id, *attachment.articles.values_list("pk", flat=True)}
+    for article_id in sorted(article_ids - {None}):
+        _notify_on_commit(article_id, instance.user, action, file=file)
 
 
 def image_revision_saved(sender, instance, created, raw=False, **kwargs):

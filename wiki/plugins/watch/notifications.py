@@ -90,10 +90,17 @@ class WikiArticleKind(registry.NotificationKind):
         return url(notification)
 
     def visibility(self, user):
-        """Those about an article ``user`` may still read."""
+        """Those about an article ``user`` may still read: as ``Article.can_read`` has it,
+        a deleted article only if they may delete it (write to it), which the article
+        queryset's ``can_read`` leaves out.
+        """
+        readable = Article.objects.can_read(user).filter(
+            Q(current_revision__deleted=False)
+            | Q(pk__in=Article.objects.can_write(user).values("pk"))
+        )
         return Q(
             content_type=ContentType.objects.get_for_model(Article),
-            object_id__in=Article.objects.can_read(user).values("pk"),
+            object_id__in=readable.values("pk"),
         )
 
     def target_queryset(self):
@@ -110,11 +117,16 @@ def recipients(article, actor):
     """Who to tell about ``actor``'s change to ``article``: its active watchers, but not
     ``actor``, and only those who may read it as it is now (a deleted article only by
     those who may delete it).
+
+    Their watches are locked until the transaction ends, so two changes to the article at
+    once tell each watcher in turn: the second finds the notification the first sent.
     """
     watchers = (
-        ArticleWatch.objects.filter(article=article, user__is_active=True)
+        ArticleWatch.objects.select_for_update(of=("self",))
+        .filter(article=article, user__is_active=True)
         .exclude(user=actor)
         .select_related("user")
+        .order_by("pk")
     )
     return [watch.user for watch in watchers if article.can_read(watch.user)]
 
@@ -136,17 +148,13 @@ def notify_watchers(article, actor, action, *, file=None):
     told = 0
     with transaction.atomic():
         for user in recipients(article, actor):
-            unread = (
-                Notification.objects.select_for_update()
-                .filter(
-                    recipient=user,
-                    kind=KIND,
-                    content_type=article_type,
-                    object_id=article.pk,
-                    read_at__isnull=True,
-                )
-                .first()
-            )
+            unread = Notification.objects.filter(
+                recipient=user,
+                kind=KIND,
+                content_type=article_type,
+                object_id=article.pk,
+                read_at__isnull=True,
+            ).first()
             if unread is None:
                 services.notify(user, KIND, target=article, actor=actor, data={**data, "count": 1})
             else:

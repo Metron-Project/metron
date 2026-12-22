@@ -3,6 +3,8 @@
 from http import HTTPStatus
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from notifications.models import Notification
@@ -15,7 +17,7 @@ from tests.wiki.watch.conftest import (
     replace_file,
 )
 from wiki.models import URLPath
-from wiki.plugins.watch import services
+from wiki.plugins.watch import notifications, services
 from wiki.plugins.watch.models import ArticleWatch
 from wiki.plugins.watch.notifications import KIND, Action
 
@@ -119,14 +121,14 @@ def test_nothing_is_sent_until_the_change_commits(article, author, editor):
         (True, Action.RESTORED, "editor restored Editing Guide."),
     ],
 )
-def test_deleting_and_restoring(
-    article, author, editor, django_capture_on_commit_callbacks, deleted_before, action, text
-):
+def test_deleting_and_restoring(article, author, editor, committing, deleted_before, action, text):
+    article.owner = author
+    article.save()
     if deleted_before:
-        # Never committed, so nobody is told of it.
         add_revision(article, editor, deleted=True)
+    Notification.objects.all().delete()
 
-    with django_capture_on_commit_callbacks(execute=True):
+    with committing():
         add_revision(article, editor, deleted=not deleted_before)
 
     notification = only_notification(author)
@@ -135,7 +137,7 @@ def test_deleting_and_restoring(
 
 
 def test_a_deletion_is_told_only_to_those_who_may_still_read_it(
-    article, author, editor, create_user, django_capture_on_commit_callbacks
+    article, author, editor, create_user, committing
 ):
     # A deleted article can be read only by those who may delete it: here its owner.
     reader = create_user()
@@ -144,11 +146,73 @@ def test_a_deletion_is_told_only_to_those_who_may_still_read_it(
     article.other_write = False
     article.save()
 
-    with django_capture_on_commit_callbacks(execute=True):
+    with committing():
         add_revision(article, editor, deleted=True)
 
     assert not told(reader)
     assert only_notification(author).data["action"] == Action.DELETED
+
+
+def test_a_restoration_is_told_to_those_who_may_read_it_again(
+    article, author, editor, create_user, committing
+):
+    reader = create_user()
+    services.watch(reader, article)
+    article.owner = author
+    article.other_write = False
+    article.save()
+    add_revision(article, author, deleted=True)
+
+    with committing():
+        add_revision(article, author, deleted=False)
+
+    assert only_notification(reader).data["action"] == Action.RESTORED
+
+
+def test_a_rename_is_told_with_the_new_title(article, author, editor, committing):
+    with committing():
+        add_revision(article, editor, title="Style Guide")
+
+    notification = only_notification(author)
+    # Stored too: the fallback once the article is gone.
+    assert notification.data["title"] == "Style Guide"
+    assert message(notification) == "editor edited Style Guide."
+
+
+def test_a_failure_to_tell_watchers_does_not_stop_the_change(
+    article, author, editor, on_commit, monkeypatch, caplog
+):
+    def fail(*args, **kwargs):
+        raise RuntimeError("notifications down")
+
+    monkeypatch.setattr(notifications, "notify_watchers", fail)
+
+    revision = add_revision(article, editor)
+
+    article.refresh_from_db()
+    assert article.current_revision == revision
+    assert "Telling the watchers of article" in caplog.text
+
+
+def test_locking_an_article_tells_nobody_and_watches_nothing(article, author, editor, on_commit):
+    add_revision(article, editor, content=article.current_revision.content, locked=True)
+
+    assert not told(author)
+    assert not services.is_watching(editor, article)
+
+
+def test_watches_are_locked_while_watchers_are_told(
+    article, author, editor, on_commit, django_capture_on_commit_callbacks
+):
+    with CaptureQueriesContext(connection) as queries:
+        add_revision(article, editor)
+
+    [lock] = [
+        q["sql"]
+        for q in queries.captured_queries
+        if "FOR UPDATE" in q["sql"] and "wiki_watch_articlewatch" in q["sql"]
+    ]
+    assert 'OF "wiki_watch_articlewatch"' in lock
 
 
 def test_attaching_replacing_and_deleting_a_file(article, author, editor, on_commit):
@@ -167,6 +231,22 @@ def test_attaching_replacing_and_deleting_a_file(article, author, editor, on_com
     delete_file(attachment, editor)
     deleted = Notification.objects.get(recipient=author, read_at__isnull=True)
     assert message(deleted) == "editor deleted notes.txt from Editing Guide."
+
+
+def test_a_shared_file_tells_the_watchers_of_every_article_using_it(
+    root, article, author, editor, create_user, on_commit
+):
+    other = URLPath.create_urlpath(root, "other", title="Other Page", content="x").article
+    other_watcher = create_user(username="other_watcher")
+    services.watch(other_watcher, other)
+    attachment = attach(article, editor)
+    attachment.articles.add(other)
+    Notification.objects.all().delete()
+
+    replace_file(attachment, editor)
+
+    assert message(only_notification(author)) == "editor replaced notes.txt on Editing Guide."
+    assert message(only_notification(other_watcher)) == ("editor replaced notes.txt on Other Page.")
 
 
 def test_adding_an_image(article, author, editor, on_commit):
@@ -227,6 +307,40 @@ def test_hidden_once_it_cannot_be_read(article, author, editor, create_user, on_
     article.save()
 
     assert not visible(reader).exists()
+
+
+def test_hidden_once_the_article_is_deleted_from_those_who_cannot_read_it(
+    article, author, editor, create_user, on_commit
+):
+    reader = create_user()
+    services.watch(reader, article)
+    article.owner = author
+    article.other_write = False
+    article.save()
+    add_revision(article, editor)
+    assert visible(reader).count() == 1
+
+    add_revision(article, author, deleted=True)
+
+    # The reader may no longer read it; its owner, who may delete it, still sees theirs.
+    assert not visible(reader).exists()
+    assert visible(author).count() == 1
+
+
+def test_opening_a_deleted_article_reads_its_notifications(
+    article, author, editor, client_for, on_commit
+):
+    article.owner = author
+    article.save()
+    add_revision(article, editor, deleted=True)
+    assert unread(author).count() == 1
+
+    response = client_for(author).get(
+        reverse("wiki:get", kwargs={"article_id": article.pk}), follow=True
+    )
+
+    assert response.redirect_chain[-1][0] == reverse("wiki:deleted", kwargs={"path": "guide/"})
+    assert not unread(author).exists()
 
 
 def test_purging_an_article_deletes_its_notifications(article, author, editor, on_commit):
