@@ -10331,34 +10331,6 @@ msgstr "%(file)s è passato alla revisione n. %(revision)d"
 msgid "%(file)s has been saved."
 msgstr "%(file)s è stato salvato."
 
-#: wiki/plugins/links/apps.py
-msgid "Wiki links"
-msgstr "Link del wiki"
-
-#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
-msgid "Link to another wiki page"
-msgstr "Link a un'altra pagina del wiki"
-
-#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
-msgid ""
-"Type in something from another wiki page's title and auto-complete will help "
-"you create a tag for your wiki link. Tags for links look like this:"
-msgstr ""
-"Scrivi una parte del titolo di un'altra pagina del wiki e il completamento "
-"automatico ti aiuterà a creare il tag del link. I tag dei link sono così:"
-
-#: wiki/plugins/links/templates/wiki/plugins/links/sidebar.html
-msgid ""
-"You can link to another website simply by inserting an address example.com or"
-" http://example.com or by using the markdown syntax:"
-msgstr ""
-"Puoi creare un link a un altro sito semplicemente inserendo un indirizzo, "
-"come example.com o http://example.com, oppure con la sintassi markdown:"
-
-#: wiki/plugins/links/wiki_plugin.py
-msgid "Links"
-msgstr "Link"
-
 #: wiki/plugins/macros/apps.py
 msgid "Wiki macros"
 msgstr "Macro del wiki"
