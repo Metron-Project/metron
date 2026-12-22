@@ -12,7 +12,7 @@
         {% if article.current_revision.locked %}
             <span class="fa fa-lock"></span>
         {% endif %}
-        <p class="muted"><small>{{ article.render|get_content_snippet:search_query }}</small></p>
+        <p class="muted"><small>{{ article.get_cached_content|get_content_snippet:search_query }}</small></p>
     </td>
     <td class="text-nowrap">{{ article.current_revision.created|naturaltime }}</td>
 </tr>

@@ -1,3 +1,4 @@
+from django.db.models import Prefetch
 from django.shortcuts import redirect
 from django.views.generic.base import TemplateView
 
@@ -15,10 +16,18 @@ class DeletedListView(TemplateView):
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
-        article_list = models.Article.objects.all()
-        deleted_articles = []
-        for article in article_list:
-            if article.current_revision.deleted:
-                deleted_articles.append(article)
+        # Filtered by the database, each with its revision and paths (with their
+        # ancestors), so listing them takes a fixed number of queries.
+        deleted_articles = list(
+            models.Article.objects.filter(current_revision__deleted=True)
+            .select_related("current_revision")
+            .prefetch_related(
+                Prefetch("urlpath_set", queryset=models.URLPath.objects.select_related_common())
+            )
+            .order_by("pk")
+        )
+        models.URLPath.cache_ancestors(
+            urlpath for article in deleted_articles for urlpath in article.urlpath_set.all()
+        )
         kwargs["deleted_articles"] = deleted_articles
         return super().get_context_data(**kwargs)

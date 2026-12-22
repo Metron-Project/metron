@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -113,7 +113,7 @@ class Create(FormView, ArticleMixin):
 
     def get_context_data(self, **kwargs):
         c = ArticleMixin.get_context_data(self, **kwargs)
-        c["form"] = self.get_form()
+        c["form"] = self.form_for_context(kwargs)
         c["parent_urlpath"] = self.urlpath
         c["parent_article"] = self.article
         c["create_form"] = c.pop("form", None)
@@ -220,8 +220,8 @@ class Delete(FormView, ArticleMixin):
         if self.children_slice and not self.article.can_moderate(self.request.user):
             cannot_delete_children = True
 
-        kwargs["delete_form"] = self.get_form()
-        kwargs["form"] = kwargs["delete_form"]
+        kwargs["form"] = self.form_for_context(kwargs)
+        kwargs["delete_form"] = kwargs["form"]
         kwargs["cannot_delete_root"] = self.cannot_delete_root
         kwargs["delete_children"] = self.children_slice[:DELETE_CHILDREN_SHOWN]
         kwargs["delete_children_more"] = len(self.children_slice) > DELETE_CHILDREN_SHOWN
@@ -361,7 +361,7 @@ class Edit(ArticleMixin, FormView):
         return redirect("wiki:get", article_id=self.article.id)
 
     def get_context_data(self, **kwargs):
-        kwargs["form"] = self.get_form()
+        kwargs["form"] = self.form_for_context(kwargs)
         kwargs["edit_form"] = kwargs["form"]
         kwargs["editor"] = editors.get_editor()
         kwargs["selected_tab"] = "edit"
@@ -436,7 +436,7 @@ class Move(ArticleMixin, FormView):
         return dest_path.article.can_write(self.request.user) and not dest_path.is_deleted()
 
     def get_context_data(self, **kwargs):
-        kwargs["form"] = self.get_form()
+        kwargs["form"] = self.form_for_context(kwargs)
         return super().get_context_data(**kwargs)
 
     @transaction.atomic
@@ -588,8 +588,8 @@ class Deleted(Delete):
         }
 
     def get_context_data(self, **kwargs):
-        kwargs["purge_form"] = self.get_form()
-        kwargs["form"] = kwargs["purge_form"]
+        kwargs["form"] = self.form_for_context(kwargs)
+        kwargs["purge_form"] = kwargs["form"]
         return super().get_context_data(**kwargs)
 
 
@@ -715,12 +715,30 @@ class SearchView(ListView):
             Q(current_revision__title__icontains=self.query)
             | Q(current_revision__content__icontains=self.query)
         )
-        if not permissions.can_moderate(models.URLPath.root().article, self.request.user):
+        if not permissions.can_moderate(self.root().article, self.request.user):
             articles = articles.active().can_read(self.request.user)
-        return articles.order_by("-current_revision__created")
+        return (
+            articles.select_related("current_revision")
+            .prefetch_related(
+                Prefetch("urlpath_set", queryset=models.URLPath.objects.select_related_common())
+            )
+            .order_by("-current_revision__created")
+        )
+
+    def root(self):
+        """The wiki's root: the searched path's first ancestor, if it has one, needs no
+        query of its own.
+        """
+        if self.urlpath is None:
+            return models.URLPath.root()
+        return next(iter(self.urlpath.cached_ancestors), self.urlpath)
 
     def get_context_data(self, **kwargs):
         kwargs = super().get_context_data(**kwargs)
+        # Each result shows its paths: their ancestors, for the page's results at once.
+        models.URLPath.cache_ancestors(
+            urlpath for article in kwargs["articles"] for urlpath in article.urlpath_set.all()
+        )
         kwargs["search_form"] = self.search_form
         kwargs["search_query"] = self.query
         kwargs["urlpath"] = self.urlpath

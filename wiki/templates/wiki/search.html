@@ -9,7 +9,7 @@
         <div class="level-left">
             <div class="level-item">
                 <p>
-                    {% blocktrans with paginator.object_list.count as cnt %}Your search returned <strong>{{ cnt }}</strong> results.{% endblocktrans %}
+                    {% blocktrans with paginator.count as cnt %}Your search returned <strong>{{ cnt }}</strong> results.{% endblocktrans %}
                 </p>
             </div>
         </div>

@@ -44,6 +44,14 @@ class ArticleMixin(TemplateResponseMixin):
             child.set_cached_ancestors_from_parent(self.urlpath)
         return children
 
+    def form_for_context(self, kwargs):
+        """The form for a form view's page: the one it was given (e.g. a submitted form,
+        with its errors) or, if none, a new one. So a page builds, and validates, its
+        form once.
+        """
+        form = kwargs.get("form")
+        return form if form is not None else self.get_form()
+
     def get_context_data(self, **kwargs):
         kwargs["urlpath"] = self.urlpath
         kwargs["article"] = self.article

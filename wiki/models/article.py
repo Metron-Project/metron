@@ -265,8 +265,9 @@ class Article(models.Model):
         cache.delete(self.get_cache_key())
 
     def get_url_kwargs(self):
-        urlpaths = self.urlpath_set.all()
-        if urlpaths.exists():
+        # Listed, not .exists() and then [0]: one query, or none if prefetched.
+        urlpaths = list(self.urlpath_set.all())
+        if urlpaths:
             return {"path": urlpaths[0].path}
         return {"article_id": self.id}
 

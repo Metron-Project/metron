@@ -1,7 +1,14 @@
 from django.db import models
-from django.db.models import Count, Q
+from django.db.models import Exists, OuterRef, Q
 from django.db.models.query import QuerySet
 from mptt.managers import TreeManager
+
+
+def in_group(user, group_field):
+    """Whether ``user`` is in the group the row's ``group_field`` names: a subquery, so
+    the filter needs no join through the group's members, and no GROUP BY to undo it.
+    """
+    return Exists(user.groups.filter(pk=OuterRef(group_field)))
 
 
 class ArticleQuerySet(QuerySet):
@@ -14,8 +21,8 @@ class ArticleQuerySet(QuerySet):
             q = self.filter(other_read=True)
         else:
             q = self.filter(
-                Q(other_read=True) | Q(owner=user) | (Q(group__user=user) & Q(group_read=True))
-            ).annotate(Count("id"))
+                Q(other_read=True) | Q(owner=user) | (Q(group_read=True) & in_group(user, "group"))
+            )
         return q
 
     def can_write(self, user):
@@ -27,7 +34,9 @@ class ArticleQuerySet(QuerySet):
             q = self.filter(other_write=True)
         else:
             q = self.filter(
-                Q(other_write=True) | Q(owner=user) | (Q(group__user=user) & Q(group_write=True))
+                Q(other_write=True)
+                | Q(owner=user)
+                | (Q(group_write=True) & in_group(user, "group"))
             )
         return q
 
@@ -46,12 +55,11 @@ class ArticleFkQuerySet(QuerySet):
         if user.is_anonymous:
             q = self.filter(article__other_read=True)
         else:
-            # https://github.com/django-wiki/django-wiki/issues/67
             q = self.filter(
                 Q(article__other_read=True)
                 | Q(article__owner=user)
-                | (Q(article__group__user=user) & Q(article__group_read=True))
-            ).annotate(Count("id"))
+                | (Q(article__group_read=True) & in_group(user, "article__group"))
+            )
         return q
 
     def can_write(self, user):
@@ -62,12 +70,11 @@ class ArticleFkQuerySet(QuerySet):
         if user.is_anonymous:
             q = self.filter(article__other_write=True)
         else:
-            # https://github.com/django-wiki/django-wiki/issues/67
             q = self.filter(
                 Q(article__other_write=True)
                 | Q(article__owner=user)
-                | (Q(article__group__user=user) & Q(article__group_write=True))
-            ).annotate(Count("id"))
+                | (Q(article__group_write=True) & in_group(user, "article__group"))
+            )
         return q
 
     def active(self):

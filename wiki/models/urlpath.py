@@ -5,6 +5,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.sites.models import Site
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.db.models import Q
 from django.db.models.signals import post_save, pre_delete
 from django.urls import reverse
 from django.utils.translation import gettext, gettext_lazy as _
@@ -110,6 +111,29 @@ class URLPath(MPTTModel):
 
     def set_cached_ancestors_from_parent(self, parent):
         self.cached_ancestors = [*parent.cached_ancestors, parent]
+
+    @classmethod
+    def cache_ancestors(cls, urlpaths):
+        """Give each of ``urlpaths`` its ancestors, all read in one query, so a list of
+        them (e.g. search results) can show their paths without a query for each.
+        """
+        pending = [urlpath for urlpath in urlpaths if not hasattr(urlpath, "_cached_ancestors")]
+        below_root = [urlpath for urlpath in pending if urlpath.parent_id is not None]
+        ancestors = []
+        if below_root:
+            around = Q()
+            for urlpath in below_root:
+                around |= Q(tree_id=urlpath.tree_id, lft__lt=urlpath.lft, rght__gt=urlpath.rght)
+            # In tree order, so each one's ancestors come root first.
+            ancestors = list(cls.objects.filter(around).select_related_common())
+        for urlpath in pending:
+            urlpath.cached_ancestors = [
+                ancestor
+                for ancestor in ancestors
+                if ancestor.tree_id == urlpath.tree_id
+                and ancestor.lft < urlpath.lft
+                and ancestor.rght > urlpath.rght
+            ]
 
     @property
     def path(self):
