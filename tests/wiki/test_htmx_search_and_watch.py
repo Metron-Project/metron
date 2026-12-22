@@ -140,11 +140,17 @@ def test_responses_that_depend_on_htmx_vary_on_it(client, root, notes):
 
 
 def test_logged_out_watch_sends_the_browser_to_log_in(root):
-    response = Client().post(watch_url(root), {"action": "watch"}, **HTMX)
+    response = Client().post(
+        watch_url(root),
+        {"action": "watch"},
+        HTTP_HX_CURRENT_URL="http://testserver/wiki/",
+        **HTMX,
+    )
 
-    # Not the login page swapped in for the button: HTMX goes there as a page.
+    # Not the login page swapped in for the button: HTMX goes there as a page, and
+    # after logging in, back to the article, not to the watch view (which only posts).
     assert response.status_code == HTTPStatus.OK
-    assert response["HX-Redirect"].startswith("/accounts/login/")
+    assert response["HX-Redirect"] == "/accounts/login/?next=/wiki/"
 
 
 def test_a_logged_out_htmx_search_sends_the_browser_to_log_in(root):

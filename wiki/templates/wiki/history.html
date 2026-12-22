@@ -57,7 +57,8 @@
                                                         hx-get="{% url 'wiki:preview_revision' article.id %}?r={{ revision.id }}"
                                                         hx-target="#previewContent"
                                                         data-switch-href="{% url 'wiki:change_revision' path=urlpath.path article_id=article.id revision_id=revision.id %}"
-                                                        hx-on::before-request="wikiHistory.openPreview(this)">
+                                                        hx-on::before-request="wikiHistory.openPreview()"
+                                                        hx-on::after-request="wikiHistory.previewLoaded(event, this)">
                                                     <span class="icon">
                                                         <i class="fa fa-eye"></i>
                                                     </span>
@@ -205,31 +206,70 @@
             </div>
         </div>
     </form>
+    <template id="wikiHistoryLoading">
+        <progress class="progress is-small is-link" max="100"></progress>
+    </template>
+    <template id="wikiHistoryFailed">
+        <div class="notification is-danger">{% trans "There was some sort of error accessing this page. Sorry!" %}</div>
+    </template>
     {% addtoblock "js" %}
     <script>
     // The history page's previews load into its modals with HTMX.
+    // A modal shows only what it loaded for its button: it starts loading afresh, and its
+    // link (to switch to, or merge, that revision) is set once that has loaded.
     const wikiHistory = {
         selected(form) {
             return form.querySelector("input[name=revision_id]:checked");
         },
-        open(id) {
-            document.getElementById(id).classList.add("is-active");
-        },
         close(button) {
             button.closest(".modal").classList.remove("is-active");
         },
-        openPreview(button) {
-            this.open("previewModal");
-            const link = document.querySelector("#previewModal .switch-to-revision");
-            if (link) link.setAttribute("href", button.dataset.switchHref);
+        fill(target, templateId) {
+            target.replaceChildren(document.getElementById(templateId).content.cloneNode(true));
+        },
+        start(modalId, target, link) {
+            document.getElementById(modalId).classList.add("is-active");
+            this.fill(target, "wikiHistoryLoading");
+            if (link) link.removeAttribute("href");
+        },
+        finish(event, target, link, href) {
+            if (event.detail.successful) {
+                if (link) link.setAttribute("href", href);
+            } else {
+                // HTMX doesn't swap in an error response.
+                this.fill(target, "wikiHistoryFailed");
+            }
+        },
+        previewParts() {
+            return [
+                document.getElementById("previewContent"),
+                document.querySelector("#previewModal .switch-to-revision"),
+            ];
+        },
+        openPreview() {
+            const [target, link] = this.previewParts();
+            this.start("previewModal", target, link);
+        },
+        previewLoaded(event, button) {
+            const [target, link] = this.previewParts();
+            this.finish(event, target, link, button.dataset.switchHref);
         },
         previewMerge(form) {
             const revision = this.selected(form);
             if (!revision) return;
-            this.open("mergeModal");
+            const target = document.getElementById("mergeContent");
             const link = document.querySelector("#mergeModal .merge-revision-commit");
-            if (link) link.setAttribute("href", revision.getAttribute("merge-button-commit-href"));
-            htmx.ajax("GET", revision.getAttribute("merge-button-href"), {target: "#mergeContent"});
+            this.start("mergeModal", target, link);
+            const commitHref = revision.getAttribute("merge-button-commit-href");
+            target.addEventListener(
+                "htmx:afterRequest",
+                (event) => this.finish(event, target, link, commitHref),
+                {once: true},
+            );
+            htmx.ajax("GET", revision.getAttribute("merge-button-href"), {
+                source: target,
+                target: target,
+            });
         },
         switchTo(form) {
             const revision = this.selected(form);

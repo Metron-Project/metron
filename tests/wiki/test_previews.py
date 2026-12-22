@@ -128,3 +128,15 @@ def test_pages_with_previews_load_what_rendering_an_article_needs(client, articl
 
     assert "wiki/js/article.js" in content
     assert "wiki/colorbox/jquery.colorbox-min.js" in content  # The images plugin's.
+
+
+def test_the_history_modals_wait_for_their_preview_before_linking_it(client, article, older):
+    # Each modal starts loading afresh, sets its link once its preview has loaded, and
+    # says so if it failed (HTMX doesn't swap in an error response): it can't show one
+    # revision with a link to another.
+    content = client.get(reverse("wiki:history", kwargs={"path": ""})).content.decode()
+
+    assert 'hx-on::after-request="wikiHistory.previewLoaded(event, this)"' in content
+    assert '<template id="wikiHistoryLoading">' in content
+    assert '<template id="wikiHistoryFailed">' in content
+    assert "There was some sort of error accessing this page. Sorry!" in content
