@@ -1,0 +1,64 @@
+{% extends parent_template|default:"base.html" %}
+{% load i18n humanize %}
+{% block title %}
+    {% trans "Notifications - Metron" %}
+{% endblock title %}
+{% block content %}
+    <header class="block has-text-centered">
+        <h1 class="title">{% trans "Notifications" %}</h1>
+        <p class="subtitle is-6">
+            {% blocktrans count counter=notifications_link.count %}{{ counter }} unread{% plural %}{{ counter }} unread{% endblocktrans %}
+        </p>
+    </header>
+    {% comment %}The navbar's count (notifications.context_processors.notifications): one query for both.{% endcomment %}
+    {% if notifications_link.count %}
+        <form method="post"
+              action="{% url 'notifications:mark_read' %}"
+              class="block has-text-right">
+            {% csrf_token %}
+            <button class="button is-link is-light" type="submit">
+                <span class="icon" aria-hidden="true"><i class="fas fa-check-double"></i></span>
+                <span>{% trans "Mark all as read" %}</span>
+            </button>
+        </form>
+    {% endif %}
+    {% if notifications %}
+        <div class="box">
+            {% for notification in notifications %}
+                <article class="media">
+                    <div class="media-left">
+                        <span class="icon{% if not notification.is_read %} has-text-link{% endif %}"
+                              aria-hidden="true">
+                            <i class="fas {% if notification.is_read %}fa-bell-slash{% else %}fa-bell{% endif %}"></i>
+                        </span>
+                    </div>
+                    <div class="media-content">
+                        <p>
+                            {% if not notification.is_read %}
+                                <span class="tag is-link mr-1">{% translate "New" context "notification" %}</span>
+                            {% endif %}
+                            <a href="{{ notification.link }}">
+                                {% if notification.is_read %}
+                                    {{ notification.message }}
+                                {% else %}
+                                    <strong>{{ notification.message }}</strong>
+                                {% endif %}
+                            </a>
+                        </p>
+                        <p class="is-size-7">
+                            <time datetime="{{ notification.created_on|date:'c' }}"
+                                  title="{{ notification.created_on }}">{{ notification.created_on|naturaltime }}</time>
+                        </p>
+                    </div>
+                </article>
+            {% endfor %}
+        </div>
+    {% else %}
+        {% trans "No notifications yet." as empty_title %}{% trans "You will be told here when something happens that concerns you, such as when your changes are reviewed." as empty_text %}
+        {% include "partials/empty_state.html" with icon="fa-bell-slash" title=empty_title text=empty_text %}
+    {% endif %}
+{% endblock content %}
+{% block pagination %}
+    {% load pagination_tags %}
+    {% include "comicsdb/partials/pagination.html" %}
+{% endblock %}

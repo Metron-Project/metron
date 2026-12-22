@@ -83,6 +83,7 @@ INSTALLED_APPS = [
     "polls",
     "timeline",
     "moderation",
+    "notifications",
 ]
 
 MIDDLEWARE = [
@@ -116,6 +117,7 @@ TEMPLATES = [
                 "comicsdb.context_processors.detail_page_size_context_processor",
                 "moderation.context_processors.review_queue",
                 "moderation.context_processors.notifications",
+                "notifications.context_processors.notifications",
                 "sekizai.context_processors.sekizai",
                 "django.template.context_processors.i18n",
             ],
