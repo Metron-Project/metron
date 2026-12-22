@@ -1500,8 +1500,7 @@ The scrobble endpoint provides a quick way to mark issues as read via the API, p
 
 - `201 Created` - New collection item was created and marked as read
 - `200 OK` - Existing collection item was updated with new read date
-- `400 Bad Request` - Validation error (invalid issue_id, rating out of range)
-- `404 Not Found` - Issue with specified ID doesn't exist
+- `400 Bad Request` - Validation error (missing issue_id or no issue with that ID, rating out of range)
 
 **Auto-Creation Behavior:**
 
@@ -1713,7 +1712,7 @@ Request body:
 
 - Returns `201 Created` with the pull list series entry if the series was added
 - Returns `200 OK` with the existing entry if the series was already on the list
-- Returns `400 Bad Request` if `series_id` is missing
+- Returns `400 Bad Request` if `series_id` is missing or not an integer
 - Returns `404 Not Found` if the series does not exist
 
 **Remove Series (`DELETE /api/pull_list/series/{series_id}/remove`):**
@@ -1731,6 +1730,8 @@ Query parameters:
 |-----------|------|-------------|
 | `store_date_after` | `YYYY-MM-DD` | Return issues with a store date on or after this date (inclusive) |
 | `store_date_before` | `YYYY-MM-DD` | Return issues with a store date on or before this date (inclusive) |
+
+A date that isn't in `YYYY-MM-DD` format returns `400 Bad Request` naming the parameter.
 
 Example response:
 
