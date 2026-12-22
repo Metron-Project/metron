@@ -38,6 +38,6 @@ class ArticleMixin(TemplateResponseMixin):
         kwargs["article"] = self.article
         kwargs["article_tabs"] = registry.get_article_tabs()
         kwargs["children_slice"] = self.children_slice[: settings.SHOW_MAX_CHILDREN]
-        kwargs["children_slice_more"] = len(self.children_slice) > 20
+        kwargs["children_slice_more"] = len(self.children_slice) > settings.SHOW_MAX_CHILDREN
         kwargs["plugins"] = registry.get_plugins()
         return kwargs

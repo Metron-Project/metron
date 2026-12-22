@@ -112,31 +112,23 @@ class AttachmentArchiveForm(AttachmentForm):
 
         if self.cleaned_data["unzip_archive"]:
             new_attachments = []
-            try:
-                uploaded_file = self.cleaned_data.get("file", None)
-                self.zipfile = zipfile.ZipFile(uploaded_file.file, mode="r")
-                for zipinfo in self.zipfile.filelist:
-                    f = tempfile.NamedTemporaryFile(mode="w+b")
-                    f.write(self.zipfile.read(zipinfo.filename))
-                    f = File(f, name=zipinfo.filename)
-                    try:
-                        attachment = models.Attachment()
-                        attachment.article = self.article
-                        attachment.original_filename = zipinfo.filename
-                        attachment.save()
-                        attachment.articles.add(self.article)
-                        attachment_revision = models.AttachmentRevision()
-                        attachment_revision.file = f
-                        attachment_revision.description = self.cleaned_data["description"]
-                        attachment_revision.attachment = attachment
-                        attachment_revision.set_from_request(self.request)
-                        attachment_revision.save()
-                        f.close()
-                    except models.IllegalFileExtension:
-                        raise
-                    new_attachments.append(attachment_revision)
-            except zipfile.BadZipfile:
-                raise
+            uploaded_file = self.cleaned_data.get("file", None)
+            self.zipfile = zipfile.ZipFile(uploaded_file.file, mode="r")
+            for zipinfo in self.zipfile.filelist:
+                with tempfile.NamedTemporaryFile(mode="w+b") as temporary:
+                    temporary.write(self.zipfile.read(zipinfo.filename))
+                    attachment = models.Attachment()
+                    attachment.article = self.article
+                    attachment.original_filename = zipinfo.filename
+                    attachment.save()
+                    attachment.articles.add(self.article)
+                    attachment_revision = models.AttachmentRevision()
+                    attachment_revision.file = File(temporary, name=zipinfo.filename)
+                    attachment_revision.description = self.cleaned_data["description"]
+                    attachment_revision.attachment = attachment
+                    attachment_revision.set_from_request(self.request)
+                    attachment_revision.save()
+                new_attachments.append(attachment_revision)
             return new_attachments
         return super().save(*args, **kwargs)
 
