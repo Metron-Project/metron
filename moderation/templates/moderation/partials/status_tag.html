@@ -1,0 +1,9 @@
+{% load i18n %}
+{% comment %}A changeset's review status as a coloured tag, the one place that maps statuses to colours. Expects `changeset`; `size` (e.g. "is-medium") and `link` (to link it to the change) are optional.{% endcomment %}
+{% if link and changeset.viewable %}
+    <a href="{% url 'moderation:detail' changeset.pk %}"
+       class="tag {{ size }} {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% elif changeset.status == 'withdrawn' %}is-dark{% else %}is-warning{% endif %}"
+       title="{% blocktrans with id=changeset.pk %}Change #{{ id }}{% endblocktrans %}">{{ changeset.get_status_display }}</a>
+{% else %}
+    <span class="tag {{ size }} {% if changeset.status == 'approved' %}is-success{% elif changeset.status == 'reverted' or changeset.status == 'rejected' %}is-danger{% elif changeset.status == 'withdrawn' %}is-dark{% else %}is-warning{% endif %}">{{ changeset.get_status_display }}</span>
+{% endif %}

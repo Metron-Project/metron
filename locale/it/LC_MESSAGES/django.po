@@ -675,6 +675,10 @@ msgstr "Etichetta"
 msgid "Alternative Names"
 msgstr "Nomi Alternativi"
 
+#: comicsdb/models/imprint.py:21 comicsdb/models/publisher.py:22
+msgid "Year Founded"
+msgstr "Anno di Fondazione"
+
 #: comicsdb/forms/publisher.py:21 comicsdb/forms/series.py:43
 msgid "Separate multiple alternative names by a semicolon"
 msgstr "Separa più nomi alternativi con un punto e virgola"
@@ -8971,3 +8975,35 @@ msgstr "La segnalazione sulla tua modifica a %(object)s è stata accolta."
 #, python-format
 msgid "The flag on your change to %(object)s was dismissed."
 msgstr "La segnalazione sulla tua modifica a %(object)s è stata respinta."
+
+#: moderation/templates/moderation
+msgid "No changes match these filters."
+msgstr "Nessuna modifica corrisponde ai filtri."
+
+#: moderation/templates/moderation
+msgid "Try widening the filters, or clear them."
+msgstr "Prova ad ampliare i filtri o cancellali."
+
+#: moderation/templates/moderation
+msgid "The queue is empty. New contributions will show up here."
+msgstr "La coda è vuota. I nuovi contributi compariranno qui."
+
+#: moderation/templates/moderation
+msgid "Flags filed on reviewed changes will show up here."
+msgstr "Le segnalazioni sulle modifiche revisionate compariranno qui."
+
+#: moderation/templates/moderation
+msgid "You will be told here when your changes are reviewed or flagged."
+msgstr "Qui verrai avvisato quando le tue modifiche saranno revisionate o segnalate."
+
+#: moderation/templates/moderation
+msgid "No changes yet"
+msgstr "Ancora nessuna modifica"
+
+#: moderation/templates/moderation
+msgid "Held"
+msgstr "In attesa"
+
+#: moderation/templates/moderation
+msgid "Live"
+msgstr "Pubblicata"

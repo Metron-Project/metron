@@ -1,4 +1,6 @@
 from django import template
+from django.core.exceptions import FieldDoesNotExist
+from django.utils.text import capfirst
 
 from moderation import conf, held, permissions
 from moderation.services import effective_tier
@@ -36,3 +38,15 @@ def contributor_tier(user):
     if not conf.enabled():
         return None
     return effective_tier(user)
+
+
+@register.simple_tag
+def field_label(record, name):
+    """The label of the field ``name`` that history ``record`` changed: its model field's
+    translated ``verbose_name`` (``Store date``), or, for a field the model no longer
+    has, the name made readable (``store_date`` as ``Store date``).
+    """
+    try:
+        return capfirst(record.instance_type._meta.get_field(name).verbose_name)
+    except AttributeError, FieldDoesNotExist:
+        return str(name).replace("_", " ").capitalize()

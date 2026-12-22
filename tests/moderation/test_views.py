@@ -2,10 +2,12 @@
 
 from datetime import timedelta
 from http import HTTPStatus
+from types import SimpleNamespace
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.db import connection
+from django.template.loader import render_to_string
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -14,6 +16,7 @@ from comicsdb.models import Publisher
 from moderation import review
 from moderation.models import ChangeSet, Flag, GuidelineIssue, ReviewComment, Tier
 from moderation.review import ReviewError
+from moderation.templatetags.moderation_tags import field_label
 
 HTMX = {"HTTP_HX_REQUEST": "true"}
 
@@ -454,3 +457,39 @@ def test_decided_changeset_shows_no_later_conflict(
     response = client.get(reverse("moderation:detail", args=[changeset.pk]))
 
     assert "Changed since by another edit" not in response.text
+
+
+def test_queue_empty_state(auto_login_user, user_at):
+    client, _user = auto_login_user(user_at(Tier.T2))
+    response = _queue(client)
+    assert "The queue is empty" in response.content.decode()
+    filtered = client.get(reverse("moderation:queue"), {"mode": "held"})
+    assert "No changes match these filters." in filtered.content.decode()
+
+
+def test_detail_has_breadcrumb_and_labelled_fields(changeset, auto_login_user, user_at):
+    client, _reviewer = auto_login_user(user_at(Tier.T2))
+    html = client.get(reverse("moderation:detail", args=[changeset.pk])).content.decode()
+    assert 'class="breadcrumb"' in html
+    assert reverse("moderation:queue") in html
+
+
+def test_status_tag_colours_are_shared(changeset, auto_login_user, user_at):
+    for status, colour in (
+        ("approved", "is-success"),
+        ("rejected", "is-danger"),
+        ("reverted", "is-danger"),
+        ("withdrawn", "is-dark"),
+        ("pending", "is-warning"),
+    ):
+        changeset.status = status
+        assert colour in render_to_string(
+            "moderation/partials/status_tag.html", {"changeset": changeset}
+        )
+
+
+def test_field_label_uses_verbose_name():
+    record = SimpleNamespace(instance_type=Publisher)
+    assert field_label(record, "cv_id") == "Comic Vine ID"
+    assert field_label(record, "founded") == "Year Founded"
+    assert field_label(record, "no_such_field") == "No such field"

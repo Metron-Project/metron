@@ -1,39 +1,30 @@
 {% extends parent_template|default:"base.html" %}
-{% load i18n humanize %}
+{% load i18n humanize moderation_tags %}
 {% block title %}
     {% blocktrans with id=changeset.pk %}Change #{{ id }} - Metron{% endblocktrans %}
 {% endblock title %}
 {% block content %}
-    <header class="block">
-        <p class="mb-2">
-            {% if is_reviewer %}
-                <a href="{% url 'moderation:queue' %}">
-                    <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
-                    <span>{% trans "Review queue" %}</span>
-                </a>
-            {% elif changeset.contributor_id == request.user.pk %}
-                <a href="{% url 'moderation:mine' %}">
-                    <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
-                    <span>{% trans "My contributions" %}</span>
-                </a>
-            {% endif %}
-        </p>
+    {% if is_reviewer %}
+        {% url "moderation:queue" as crumb_url %}{% trans "Review queue" as crumb_label %}
+    {% elif changeset.contributor_id == request.user.pk %}
+        {% url "moderation:mine" as crumb_url %}{% trans "My contributions" as crumb_label %}
+    {% endif %}
+    {% blocktrans with id=changeset.pk asvar crumb_current %}Change #{{ id }}{% endblocktrans %}
+    {% include "moderation/partials/breadcrumb.html" with parent_url=crumb_url parent_label=crumb_label current=crumb_current %}
+    <header class="block has-text-centered">
         <h1 class="title">{% blocktrans with id=changeset.pk %}Change #{{ id }}{% endblocktrans %}</h1>
         <h2 class="subtitle">
             {{ changeset.content_type.name|capfirst }}:
-            {% if changeset.target %}
-                <a href="{{ changeset.target.get_absolute_url }}">{{ changeset.target }}</a>
-            {% elif changeset.object_id %}
-                {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
-            {% else %}
-                {% trans "New object" %}
-            {% endif %}
+            {% include "moderation/partials/change_target.html" with changeset=changeset link=True %}
         </h2>
         <p>
             {% url 'user-detail' username=changeset.contributor.username as contributor_url %}
             {% blocktrans with contributor=changeset.contributor.username created=changeset.created_on|naturaltime %}By <a href="{{ contributor_url }}">{{ contributor }}</a>, {{ created }}{% endblocktrans %}
-            · <span class="tag {% if changeset.mode == 'held' %}is-danger{% else %}is-info{% endif %}">{{ changeset.get_mode_display }}</span>
-            {% if changeset.high_impact %}<span class="tag is-warning">{% trans "High impact" %}</span>{% endif %}
+            · {% include "moderation/partials/mode_tag.html" %}
+            {% include "moderation/partials/status_tag.html" %}
+            {% if changeset.high_impact %}
+                <span class="tag is-warning">{% trans "High impact" %}</span>
+            {% endif %}
         </p>
     </header>
     <div class="columns">
@@ -58,7 +49,7 @@
                             </p>
                             {% if record.delta.changes %}
                                 <div class="table-container">
-                                    <table class="table is-fullwidth is-narrow">
+                                    <table class="table is-fullwidth is-narrow is-striped">
                                         <thead>
                                             <tr>
                                                 <th>{% trans "Field" %}</th>
@@ -70,7 +61,7 @@
                                             {% for change in record.delta.changes %}
                                                 <tr>
                                                     <td>
-                                                        <strong>{{ change.field }}</strong>
+                                                        <strong>{% field_label record change.field %}</strong>
                                                     </td>
                                                     <td class="has-text-danger">
                                                         {% include "moderation/partials/change_value.html" with value=change.old url=change.old_url link=change.old_link only %}
@@ -101,7 +92,7 @@
                     {% endif %}
                     {% if held_diff.fields %}
                         <div class="table-container">
-                            <table class="table is-fullwidth is-narrow">
+                            <table class="table is-fullwidth is-narrow is-striped">
                                 <thead>
                                     <tr>
                                         <th>{% trans "Field" %}</th>
@@ -142,7 +133,7 @@
                                 </p>
                                 {% if row.changes %}
                                     <div class="table-container">
-                                        <table class="table is-fullwidth is-narrow">
+                                        <table class="table is-fullwidth is-narrow is-striped">
                                             <tbody>
                                                 {% for change in row.changes %}
                                                     <tr>

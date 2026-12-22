@@ -4,13 +4,10 @@
     {% trans "Flags - Metron" %}
 {% endblock title %}
 {% block content %}
-    <header class="block">
-        <p class="mb-2">
-            <a href="{% url 'moderation:queue' %}">
-                <span class="icon is-small" aria-hidden="true"><i class="fas fa-arrow-left"></i></span>
-                <span>{% trans "Review queue" %}</span>
-            </a>
-        </p>
+    {% url "moderation:queue" as queue_url %}
+    {% trans "Review queue" as queue_label %}{% trans "Flags" as flags_label %}
+    {% include "moderation/partials/breadcrumb.html" with parent_url=queue_url parent_label=queue_label current=flags_label %}
+    <header class="block has-text-centered">
         <h1 class="title">{% trans "Flags" %}</h1>
         <p class="subtitle is-6">
             {% blocktrans count counter=paginator.count %}{{ counter }} open flag{% plural %}{{ counter }} open flags{% endblocktrans %}
@@ -19,16 +16,16 @@
     {% if flags %}
         <div class="box">
             <div class="table-container">
-                <table class="table is-fullwidth is-hoverable">
+                <table class="table is-fullwidth is-striped is-hoverable">
                     <thead>
                         <tr>
                             <th>{% trans "Change" %}</th>
                             <th>{% trans "Flagged" %}</th>
-                            <th>{% trans "Contributor" %}</th>
-                            <th>{% trans "Reviewer" %}</th>
-                            <th>{% trans "Reporter" %}</th>
+                            <th class="is-hidden-mobile">{% trans "Contributor" %}</th>
+                            <th class="is-hidden-mobile">{% trans "Reviewer" %}</th>
+                            <th class="is-hidden-mobile">{% trans "Reporter" %}</th>
                             <th>{% trans "Reason" %}</th>
-                            <th>{% trans "Filed" %}</th>
+                            <th class="is-hidden-mobile">{% trans "Filed" %}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -37,28 +34,22 @@
                                 <tr>
                                     <td>
                                         <a href="{% url 'moderation:detail' changeset.pk %}">
-                                            {% if changeset.target %}
-                                                {{ changeset.target }}
-                                            {% elif changeset.object_id %}
-                                                {% blocktrans with id=changeset.object_id %}#{{ id }} (deleted){% endblocktrans %}
-                                            {% else %}
-                                                {% trans "New object" %}
-                                            {% endif %}
+                                            {% include "moderation/partials/change_target.html" with changeset=changeset %}
                                         </a>
-                                        <span class="tag ml-1">{{ changeset.get_status_display }}</span>
+                                        <span class="ml-1">{% include "moderation/partials/status_tag.html" %}</span>
                                     </td>
                                     <td>{{ flag.get_target_display }}</td>
-                                    <td>
+                                    <td class="is-hidden-mobile">
                                         <a href="{% url 'user-detail' username=changeset.contributor.username %}">{{ changeset.contributor.username }}</a>
                                     </td>
-                                    <td>
+                                    <td class="is-hidden-mobile">
                                         {% if changeset.reviewer %}
                                             <a href="{% url 'user-detail' username=changeset.reviewer.username %}">{{ changeset.reviewer.username }}</a>
                                         {% else %}
                                             —
                                         {% endif %}
                                     </td>
-                                    <td>
+                                    <td class="is-hidden-mobile">
                                         {% if flag.reporter %}
                                             <a href="{% url 'user-detail' username=flag.reporter.username %}">{{ flag.reporter.username }}</a>
                                         {% else %}
@@ -66,7 +57,7 @@
                                         {% endif %}
                                     </td>
                                     <td>{{ flag.reason|truncatewords:20 }}</td>
-                                    <td>
+                                    <td class="is-hidden-mobile">
                                         <time datetime="{{ flag.created_on|date:'c' }}"
                                               title="{{ flag.created_on }}">{{ flag.created_on|naturaltime }}</time>
                                     </td>
@@ -78,9 +69,8 @@
             </div>
         </div>
     {% else %}
-        <div class="notification is-success">
-            <p>{% trans "No open flags." %}</p>
-        </div>
+        {% trans "No open flags." as empty_title %}{% trans "Flags filed on reviewed changes will show up here." as empty_text %}
+        {% include "moderation/partials/empty_state.html" with icon="fa-flag" title=empty_title text=empty_text %}
     {% endif %}
 {% endblock content %}
 {% block pagination %}

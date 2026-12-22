@@ -4,7 +4,7 @@
     {% trans "Notifications - Metron" %}
 {% endblock title %}
 {% block content %}
-    <header class="block">
+    <header class="block has-text-centered">
         <h1 class="title">{% trans "Notifications" %}</h1>
         <p class="subtitle is-6">
             {% blocktrans count counter=review_notifications.count %}{{ counter }} unread{% plural %}{{ counter }} unread{% endblocktrans %}
@@ -12,9 +12,11 @@
     </header>
     {% comment %}The navbar's count (moderation.context_processors.notifications): one query for both.{% endcomment %}
     {% if review_notifications.count %}
-        <form method="post" action="{% url 'moderation:notifications_read' %}" class="block">
+        <form method="post"
+              action="{% url 'moderation:notifications_read' %}"
+              class="block has-text-right">
             {% csrf_token %}
-            <button class="button is-link" type="submit">
+            <button class="button is-link is-light" type="submit">
                 <span class="icon" aria-hidden="true"><i class="fas fa-check-double"></i></span>
                 <span>{% trans "Mark all as read" %}</span>
             </button>
@@ -32,7 +34,9 @@
                     </div>
                     <div class="media-content">
                         <p>
-                            {% if not notification.is_read %}<span class="tag is-link mr-1">{% translate "New" context "notification" %}</span>{% endif %}
+                            {% if not notification.is_read %}
+                                <span class="tag is-link mr-1">{% translate "New" context "notification" %}</span>
+                            {% endif %}
                             <a href="{{ notification.link }}">
                                 {% if notification.is_read %}
                                     {{ notification.message }}
@@ -50,9 +54,8 @@
             {% endfor %}
         </div>
     {% else %}
-        <div class="notification is-info">
-            <p>{% trans "No notifications yet." %}</p>
-        </div>
+        {% trans "No notifications yet." as empty_title %}{% trans "You will be told here when your changes are reviewed or flagged." as empty_text %}
+        {% include "moderation/partials/empty_state.html" with icon="fa-bell-slash" title=empty_title text=empty_text %}
     {% endif %}
 {% endblock content %}
 {% block pagination %}
