@@ -1,8 +1,10 @@
 """Review notifications (#704): sending, wording, and where they show and are read."""
 
 from http import HTTPStatus
+from io import StringIO
 
 import pytest
+from django.core.management import call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -14,6 +16,7 @@ from moderation.services import get_profile
 from notifications.models import Notification
 from notifications.services import mark_read, unread
 from tests.moderation.helpers import changeset_for, client_for
+from users.models import NotificationDigest
 
 
 @pytest.fixture
@@ -166,16 +169,36 @@ def test_the_old_list_url_redirects(moderation_on, create_user):
     assert response.url == reverse("notifications:list")
 
 
-def test_review_notifications_are_listed_while_moderation_is_off(
+def test_review_notifications_are_hidden_while_moderation_is_off(
     changeset, contributor, reviewer, settings
 ):
-    notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
+    # Their links lead to the review pages, which are off too (404).
+    notification = notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
     settings.MODERATION_ENABLED = False
 
     response = client_for(contributor).get(reverse("notifications:list"))
 
     assert response.status_code == HTTPStatus.OK
-    assert len(response.context["notifications"]) == 1
+    assert list(response.context["notifications"]) == []
+    assert response.context["notifications_link"].count == 0
+    assert not unread(contributor).exists()
+    # Hidden, not read or deleted: they come back when moderation is turned on again.
+    settings.MODERATION_ENABLED = True
+    assert list(unread(contributor)) == [notification]
+
+
+def test_review_notifications_are_not_emailed_while_moderation_is_off(
+    changeset, contributor, reviewer, settings, mailoutbox
+):
+    contributor.notification_digest = NotificationDigest.DAILY
+    contributor.save()
+    notify(contributor, Kind.APPROVED, changeset=changeset, actor=reviewer)
+    settings.MODERATION_ENABLED = False
+
+    call_command("send_notification_digests", stdout=StringIO())
+
+    assert not mailoutbox
+    assert Notification.objects.filter(emailed_at__isnull=True).count() == 1
 
 
 def test_list_shows_only_my_notifications(changeset, contributor, reviewer, create_user):

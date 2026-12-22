@@ -143,9 +143,12 @@ class ReviewKind(registry.NotificationKind):
 
     def visibility(self, user):
         """A tier change's, or one on a changeset whose model still exists (one whose
-        model is gone can't be named).
+        model is gone can't be named); none while the review system is off, as the
+        pages they lead to are. They come back, unread, when it is turned on again.
         """
         # Equal for every review kind, so they share one condition.
+        if not conf.enabled():
+            return Q(pk__in=[])
         return Q(content_type__isnull=True) | Q(
             review_changeset__content_type__in=root_content_types()
         )

@@ -3,9 +3,9 @@
 from datetime import timedelta
 
 import pytest
-from django.apps import apps
-from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -370,16 +370,20 @@ def test_detail_query_count(
     pull_list_series,
     pull_list_series_2,
     make_pull_list_issue,
-    django_assert_num_queries,
 ):
     make_pull_list_issue(pull_list_series, 1, store_in_days=3, foc_in_days=2)
     make_pull_list_issue(pull_list_series_2, 1, store_in_days=5, foc_in_days=12)
-    # Content types are looked up once per process, then cached: prime them, so only
-    # this page's queries are counted.
-    ContentType.objects.get_for_models(*apps.get_models())
-    # session, request.user, pull list, series on list, next store dates, upcoming issues,
-    # and the navbar's unread notification count. The pull list reuses request.user, and
-    # the unfiltered, uncapped page derives its counts and FOC banner from the loaded
-    # issues instead of querying again.
-    with django_assert_num_queries(7):
+    with CaptureQueriesContext(connection) as captured:
         logged_in_client.get(DETAIL_URL)
+
+    # session, request.user, pull list, series on list, next store dates, upcoming issues.
+    # The pull list reuses request.user, and the unfiltered, uncapped page derives its
+    # counts and FOC banner from the loaded issues instead of querying again. Not counted:
+    # the navbar's unread notification count, and the content types it may look up
+    # (cached per process), which depend on the notification sources, not this page.
+    page_queries = [
+        q["sql"]
+        for q in captured.captured_queries
+        if "notifications_notification" not in q["sql"] and '"django_content_type"' not in q["sql"]
+    ]
+    assert len(page_queries) == 6, "\n\n".join(page_queries)
