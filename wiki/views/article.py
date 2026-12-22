@@ -1,9 +1,9 @@
-import difflib
 import logging
 from urllib.parse import urljoin
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
@@ -17,11 +17,10 @@ from django.views.generic import DetailView, FormView, ListView, RedirectView, T
 from wiki import editors, forms, models
 from wiki.conf import settings
 from wiki.core import permissions
-from wiki.core.diff import simple_merge
+from wiki.core.diff import diff_lines, simple_merge
 from wiki.core.exceptions import NoRootURL
 from wiki.core.paginator import WikiPaginator
 from wiki.core.plugins import registry as plugin_registry
-from wiki.core.utils import object_to_json_response
 from wiki.decorators import get_article
 from wiki.signals import article_revision_changed, article_viewed
 from wiki.views.mixins import ArticleMixin
@@ -842,27 +841,32 @@ class Preview(ArticleMixin, TemplateView):
 
 
 class DiffView(DetailView):
+    """A revision's changes from the one before it, as an HTML fragment: the history page
+    loads it (with HTMX) when the revision is opened. Only for a reader of the article.
+    """
+
     model = models.ArticleRevision
     pk_url_kwarg = "revision_id"
+    template_name = "wiki/includes/revision_diff.html"
+    context_object_name = "revision"
 
-    def render_to_response(self, context, **response_kwargs):
-        revision = self.get_object()
-        other_revision = revision.previous_revision
+    def get_queryset(self):
+        return models.ArticleRevision.objects.select_related("article", "previous_revision")
 
-        base_text = other_revision.content if other_revision is not None else ""
-        new_text = revision.content
+    def get_object(self, queryset=None):
+        revision = super().get_object(queryset)
+        if not revision.article.can_read(self.request.user):
+            raise PermissionDenied
+        return revision
 
-        differ = difflib.Differ(charjunk=difflib.IS_CHARACTER_JUNK)
-        diff = differ.compare(
-            base_text.splitlines(keepends=True),
-            new_text.splitlines(keepends=True),
-        )
-        other_changes = []
-
-        if not other_revision or other_revision.title != revision.title:
-            other_changes.append((_("New title"), revision.title))
-
-        return object_to_json_response({"diff": list(diff), "other_changes": other_changes})
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        revision = self.object
+        previous = revision.previous_revision
+        context["previous"] = previous
+        context["lines"] = diff_lines(previous.content if previous else "", revision.content)
+        context["new_title"] = previous is None or previous.title != revision.title
+        return context
 
 
 class MergeView(View):

@@ -8,16 +8,6 @@ $.ajaxSetup({
   }
 });
 
-function jsonWrapper(url, callback) {
-  $.getJSON(url, function(data) {
-    if (data == null) {
-      ajaxError();
-    } else {
-      callback(data);
-    }
-  });
-}
-
 /* -------------------------------------------------------
    Bulma dropdown toggle (click-based)
    ------------------------------------------------------- */
