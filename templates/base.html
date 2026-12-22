@@ -1,4 +1,4 @@
-{% load static django_htmx i18n %}
+{% load static django_htmx i18n sekizai_tags %}
 <!DOCTYPE html>
 <html lang="{{ LANGUAGE_CODE }}">
     <head>
@@ -42,6 +42,8 @@
         <link rel="stylesheet" href="{% static 'site/css/heggra.css' %}">
         <link rel="stylesheet" href="{% static 'site/css/card-rating.css' %}">
         {% block headcss %}{% endblock %}
+        {# CSS that templates (e.g. the wiki's plugins) add with sekizai's addtoblock #}
+        {% render_block "css" %}
         {# Head Scripts #}
         {% htmx_script %}
         {# Lookup widgets rely on this; it only adds document listeners, so every page can load it #}
@@ -72,18 +74,22 @@
                 {% block content %}{% endblock %}
             </div>
         </main>
-        {# Pagination Section #}
-        {% if is_paginated %}
-            <section class="section">
-                <div class="container">
-                    {% block pagination %}{% endblock %}
-                </div>
-            </section>
-        {% endif %}
+        {# Pagination Section (pages that paginate within their content empty the outer block) #}
+        {% block pagination_section %}
+            {% if is_paginated %}
+                <section class="section">
+                    <div class="container">
+                        {% block pagination %}{% endblock %}
+                    </div>
+                </section>
+            {% endif %}
+        {% endblock pagination_section %}
         {# Footer #}
         {% include "partials/footer.html" %}
         {# Scripts #}
         {% block js %}{% endblock %}
+        {# JavaScript that templates add with sekizai's addtoblock, after the block above #}
+        {% render_block "js" %}
         {# Analytics or other tracking scripts can go here #}
         {% block analytics %}{% endblock %}
     </body>

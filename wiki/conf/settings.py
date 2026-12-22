@@ -1,6 +1,5 @@
 import bleach
 from django.conf import settings as django_settings
-from django.contrib.messages import constants as messages
 from django.core.files.storage import default_storage
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
@@ -130,19 +129,6 @@ LOG_IPS_ANONYMOUS = getattr(django_settings, "WIKI_LOG_IPS_ANONYMOUS", True)
 
 #: Do we want to log IPs of logged in users?
 LOG_IPS_USERS = getattr(django_settings, "WIKI_LOG_IPS_USERS", False)
-
-#: Mapping from message.level to bootstrap class names.
-MESSAGE_TAG_CSS_CLASS = getattr(
-    django_settings,
-    "WIKI_MESSAGE_TAG_CSS_CLASS",
-    {
-        messages.DEBUG: "alert alert-info",
-        messages.ERROR: "alert alert-danger",
-        messages.INFO: "alert alert-info",
-        messages.SUCCESS: "alert alert-success",
-        messages.WARNING: "alert alert-warning",
-    },
-)
 
 #: Weather to append a trailing slash to rendered Wikilinks. Defaults to True
 WIKILINKS_TRAILING_SLASH = getattr(django_settings, "WIKI_WIKILINKS_TRAILING_SLASH", True)

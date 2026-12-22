@@ -5299,6 +5299,10 @@ msgstr "Altro"
 msgid "Wiki"
 msgstr "Wiki"
 
+#: wiki/templates/wiki/base_site.html
+msgid "Metron Wiki"
+msgstr "Wiki di Metron"
+
 #: templates/partials/navbar.html:170
 msgid "API Docs"
 msgstr "Documentazione API"

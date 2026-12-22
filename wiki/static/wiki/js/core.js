@@ -19,20 +19,6 @@ function jsonWrapper(url, callback) {
 }
 
 /* -------------------------------------------------------
-   Bulma navbar burger toggle
-   ------------------------------------------------------- */
-document.addEventListener('DOMContentLoaded', function() {
-  var burgers = Array.prototype.slice.call(document.querySelectorAll('.navbar-burger'), 0);
-  burgers.forEach(function(el) {
-    el.addEventListener('click', function() {
-      var target = document.getElementById(el.dataset.target);
-      el.classList.toggle('is-active');
-      if (target) target.classList.toggle('is-active');
-    });
-  });
-});
-
-/* -------------------------------------------------------
    Bulma dropdown toggle (click-based)
    ------------------------------------------------------- */
 $(document).on('click', '.wiki-dropdown-trigger', function(e) {
