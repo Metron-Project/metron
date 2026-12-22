@@ -155,15 +155,19 @@ def notify_watchers(article, actor, action, *, file=None):
                 object_id=article.pk,
                 read_at__isnull=True,
             ).first()
-            if unread is None:
-                services.notify(user, KIND, target=article, actor=actor, data={**data, "count": 1})
-            else:
+            updated = 0
+            if unread is not None:
                 count = unread.data.get("count", 1) if isinstance(unread.data, dict) else 1
-                unread.data = {**data, "count": count + 1}
-                unread.actor = actor
-                unread.created_on = timezone.now()
-                unread.emailed_at = None
-                unread.save(update_fields=["data", "actor", "created_on", "emailed_at"])
+                # Only while still unread: if they have just opened the article, this
+                # change is new to them, so it gets a notification of its own.
+                updated = Notification.objects.filter(pk=unread.pk, read_at__isnull=True).update(
+                    data={**data, "count": count + 1},
+                    actor=actor,
+                    created_on=timezone.now(),
+                    emailed_at=None,
+                )
+            if not updated:
+                services.notify(user, KIND, target=article, actor=actor, data={**data, "count": 1})
             told += 1
     return told
 

@@ -20,7 +20,7 @@ from wiki.plugins.attachments.models import AttachmentRevision
 from wiki.plugins.images.models import ImageRevision
 from wiki.plugins.watch import notifications, services
 from wiki.plugins.watch.notifications import Action
-from wiki.signals import article_viewed
+from wiki.signals import article_revision_changed, article_viewed, attachment_revision_changed
 
 LOGGER = logging.getLogger(__name__)
 
@@ -35,23 +35,50 @@ def _notify_on_commit(article_id, actor, action, *, file=None, revision=None):
     actor_id = actor.pk if actor is not None else None
 
     def send():
-        article = Article.objects.select_related("current_revision").filter(pk=article_id).first()
-        if article is None:
-            return
-        current = article.current_revision
-        if revision is not None and (
-            current is None or current.revision_number < revision.revision_number
-        ):
-            article.current_revision = revision
-        if article.current_revision is None:
-            return
-        user = get_user_model().objects.filter(pk=actor_id).first() if actor_id else None
         try:
+            article = (
+                Article.objects.select_related("current_revision").filter(pk=article_id).first()
+            )
+            if article is None:
+                return
+            current = article.current_revision
+            if revision is not None and (
+                current is None or current.revision_number < revision.revision_number
+            ):
+                article.current_revision = revision
+            if article.current_revision is None:
+                return
+            user = get_user_model().objects.filter(pk=actor_id).first() if actor_id else None
             notifications.notify_watchers(article, user, action, file=file)
         except Exception:
             LOGGER.exception("Telling the watchers of article %s failed", article_id)
 
     on_commit(send)
+
+
+def _article_action(revision, previous):
+    """What switching ``article`` from ``previous`` to ``revision`` did, or ``None`` if a
+    reader sees no difference (e.g. only its lock changed).
+    """
+    if _only_lock_changed(revision, previous):
+        return None
+    if revision.deleted and not previous.deleted:
+        return Action.DELETED
+    if previous.deleted and not revision.deleted:
+        return Action.RESTORED
+    if revision.deleted:
+        return None
+    return Action.EDITED
+
+
+def _notify_attachment(attachment, actor, action, revision):
+    """Tell the watchers of every article ``attachment`` is attached to: one file can be
+    shared by several.
+    """
+    file = attachment.original_filename or revision.get_filename()
+    article_ids = {attachment.article_id, *attachment.articles.values_list("pk", flat=True)}
+    for article_id in sorted(article_ids - {None}):
+        _notify_on_commit(article_id, actor, action, file=file)
 
 
 def _only_lock_changed(revision, previous):
@@ -79,15 +106,9 @@ def article_revision_saved(sender, instance, created, raw=False, **kwargs):
         services.watch(actor, instance.article)
     if previous is None:
         return
-    if instance.deleted and not previous.deleted:
-        action = Action.DELETED
-    elif previous.deleted and not instance.deleted:
-        action = Action.RESTORED
-    elif not instance.deleted:
-        action = Action.EDITED
-    else:
-        return
-    _notify_on_commit(instance.article_id, actor, action, revision=instance)
+    action = _article_action(instance, previous)
+    if action is not None:
+        _notify_on_commit(instance.article_id, actor, action, revision=instance)
 
 
 def attachment_revision_saved(sender, instance, created, raw=False, **kwargs):
@@ -106,10 +127,7 @@ def attachment_revision_saved(sender, instance, created, raw=False, **kwargs):
         action = Action.FILE_ADDED
     else:
         action = Action.FILE_REPLACED
-    file = attachment.original_filename or instance.get_filename()
-    article_ids = {attachment.article_id, *attachment.articles.values_list("pk", flat=True)}
-    for article_id in sorted(article_ids - {None}):
-        _notify_on_commit(article_id, instance.user, action, file=file)
+    _notify_attachment(attachment, instance.user, action, instance)
 
 
 def image_revision_saved(sender, instance, created, raw=False, **kwargs):
@@ -126,6 +144,35 @@ def article_deleted(sender, instance, **kwargs):
         content_type=ContentType.objects.get_for_model(Article),
         object_id=instance.pk,
     ).delete()
+
+
+def _actor(request):
+    return request.user if request.user.is_authenticated else None
+
+
+def article_revision_was_changed(sender, request, article, revision, previous, **kwargs):
+    """An article switched to another revision, e.g. back to an older one: an edit (or a
+    deletion or restoration), as when a revision is saved. Already saved, so the article
+    is read back as it is.
+    """
+    if previous is None:
+        return
+    action = _article_action(revision, previous)
+    if action is not None:
+        _notify_on_commit(article.pk, _actor(request), action)
+
+
+def attachment_revision_was_changed(sender, request, attachment, revision, previous, **kwargs):
+    """An attachment switched to another revision: its file replaced, deleted, or (from a
+    deleted revision) attached again.
+    """
+    if revision.deleted:
+        action = Action.FILE_DELETED
+    elif previous is not None and previous.deleted:
+        action = Action.FILE_ADDED
+    else:
+        action = Action.FILE_REPLACED
+    _notify_attachment(attachment, _actor(request), action, revision)
 
 
 def article_was_viewed(sender, request, article, **kwargs):
@@ -145,3 +192,9 @@ def connect():
     post_save.connect(image_revision_saved, sender=ImageRevision, dispatch_uid="wiki_watch_image")
     post_delete.connect(article_deleted, sender=Article, dispatch_uid="wiki_watch_purge")
     article_viewed.connect(article_was_viewed, dispatch_uid="wiki_watch_viewed")
+    article_revision_changed.connect(
+        article_revision_was_changed, dispatch_uid="wiki_watch_article_revision_changed"
+    )
+    attachment_revision_changed.connect(
+        attachment_revision_was_changed, dispatch_uid="wiki_watch_attachment_revision_changed"
+    )

@@ -11,6 +11,7 @@ from wiki.core.http import send_file
 from wiki.core.paginator import WikiPaginator
 from wiki.decorators import get_article, response_forbidden
 from wiki.plugins.attachments import forms, models, settings
+from wiki.signals import attachment_revision_changed
 from wiki.views.mixins import ArticleMixin
 
 
@@ -268,8 +269,17 @@ class AttachmentChangeRevisionView(ArticleMixin, View):
         return super().dispatch(request, article, *args, **kwargs)
 
     def post(self, request, *args, **kwargs):
+        previous = self.attachment.current_revision
         self.attachment.current_revision = self.revision
         self.attachment.save()
+        if self.revision != previous:
+            attachment_revision_changed.send(
+                sender=type(self),
+                request=request,
+                attachment=self.attachment,
+                revision=self.revision,
+                previous=previous,
+            )
         self.article.clear_cache()
         messages.success(
             self.request,

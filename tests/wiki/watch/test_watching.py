@@ -3,9 +3,13 @@
 from http import HTTPStatus
 
 import pytest
+from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.db import connection
+from django.db.models import QuerySet
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from notifications.models import Notification
 from notifications.services import for_display, message, unread, url, visible
@@ -16,8 +20,8 @@ from tests.wiki.watch.conftest import (
     delete_file,
     replace_file,
 )
-from wiki.models import URLPath
-from wiki.plugins.watch import notifications, services
+from wiki.models import Article, URLPath
+from wiki.plugins.watch import handlers, notifications, services
 from wiki.plugins.watch.models import ArticleWatch
 from wiki.plugins.watch.notifications import KIND, Action
 
@@ -474,3 +478,131 @@ def test_the_button_only_posts(article, editor, client_for):
     response = client_for(editor).get(watch_url(article))
 
     assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED
+
+
+# Second review.
+
+
+def test_a_moderator_sees_notifications_about_restricted_articles(
+    article, editor, create_user, on_commit
+):
+    moderator = create_user(username="moderator")
+    moderator.user_permissions.add(
+        Permission.objects.get(
+            content_type=ContentType.objects.get_for_model(Article), codename="moderate"
+        )
+    )
+    moderator = type(moderator).objects.get(pk=moderator.pk)  # Fresh permission cache.
+    services.watch(moderator, article)
+    article.other_read = False
+    article.save()
+
+    add_revision(article, editor)
+
+    assert Article.objects.can_read(moderator).filter(pk=article.pk).exists()
+    assert visible(moderator).count() == 1
+
+
+def test_switching_back_to_an_older_revision_is_told(
+    article, author, editor, client_for, on_commit
+):
+    first = article.current_revision
+    add_revision(article, author)
+    Notification.objects.all().delete()
+
+    client_for(editor).get(
+        reverse(
+            "wiki:change_revision",
+            kwargs={"article_id": article.pk, "revision_id": first.pk},
+        )
+    )
+
+    article.refresh_from_db()
+    assert article.current_revision == first
+    notification = only_notification(author)
+    assert notification.actor == editor
+    assert notification.data["action"] == Action.EDITED
+
+
+def test_switching_to_a_deleted_revision_is_told_as_a_deletion(
+    article, author, editor, client_for, on_commit
+):
+    article.owner = author
+    article.save()
+    deleted = add_revision(article, editor, deleted=True)
+    add_revision(article, editor, deleted=False)
+    Notification.objects.all().delete()
+
+    client_for(editor).get(
+        reverse(
+            "wiki:change_revision",
+            kwargs={"article_id": article.pk, "revision_id": deleted.pk},
+        )
+    )
+
+    assert only_notification(author).data["action"] == Action.DELETED
+
+
+def test_switching_a_file_to_another_revision_is_told(
+    article, author, editor, client_for, on_commit
+):
+    attachment = attach(article, editor)
+    original = attachment.current_revision
+    replace_file(attachment, editor)
+    Notification.objects.all().delete()
+
+    client_for(editor).post(
+        reverse(
+            "wiki:attachments_revision_change",
+            kwargs={
+                "article_id": article.pk,
+                "attachment_id": attachment.pk,
+                "revision_id": original.pk,
+            },
+        )
+    )
+
+    attachment.refresh_from_db()
+    assert attachment.current_revision == original
+    assert message(only_notification(author)) == "editor replaced notes.txt on Editing Guide."
+
+
+def test_a_failure_before_telling_watchers_does_not_stop_the_change(
+    article, author, editor, on_commit, monkeypatch, caplog
+):
+    def fail():
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(handlers, "get_user_model", fail)
+
+    revision = add_revision(article, editor)
+
+    article.refresh_from_db()
+    assert article.current_revision == revision
+    assert "Telling the watchers of article" in caplog.text
+
+
+def test_a_change_after_it_is_read_is_a_new_notification(
+    article, author, editor, create_user, on_commit, monkeypatch
+):
+    add_revision(article, editor)
+    first = only_notification(author)
+    first_of_queryset = QuerySet.first
+
+    def read_just_after_lookup(queryset):
+        # The watcher opens the article between the lookup and the update.
+        found = first_of_queryset(queryset)
+        if isinstance(found, Notification) and found.pk == first.pk:
+            Notification.objects.filter(pk=first.pk).update(read_at=timezone.now())
+        return found
+
+    monkeypatch.setattr(QuerySet, "first", read_just_after_lookup)
+
+    add_revision(article, create_user(username="other"))
+
+    first.refresh_from_db()
+    assert first.is_read
+    assert first.data["count"] == 1
+    [new] = unread(author)
+    assert new.pk != first.pk
+    assert new.data["count"] == 1
