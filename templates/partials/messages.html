@@ -3,12 +3,14 @@
     Django messages display component
     Shows success, error, warning, and info messages
     Usage: Automatically included in base.html when messages exist
+    Success and info messages go away on their own; warnings and errors stay until closed,
+    as they may say something the user must act on (e.g. that their work wasn't saved).
 {% endcomment %}
 <div class="messages">
     {% for message in messages %}
         <div class="notification is-{{ message.tags|bulma_message_tag }} is-light"
              role="alert"
-             {% if message.tags != 'error' and message.tags != 'danger' %}data-auto-dismiss{% endif %}>
+             {% if message.level_tag == 'success' or message.level_tag == 'info' or message.level_tag == 'debug' %}data-auto-dismiss{% endif %}>
             <button class="delete"
                     aria-label="{% trans 'close notification' %}"
                     onclick="this.parentElement.remove();"></button>
