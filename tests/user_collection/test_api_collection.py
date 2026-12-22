@@ -3,6 +3,8 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone as django_timezone
 from rest_framework import status
@@ -690,3 +692,19 @@ def test_collection_list_includes_read_count(
             assert item["read_count"] == 1
         if item["id"] == collection_item_with_details.id:
             assert item["read_count"] == 0
+
+
+def test_list_query_count_does_not_grow_with_items(
+    api_client, collection_user, collection_issue_1, collection_issue_2
+):
+    """Each item's user is joined, not fetched with a query per item."""
+    api_client.force_authenticate(user=collection_user)
+    url = reverse("api:collection-list")
+    CollectionItem.objects.create(user=collection_user, issue=collection_issue_1)
+    with CaptureQueriesContext(connection) as one_item:
+        api_client.get(url)
+    CollectionItem.objects.create(user=collection_user, issue=collection_issue_2)
+    with CaptureQueriesContext(connection) as two_items:
+        resp = api_client.get(url)
+    assert resp.data["count"] == 2
+    assert len(two_items) == len(one_item)

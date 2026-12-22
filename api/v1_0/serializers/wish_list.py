@@ -1,8 +1,6 @@
-from django.utils.translation import gettext as _
 from rest_framework import serializers
 
-from api.v1_0.serializers.collection import CollectionIssueSerializer
-from comicsdb.models.issue import Issue
+from api.v1_0.serializers.collection import CollectionIssueSerializer, issue_or_error
 from metron.choices import CURRENCY_CHOICES
 from wish_list.models import WishList, WishListItem
 
@@ -74,11 +72,7 @@ class WishListAddItemSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate_issue_id(self, value):
-        if not Issue.objects.filter(pk=value).exists():
-            raise serializers.ValidationError(
-                _("Issue with id %(id)s does not exist.") % {"id": value}
-            )
-        return value
+        return issue_or_error(value)
 
 
 class AcquireWishListItemSerializer(serializers.Serializer):

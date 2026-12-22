@@ -10,6 +10,21 @@ from metron.choices import CURRENCY_CHOICES
 from user_collection.models import CollectionItem, ReadDate
 
 
+def issue_or_error(issue_id: int) -> Issue:
+    """Return the issue for a validated `issue_id`, or raise a validation error.
+
+    Validators use this to hand the view the Issue itself, so the view doesn't
+    fetch it a second time. Its series is joined because the response
+    serializers (CollectionIssueSerializer) include it.
+    """
+    try:
+        return Issue.objects.select_related("series").get(pk=issue_id)
+    except Issue.DoesNotExist:
+        raise serializers.ValidationError(
+            _("Issue with id %(id)s does not exist.") % {"id": issue_id}
+        ) from None
+
+
 class ReadDateSerializer(serializers.ModelSerializer):
     """Serializer for read dates."""
 
@@ -92,12 +107,7 @@ class CollectionAddItemSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate_issue_id(self, value):
-        """Verify issue exists."""
-        if not Issue.objects.filter(pk=value).exists():
-            raise serializers.ValidationError(
-                _("Issue with id %(id)s does not exist.") % {"id": value}
-            )
-        return value
+        return issue_or_error(value)
 
 
 class CollectionRatingUpdateSerializer(serializers.ModelSerializer):
@@ -210,14 +220,7 @@ class ScrobbleRequestSerializer(serializers.Serializer):
     rating = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=5)
 
     def validate_issue_id(self, value):
-        """Verify issue exists."""
-        try:
-            Issue.objects.get(pk=value)
-        except Issue.DoesNotExist as err:
-            raise serializers.ValidationError(
-                _("Issue with id %(id)s does not exist.") % {"id": value}
-            ) from err
-        return value
+        return issue_or_error(value)
 
 
 class ScrobbleResponseSerializer(serializers.ModelSerializer):

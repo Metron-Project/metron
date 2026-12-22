@@ -16,7 +16,6 @@ from api.v1_0.serializers.wish_list import (
     WishListSerializer,
 )
 from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
-from comicsdb.models import Issue
 from wish_list.models import WishList, WishListItem
 
 
@@ -63,7 +62,7 @@ class WishListViewSet(
         serializer = WishListAddItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        issue = Issue.objects.get(pk=data["issue_id"])
+        issue = data["issue_id"]  # validation already turned the id into the Issue
         wish_list = WishList.objects.for_user(request.user)
         max_price = data.get("max_price")
         max_price_currency = data.get("max_price_currency", "USD")
@@ -77,6 +76,7 @@ class WishListViewSet(
                 "max_price": Money(max_price, max_price_currency) if max_price else None,
             },
         )
+        item.issue = issue  # an existing item comes back without it loaded
         response_serializer = WishListItemReadSerializer(item, context={"request": request})
         return Response(
             response_serializer.data,
