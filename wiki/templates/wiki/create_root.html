@@ -6,7 +6,7 @@
 {% block wiki_contents %}
     {% addtoblock "js" %}
     {% for js in editor.Media.js %}
-        <script type="text/javascript" src="{% static js %}"></script>
+        <script src="{% static js %}"></script>
     {% endfor %}
 {% endaddtoblock %}
 {% addtoblock "css" %}
@@ -22,14 +22,12 @@
     {% trans "In the beginning, it will only be editable by administrators, but you can define permissions after." %}
 </p>
 <h2 class="title is-4">{% trans "Root article" %}</h2>
-<form method="POST">
+<form method="post">
     {% wiki_form form %}
     <div class="field">
         <div class="control">
-            <button type="submit"
-                    name="save_changes"
-                    class="button is-link is-large">
-                <span>{% trans "Create root" %} &raquo;</span>
+            <button type="submit" name="save_changes" class="button is-link is-large">
+                <span>{% trans "Create root" %} »</span>
             </button>
         </div>
     </div>

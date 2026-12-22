@@ -29,7 +29,7 @@ class LinkTreeprocessor(Treeprocessor):
             self._my_urlpath = self.md.article.get_absolute_url()
             return self._my_urlpath
 
-    def get_class(self, el):  # noqa: max-complexity 11
+    def get_class(self, el):  # noqa: PLR0911
         href = el.get("href")
         if not href:
             return None

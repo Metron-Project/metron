@@ -50,7 +50,7 @@ def check_for_context_processors(app_configs, **kwargs):
     # Pattern from django.contrib.admin.checks
     try:
         default_template_engine = Engine.get_default()
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         # Skip this non-critical check:
         # 1. if the user has a non-trivial TEMPLATES setting and Django
         #    can't find a default template engine

@@ -152,9 +152,7 @@ class TestURLPath:
         """A grandchild's path includes all ancestor slugs."""
         root = URLPath.create_root(title="Root")
         child = URLPath.create_urlpath(root, "publishers", title="Publishers")
-        grandchild = URLPath.create_urlpath(
-            child, "dc", title="DC Comics"
-        )
+        grandchild = URLPath.create_urlpath(child, "dc", title="DC Comics")
 
         assert grandchild.path == "publishers/dc/"
 
@@ -192,7 +190,6 @@ class TestURLPath:
 
     def test_root_raises_without_root(self):
         """URLPath.root() raises NoRootURL when no root exists."""
-
 
         with pytest.raises(NoRootURL):
             URLPath.root()

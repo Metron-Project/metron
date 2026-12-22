@@ -60,9 +60,7 @@ class TestGlobalHistoryView:
         request_last = rf.get("/")
         request_last.user = wiki_user
         count_last = (
-            GlobalHistory.as_view()(request_last, only_last="1")
-            .context_data["revisions"]
-            .count()
+            GlobalHistory.as_view()(request_last, only_last="1").context_data["revisions"].count()
         )
 
         assert count_last <= count_all
@@ -71,8 +69,6 @@ class TestGlobalHistoryView:
         """Revisions are returned newest-first in the queryset."""
         request = rf.get("/")
         request.user = wiki_user
-        revisions = list(
-            GlobalHistory.as_view()(request).context_data["revisions"]
-        )
+        revisions = list(GlobalHistory.as_view()(request).context_data["revisions"])
         dates = [r.modified for r in revisions]
         assert dates == sorted(dates, reverse=True)

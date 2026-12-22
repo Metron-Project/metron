@@ -24,7 +24,8 @@ class WikiPaginator(Paginator):
         pages = []
         if self.num_pages > 0:
             pages = [1]
-        if left > 2:
+        # A gap between page 1 and the first page around the current one.
+        if left > 2:  # noqa: PLR2004
             pages += [0]
         pages += range(left, right)
         if right < self.num_pages:

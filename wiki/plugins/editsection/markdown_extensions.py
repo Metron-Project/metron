@@ -13,6 +13,9 @@ from wiki.plugins.macros.mdx.toc import wiki_slugify
 
 logger = logging.getLogger("MARKDOWN")
 
+#: A setext header's lines: its text, and its underline of ``=`` or ``-``.
+SETEXT_HEADER_LINES = 2
+
 
 class CustomHashHeaderProcessor(HashHeaderProcessor):
     """
@@ -58,7 +61,7 @@ class CustomSetextHeaderProcessor(SetextHeaderProcessor):
         h = ET.SubElement(parent, f"h{level}")
         h.text = lines[0].strip()
         h.attrib["data-block-source"] = "\r\n".join(lines)
-        if len(lines) > 2:
+        if len(lines) > SETEXT_HEADER_LINES:
             # Block contains additional lines. Add to  master blocks for later.
             blocks.insert(0, "\n".join(lines[2:]))
 

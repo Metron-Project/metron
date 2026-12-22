@@ -38,7 +38,7 @@
         {% endif %}
         {% if not cannot_delete_children %}
             <p class="subtitle is-5">{% trans "You are deleting an article. Please confirm." %}</p>
-            <form method="POST">
+            <form method="post">
                 {% wiki_form delete_form %}
                 <div class="field is-grouped">
                     <div class="control">
@@ -63,6 +63,6 @@
         {% endif %}
     {% endif %}
     {% addtoblock "js" %}
-    <script type="text/javascript">$('#id_revision').val('{{ article.current_revision.id|safe }}');</script>
+    <script>$('#id_revision').val('{{ article.current_revision.id|safe }}');</script>
 {% endaddtoblock %}
 {% endblock %}

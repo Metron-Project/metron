@@ -6,11 +6,11 @@
 {% block wiki_contents_tab %}
     {% include "wiki/includes/modals.html" %}
     {% addtoblock "js" %}
-    <script type="text/javascript" src="{% static "wiki/js/diffview.js" %}"></script>
-    <script type="text/javascript" src="{% static "wiki/js/diff.js" %}"></script>
+    <script src="{% static "wiki/js/diffview.js" %}"></script>
+    <script src="{% static "wiki/js/diff.js" %}"></script>
 {% endaddtoblock %}
 {% addtoblock "css" %}
-<style type="text/css">
+<style>
   td.linenumber {
     width: 20px;
   }
@@ -46,7 +46,7 @@
         {% trans "Click each revision to see a list of edited lines. Click the Preview button to see how the article looked at this stage. At the bottom of this page, you can change to a particular revision or merge an old revision with the current one." %}
     </p>
 </div>
-<form method="GET">
+<form method="get">
     <div class="tab-content" style="overflow: visible;">
         {% for revision in revisions %}
             <div class="" id="accordion{{ revision.revision_number }}">
@@ -184,8 +184,7 @@
                                min-height: 400px"></iframe>
             </section>
             <footer class="modal-card-foot">
-                <button class="button"
-                        onclick="$('#previewModal').removeClass('is-active')">
+                <button class="button" onclick="$('#previewModal').removeClass('is-active')">
                     <span class="icon">
                         <i class="fa fa-arrow-circle-left"></i>
                     </span>
@@ -227,8 +226,7 @@
                                min-height: 200px"></iframe>
             </section>
             <footer class="modal-card-foot">
-                <button class="button"
-                        onclick="$('#mergeModal').removeClass('is-active')">
+                <button class="button" onclick="$('#mergeModal').removeClass('is-active')">
                     <span class="icon">
                         <i class="fa fa-arrow-circle-left"></i>
                     </span>

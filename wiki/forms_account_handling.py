@@ -1,4 +1,4 @@
-import random
+import secrets
 import string
 
 import django.contrib.auth.models
@@ -49,10 +49,10 @@ class UserCreationForm(UserCreationForm):
         # Add honeypots
         self.honeypot_fieldnames = "address", "phone"
         self.honeypot_class = "".join(
-            random.choice(string.ascii_uppercase + string.digits) for __ in range(10)
+            secrets.choice(string.ascii_uppercase + string.digits) for __ in range(10)
         )
         self.honeypot_jsfunction = "f" + "".join(
-            random.choice(string.ascii_uppercase + string.digits) for __ in range(10)
+            secrets.choice(string.ascii_uppercase + string.digits) for __ in range(10)
         )
 
         for fieldname in self.honeypot_fieldnames:

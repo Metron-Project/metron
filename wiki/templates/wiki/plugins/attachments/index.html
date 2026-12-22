@@ -60,13 +60,13 @@
                                         {% if not attachment.current_revision.deleted %}
                                             <div class="buttons are-small">
                                                 <a href="{% url 'wiki:attachments_replace' path=urlpath.path article_id=article.id attachment_id=attachment.id %}"
-                                                   class="button is-small ">{% trans "Replace" %}</a>
+                                                   class="button is-small">{% trans "Replace" %}</a>
                                                 {% if attachment.article == article %}
                                                     <a href="{% url 'wiki:attachments_delete' path=urlpath.path article_id=article.id attachment_id=attachment.id %}"
-                                                       class="button is-small  is-danger">{% trans "Delete" %}</a>
+                                                       class="button is-small is-danger">{% trans "Delete" %}</a>
                                                 {% else %}
                                                     <a href="{% url 'wiki:attachments_delete' path=urlpath.path article_id=article.id attachment_id=attachment.id %}"
-                                                       class="button is-small ">{% trans "Detach" %}</a>
+                                                       class="button is-small">{% trans "Detach" %}</a>
                                                 {% endif %}
                                             </div>
                                         {% else %}
@@ -100,11 +100,14 @@
                     {% if anonymous_disallowed %}
                         {% include "wiki/includes/anonymous_blocked.html" %}
                     {% else %}
-                        <form method="POST" id="attachment_form" enctype="multipart/form-data">
+                        <form method="post" id="attachment_form" enctype="multipart/form-data">
                             {% wiki_form form %}
                             <div class="field">
                                 <div class="control">
-                                    <button type="submit" name="save" value="1" class="button is-link">{% trans "Upload file" %}</button>
+                                    <button type="submit"
+                                            name="save"
+                                            value="1"
+                                            class="button is-link">{% trans "Upload file" %}</button>
                                 </div>
                             </div>
                         </form>
@@ -120,7 +123,7 @@
                             {% trans "You can reuse files from other articles. These files are subject to updates on other articles which may or may not be a good thing." %}
                         </p>
                     </div>
-                    <form method="GET"
+                    <form method="get"
                           action="{% url 'wiki:attachments_search' path=urlpath.path article_id=article.id %}">
                         <div class="field has-addons">
                             <div class="control is-expanded">{{ search_form.query }}</div>
@@ -148,7 +151,7 @@
                                 </div>
                                 {% if attachment.current_revision.previous_revision.id %}
                                     <div class="control">
-                                        <form method="POST"
+                                        <form method="post"
                                               action="{% url 'wiki:attachments_revision_change' path=urlpath.path article_id=article.id attachment_id=attachment.id revision_id=attachment.current_revision.previous_revision.id %}">
                                             {% csrf_token %}
                                             <button class="button is-link">{% trans "Restore" %}</button>

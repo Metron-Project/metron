@@ -27,8 +27,6 @@ __all__ = [
 
 
 class Article(models.Model):
-    objects = managers.ArticleManager()
-
     current_revision = models.OneToOneField(
         "ArticleRevision",
         verbose_name=_("current revision"),
@@ -81,6 +79,24 @@ class Article(models.Model):
     group_write = models.BooleanField(default=True, verbose_name=_("group write access"))
     other_read = models.BooleanField(default=True, verbose_name=_("others read access"))
     other_write = models.BooleanField(default=True, verbose_name=_("others write access"))
+
+    objects = managers.ArticleManager()
+
+    class Meta:
+        permissions = (
+            ("moderate", _("Can edit all articles and lock/unlock/restore")),
+            ("assign", _("Can change ownership of any article")),
+            ("grant", _("Can assign permissions to other users")),
+        )
+
+    def __str__(self):
+        if self.current_revision:
+            return self.current_revision.title
+        obj_name = _("Article without content (%(id)d)") % {"id": self.id}
+        return str(obj_name)
+
+    def get_absolute_url(self):
+        return reverse("wiki:get", kwargs=self.get_url_kwargs())
 
     # PERMISSIONS
     def can_read(self, user):
@@ -151,11 +167,11 @@ class Article(models.Model):
         Sets the properties of a revision and ensures its the current
         revision.
         """
-        assert self.id or save, (
-            "Article.add_revision: Sorry, you cannot add a"
-            "revision to an article that has not been saved "
-            "without using save=True"
-        )
+        if not (self.id or save):
+            raise ValueError(
+                "Article.add_revision: you cannot add a revision to an article that has "
+                "not been saved without using save=True"
+            )
         if not self.id:
             self.save()
         revisions = self.articlerevision_set.all()
@@ -187,24 +203,12 @@ class Article(models.Model):
             content_type=ContentType.objects.get_for_model(obj),
         ).article
 
-    def __str__(self):
-        if self.current_revision:
-            return self.current_revision.title
-        obj_name = _("Article without content (%(id)d)") % {"id": self.id}
-        return str(obj_name)
-
-    class Meta:
-        permissions = (
-            ("moderate", _("Can edit all articles and lock/unlock/restore")),
-            ("assign", _("Can change ownership of any article")),
-            ("grant", _("Can assign permissions to other users")),
-        )
-
     def render(self, preview_content=None, user=None):
         if not self.current_revision:
             return ""
         content = preview_content or self.current_revision.content
-        return mark_safe(
+        # Sanitized by bleach in article_markdown (settings.MARKDOWN_SANITIZE_HTML).
+        return mark_safe(  # noqa: S308
             article_markdown(content, self, preview=preview_content is not None, user=user)
         )
 
@@ -248,14 +252,14 @@ class Article(models.Model):
         if cache_content_key in cached_items:
             cached_content = cache.get(cache_content_key)
             if cached_content is not None:
-                return mark_safe(cached_content)
+                return mark_safe(cached_content)  # noqa: S308 (render()'s output)
 
         cached_content = self.render(user=user)
         cached_items.append(cache_content_key)
         cache.set(cache_key, cached_items, settings.CACHE_TIMEOUT)
         cache.set(cache_content_key, cached_content, settings.CACHE_TIMEOUT)
 
-        return mark_safe(cached_content)
+        return mark_safe(cached_content)  # noqa: S308 (render()'s output)
 
     def clear_cache(self):
         cache.delete(self.get_cache_key())
@@ -266,13 +270,8 @@ class Article(models.Model):
             return {"path": urlpaths[0].path}
         return {"article_id": self.id}
 
-    def get_absolute_url(self):
-        return reverse("wiki:get", kwargs=self.get_url_kwargs())
-
 
 class ArticleForObject(models.Model):
-    objects = managers.ArticleFkManager()
-
     article = models.ForeignKey("Article", on_delete=models.CASCADE)
     # Same as django.contrib.comments
     content_type = models.ForeignKey(
@@ -286,14 +285,16 @@ class ArticleForObject(models.Model):
 
     is_mptt = models.BooleanField(default=False, editable=False)
 
-    def __str__(self):
-        return str(self.article)
+    objects = managers.ArticleFkManager()
 
     class Meta:
         verbose_name = _("Article for object")
         verbose_name_plural = _("Articles for object")
         # Do not allow several objects
         unique_together = ("content_type", "object_id")
+
+    def __str__(self):
+        return str(self.article)
 
 
 class BaseRevisionMixin(models.Model):
@@ -336,6 +337,9 @@ class BaseRevisionMixin(models.Model):
         default=False,
     )
 
+    class Meta:
+        abstract = True
+
     def set_from_request(self, request):
         if request.user.is_authenticated:
             self.user = request.user
@@ -358,15 +362,10 @@ class BaseRevisionMixin(models.Model):
         self.locked = predecessor.locked
         self.revision_number = predecessor.revision_number + 1
 
-    class Meta:
-        abstract = True
-
 
 class ArticleRevision(BaseRevisionMixin, models.Model):
     """This is where main revision data is stored. To make it easier to
     copy, do NEVER create m2m relationships."""
-
-    objects = managers.ArticleFkManager()
 
     article = models.ForeignKey("Article", on_delete=models.CASCADE, verbose_name=_("article"))
 
@@ -395,6 +394,13 @@ class ArticleRevision(BaseRevisionMixin, models.Model):
     #                             of another article.'),
     #                             related_name='redirect_set')
 
+    objects = managers.ArticleFkManager()
+
+    class Meta:
+        get_latest_by = "revision_number"
+        ordering = ("created",)
+        unique_together = ("article", "revision_number")
+
     def __str__(self):
         return f"{self.title} ({self.revision_number})"
 
@@ -415,11 +421,6 @@ class ArticleRevision(BaseRevisionMixin, models.Model):
         self.title = predecessor.title
         self.deleted = predecessor.deleted
         self.locked = predecessor.locked
-
-    class Meta:
-        get_latest_by = "revision_number"
-        ordering = ("created",)
-        unique_together = ("article", "revision_number")
 
 
 ######################################################

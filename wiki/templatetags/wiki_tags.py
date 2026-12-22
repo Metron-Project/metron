@@ -1,4 +1,5 @@
 import re
+from html import unescape
 from urllib.parse import quote as urlquote
 
 from django import template
@@ -8,6 +9,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models import Model
 from django.forms import BaseForm
 from django.template.defaultfilters import striptags
+from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
 from wiki import models
@@ -124,11 +126,10 @@ def get_content_snippet(content, keyword, max_words=30):
         after_words = all_after[: max_words - len(before_words)]
         before = " ".join(before_words)
         after = " ".join(after_words)
-        html = (f"{before} {striptags(match)} {after}").strip()
-        kw_p = re.compile(rf"(\S*{re.escape(keyword)}\S*)", re.IGNORECASE)
-        html = kw_p.sub(r"<strong>\1</strong>", html)
-
-        return mark_safe(html)
+        # Cut from rendered HTML, so plain text again, then escaped before highlighting.
+        text = escape(unescape(f"{before} {striptags(match)} {after}".strip()))
+        kw_p = re.compile(rf"(\S*{re.escape(escape(keyword))}\S*)", re.IGNORECASE)
+        return mark_safe(kw_p.sub(r"<strong>\1</strong>", text))  # noqa: S308 (escaped)
 
     return " ".join(clean_text(content)[:max_words])
 

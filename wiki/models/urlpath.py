@@ -63,7 +63,8 @@ class URLPath(MPTTModel):
 
     SLUG_MAX_LENGTH = 50
 
-    slug = models.SlugField(
+    # NULL for the root, which has no slug.
+    slug = models.SlugField(  # noqa: DJ001
         verbose_name=_("slug"),
         null=True,
         blank=True,
@@ -178,9 +179,8 @@ class URLPath(MPTTModel):
         return path if path else gettext("(root)")
 
     def delete(self, *args, **kwargs):
-        assert not (self.parent and self.get_children()), (
-            "You cannot delete a root article with children."
-        )
+        if self.parent and self.get_children():
+            raise ValueError("You cannot delete a root article with children.")
         super().delete(*args, **kwargs)
 
     class Meta:
@@ -255,7 +255,7 @@ class URLPath(MPTTModel):
 
     @classmethod
     @transaction.atomic
-    def create_urlpath(
+    def create_urlpath(  # noqa: PLR0913, PLR0917 (called positionally)
         cls,
         parent,
         slug,
@@ -285,7 +285,7 @@ class URLPath(MPTTModel):
         return newpath
 
     @classmethod
-    def _create_urlpath_from_request(
+    def _create_urlpath_from_request(  # noqa: PLR0913, PLR0917 (called positionally)
         cls,
         request,
         perm_article,
@@ -346,17 +346,12 @@ class URLPath(MPTTModel):
 # SIGNAL HANDLERS
 ######################################################
 
-# Just get this once
-urlpath_content_type = None
-
 
 @disable_signal_for_loaddata
 def on_article_relation_save(**kwargs):
-    global urlpath_content_type
     instance = kwargs["instance"]
-    if not urlpath_content_type:
-        urlpath_content_type = ContentType.objects.get_for_model(URLPath)
-    if instance.content_type == urlpath_content_type:
+    # ContentType caches this lookup.
+    if instance.content_type == ContentType.objects.get_for_model(URLPath):
         URLPath.objects.filter(id=instance.object_id).update(article=instance.article)
 
 

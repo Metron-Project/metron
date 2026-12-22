@@ -27,6 +27,9 @@ from wiki.views.mixins import ArticleMixin
 
 log = logging.getLogger(__name__)
 
+#: How many of its children the delete page lists.
+DELETE_CHILDREN_SHOWN = 20
+
 
 class ArticleView(ArticleMixin, TemplateView):
     template_name = "wiki/view.html"
@@ -219,8 +222,8 @@ class Delete(FormView, ArticleMixin):
         kwargs["delete_form"] = self.get_form()
         kwargs["form"] = kwargs["delete_form"]
         kwargs["cannot_delete_root"] = self.cannot_delete_root
-        kwargs["delete_children"] = self.children_slice[:20]
-        kwargs["delete_children_more"] = len(self.children_slice) > 20
+        kwargs["delete_children"] = self.children_slice[:DELETE_CHILDREN_SHOWN]
+        kwargs["delete_children_more"] = len(self.children_slice) > DELETE_CHILDREN_SHOWN
         kwargs["cannot_delete_children"] = cannot_delete_children
         return super().get_context_data(**kwargs)
 

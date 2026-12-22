@@ -30,7 +30,8 @@
             <div class="dropdown-menu" id="dropdown-menu-sub" role="menu">
                 <div class="dropdown-content">
                     {% for child in children_slice %}
-                        <a href="{% url 'wiki:get' path=child.path %}" class="dropdown-item">{{ child.article.current_revision.title }}</a>
+                        <a href="{% url 'wiki:get' path=child.path %}"
+                           class="dropdown-item">{{ child.article.current_revision.title }}</a>
                     {% empty %}
                         <a href="#" class="dropdown-item"><em>{% trans "No sub-articles" %}</em></a>
                     {% endfor %}
@@ -38,7 +39,8 @@
                         <a href="#" class="dropdown-item"><em>{% trans "...and more" %}</em></a>
                     {% endif %}
                     <hr class="dropdown-divider">
-                    <a href="{% url 'wiki:dir' path=urlpath.path %}" class="dropdown-item">{% trans "Browse articles in this level" %} &raquo;</a>
+                    <a href="{% url 'wiki:dir' path=urlpath.path %}"
+                       class="dropdown-item">{% trans "Browse articles in this level" %} »</a>
                 </div>
             </div>
         </div>

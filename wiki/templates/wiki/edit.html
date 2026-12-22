@@ -8,13 +8,13 @@
         <div class="notification is-warning">
             <p>
                 <strong>{% trans "Warning:" %}</strong> {% trans "You are not logged in. Your IP address will be logged." %}
-                <a href="{% url 'wiki:login' %}?next={% url 'wiki:edit' article_id=article.id path=urlpath.path %}">{% trans "Click here to log in" %} &raquo;</a>
+                <a href="{% url 'wiki:login' %}?next={% url 'wiki:edit' article_id=article.id path=urlpath.path %}">{% trans "Click here to log in" %} »</a>
             </p>
         </div>
     {% endif %}
     <div class="columns">
         <div class="column is-two-thirds">
-            <form method="POST" id="article_edit_form">
+            <form method="post" id="article_edit_form">
                 {% with edit_form as form %}
                     {% include "wiki/includes/editor.html" %}
                 {% endwith %}

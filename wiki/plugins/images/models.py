@@ -9,6 +9,9 @@ from django.utils.translation import gettext, gettext_lazy as _
 from wiki.models.pluginbase import RevisionPlugin, RevisionPluginRevision
 from wiki.plugins.images import settings
 
+#: The length of an obscured upload folder's name (a uuid4's hex).
+OBSCURED_DIR_LENGTH = 32
+
 
 def upload_path(instance, filename):
     # Has to match original extension filename
@@ -133,7 +136,7 @@ def on_image_revision_delete(instance, *args, **kwargs):
     # Clean up empty directories
 
     # Check for empty folders in the path. Delete the first two.
-    max_depth = 2 if len(path[-1]) == 32 else 1
+    max_depth = 2 if len(path[-1]) == OBSCURED_DIR_LENGTH else 1
     for depth in range(max_depth):
         delete_path = "/".join(path[:-depth] if depth > 0 else path)
         try:

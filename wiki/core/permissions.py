@@ -12,7 +12,7 @@ from wiki.conf import settings
 # settings variable in wiki.conf.settings to a callable(article, user)
 
 
-def can_read(article, user):
+def can_read(article, user):  # noqa: PLR0911
     if callable(settings.CAN_READ):
         return settings.CAN_READ(article, user)
     # Deny reading access to deleted articles if user has no delete access
@@ -34,7 +34,7 @@ def can_read(article, user):
     return bool(article.can_moderate(user))
 
 
-def can_write(article, user):
+def can_write(article, user):  # noqa: PLR0911
     if callable(settings.CAN_WRITE):
         return settings.CAN_WRITE(article, user)
     # Check access for other users...

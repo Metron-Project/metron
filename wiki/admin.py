@@ -17,7 +17,7 @@ class ArticleObjectAdmin(GenericTabularInline):
 class ArticleRevisionForm(forms.ModelForm):
     class Meta:
         model = models.ArticleRevision
-        exclude = ()
+        fields = "__all__"  # noqa: DJ007 (the admin edits every field)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -55,7 +55,7 @@ class ArticleRevisionInline(admin.TabularInline):
 class ArticleForm(forms.ModelForm):
     class Meta:
         model = models.Article
-        exclude = ()
+        fields = "__all__"  # noqa: DJ007 (the admin edits every field)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -95,7 +95,8 @@
                                 <tr>
                                     <td style="width: 60px;">
                                         {% thumbnail old_revision.imagerevision.image "50x50" crop="center" as thumb %}
-                                            <img src="{{ thumb.url }}" alt="{{ revision.imagerevision.get_filename }}" />
+                                            <img src="{{ thumb.url }}"
+                                                 alt="{{ revision.imagerevision.get_filename }}" />
                                         {% endthumbnail %}
                                     </td>
                                     <td>
