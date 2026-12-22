@@ -11,6 +11,8 @@ from django.core.cache import cache
 from knox.auth import TokenAuthentication
 from rest_framework.authentication import BasicAuthentication, SessionAuthentication
 
+from api.cache import incr_counter
+
 logger = logging.getLogger(__name__)
 
 # Counters are keyed per day, so this is just cleanup headroom, not a retention window.
@@ -48,8 +50,7 @@ def record_auth_method_usage(request, user):
 
     today = datetime.now(UTC).date().isoformat()
     cache_key = f"authmethod:{slug}:{today}"
-    cache.add(cache_key, 0, timeout=AUTH_METHOD_COUNTER_TTL)
-    cache.incr(cache_key)
+    incr_counter(cache, cache_key, timeout=AUTH_METHOD_COUNTER_TTL)
 
     ip = _client_ip(request)
 

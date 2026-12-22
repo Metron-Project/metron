@@ -14,6 +14,8 @@ from datetime import UTC, date, datetime, timedelta
 
 from django.core.cache import cache
 
+from api.cache import incr_counter
+
 logger = logging.getLogger(__name__)
 
 # Counters are keyed per day, so this is cleanup headroom, not a retention window.
@@ -24,6 +26,9 @@ CLIENT_HEALTH_COUNTER_TTL = 60 * 60 * 24 * 35
 _THROTTLE_KEY_RE = re.compile(
     r"throttled:(?P<scope>[^:]+):user:(?P<username>[^:]+):(?P<date>[^:]+)$"
 )
+
+# Keys per MGET in find_repeat_offenders().
+_MGET_BATCH_SIZE = 500
 
 
 def _today():
@@ -41,8 +46,7 @@ def record_throttled_request(request, scope):
     """Called whenever a throttle denies a request (a 429 is about to be returned)."""
     identity = _request_identity(request)
     cache_key = f"throttled:{scope}:{identity}:{_today()}"
-    cache.add(cache_key, 0, timeout=CLIENT_HEALTH_COUNTER_TTL)
-    count = cache.incr(cache_key)
+    count = incr_counter(cache, cache_key, timeout=CLIENT_HEALTH_COUNTER_TTL)
 
     logger.warning(
         "Request throttled (%s limit) for %s (%d today)",
@@ -95,7 +99,9 @@ def find_repeat_offenders(
     cutoff = (datetime.now(UTC) - timedelta(days=lookback_days)).date()
     client = cache._cache.get_client(write=False)
 
-    daily_counts_by_user: dict[str, dict[str, int]] = defaultdict(dict)
+    # Filter on the key alone first, then read the surviving counters with
+    # MGET in batches rather than one GET round trip per key.
+    candidates: list[tuple[bytes | str, str, str]] = []
     for raw_key in client.scan_iter(match="*throttled:*:user:*"):
         key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
         match = _THROTTLE_KEY_RE.search(key)
@@ -115,13 +121,17 @@ def find_repeat_offenders(
         if already_notified_through is not None and day <= already_notified_through:
             continue
 
-        value = client.get(raw_key)
-        if value is None:
-            continue
+        candidates.append((raw_key, username, date_str))
 
-        daily_counts_by_user[username][date_str] = daily_counts_by_user[username].get(
-            date_str, 0
-        ) + int(value)
+    daily_counts_by_user: dict[str, dict[str, int]] = defaultdict(dict)
+    for start in range(0, len(candidates), _MGET_BATCH_SIZE):
+        batch = candidates[start : start + _MGET_BATCH_SIZE]
+        values = client.mget([raw_key for raw_key, _username, _date_str in batch])
+        for (_raw_key, username, date_str), value in zip(batch, values, strict=True):
+            if value is None:  # expired between SCAN and MGET
+                continue
+            daily_counts = daily_counts_by_user[username]
+            daily_counts[date_str] = daily_counts.get(date_str, 0) + int(value)
 
     offenders = []
     for username, daily_counts in daily_counts_by_user.items():

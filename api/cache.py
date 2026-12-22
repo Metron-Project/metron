@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from django.core.cache import cache
+from django.core.cache.backends.base import BaseCache
 from django.db.transaction import on_commit
 
 DETAIL_CACHE_TTL = 60 * 60 * 24 * 3  # 3 days; live keys self-invalidate on write.
@@ -177,6 +178,25 @@ def _bump_model_version_now(model_label: str) -> None:
         # didn't exist means no list cache entry was ever computed under any
         # version of it either.
         cache.add(key, 1, timeout=None)
+
+
+def incr_counter(backend: BaseCache, key: str, *, timeout: int) -> int:
+    """Increment the counter at `key` in `backend`, creating it at 1 with
+    `timeout` on first use, and return the new value.
+
+    Tries incr() first: the counter almost always exists already, and the
+    usual add()-then-incr() spends a round trip on an add() that does nothing.
+    `backend` is a parameter rather than the default cache so callers keep
+    their own module-level `cache` (which tests patch).
+    """
+    try:
+        return backend.incr(key)
+    except ValueError:
+        # Missing. If another caller created it first, add() fails and our
+        # increment goes onto theirs.
+        if backend.add(key, 1, timeout=timeout):
+            return 1
+        return backend.incr(key)
 
 
 def list_cache_key(

@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from django.core.cache import cache
@@ -253,3 +254,19 @@ def test_exclude_through_only_affects_the_named_user():
 
     matches = [o for o in offenders if o.username == username]
     assert len(matches) == 1
+
+
+def test_counts_across_mget_batches():
+    """Counters split over several MGET batches are all read and summed."""
+    username = _unique()
+    for days_ago in (0, 1, 2):
+        _set_count("burst", f"user:{username}", days_ago, 60)
+        _set_count("sustained", f"user:{username}", days_ago, 1)
+
+    with patch("api.client_health._MGET_BATCH_SIZE", 1):
+        offenders = find_repeat_offenders(lookback_days=7, min_days=3, single_day_threshold=50)
+
+    matches = [o for o in offenders if o.username == username]
+    assert len(matches) == 1
+    assert matches[0].total_count == 183
+    assert matches[0].worst_day_count == 61
