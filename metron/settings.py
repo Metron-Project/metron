@@ -98,6 +98,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "simple_history.middleware.HistoryRequestMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
+    "metron.middleware.HtmxLoginRedirectMiddleware",
     "api.middleware.RateLimitHeadersMiddleware",
 ]
 

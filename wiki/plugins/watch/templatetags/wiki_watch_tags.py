@@ -9,12 +9,8 @@ register = template.Library()
 def watch_button(context, article):
     """A Watch/Unwatch button for ``article``, for a logged-in user who may read it."""
     request = context.get("request")
-    user = getattr(request, "user", None)
-    shown = bool(user and user.is_authenticated and article.can_read(user))
+    next_url = request.get_full_path() if request is not None else ""
     return {
-        "shown": shown,
-        "article": article,
-        "watching": shown and services.is_watching(user, article),
-        "next": request.get_full_path() if request is not None else "",
+        **services.button_context(request, article, next_url),
         "csrf_token": context.get("csrf_token"),
     }

@@ -1,0 +1,36 @@
+{% load i18n %}
+{% comment %}
+    A revision's changes from the one before it (DiffView), loaded into the history page.
+    Expects revision, previous, lines (wiki.core.diff.DiffLine) and new_title.
+{% endcomment %}
+{% if new_title %}
+    <p>
+        <strong>{% trans "New title" %}:</strong> {{ revision.title }}
+    </p>
+{% endif %}
+<div class="table-container">
+    <table class="table is-narrow is-fullwidth wiki-diff">
+        <thead>
+            <tr>
+                <th class="linenumber">{% if previous %}#{{ previous.revision_number }}{% endif %}</th>
+                <th class="linenumber">#{{ revision.revision_number }}</th>
+                <th>{% trans "Change" %}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for line in lines %}
+                <tr class="{{ line.kind }}">
+                    <td class="linenumber">{{ line.before|default_if_none:"" }}</td>
+                    <td class="linenumber">{{ line.after|default_if_none:"" }}</td>
+                    <td>{{ line.text }}</td>
+                </tr>
+            {% empty %}
+                <tr>
+                    <td class="linenumber">-</td>
+                    <td class="linenumber">-</td>
+                    <td>{% trans "(no changes)" %}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

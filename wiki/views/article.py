@@ -1,9 +1,9 @@
-import difflib
 import logging
 from urllib.parse import urljoin
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
@@ -11,17 +11,16 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _, ngettext
-from django.views.decorators.clickjacking import xframe_options_sameorigin
+from django.views.decorators.vary import vary_on_headers
 from django.views.generic import DetailView, FormView, ListView, RedirectView, TemplateView, View
 
 from wiki import editors, forms, models
 from wiki.conf import settings
 from wiki.core import permissions
-from wiki.core.diff import simple_merge
+from wiki.core.diff import diff_lines, simple_merge
 from wiki.core.exceptions import NoRootURL
 from wiki.core.paginator import WikiPaginator
 from wiki.core.plugins import registry as plugin_registry
-from wiki.core.utils import object_to_json_response
 from wiki.decorators import get_article
 from wiki.signals import article_revision_changed, article_viewed
 from wiki.views.mixins import ArticleMixin
@@ -792,10 +791,22 @@ class ChangeRevisionView(RedirectView):
         )
 
 
+#: An article preview's content alone, for the modal the edit and history pages load it
+#: into with HTMX.
+PREVIEW_FRAGMENT = "wiki/includes/preview_content.html"
+
+
 class Preview(ArticleMixin, TemplateView):
+    """A preview of an article as edited (POST) or of one of its revisions (GET ``r``): its
+    content alone for an HTMX request, otherwise a page of its own.
+    """
+
     template_name = "wiki/preview_inline.html"
 
-    @method_decorator(xframe_options_sameorigin)
+    def get_template_names(self):
+        return [PREVIEW_FRAGMENT] if self.request.htmx else [self.template_name]
+
+    @method_decorator(vary_on_headers("HX-Request"))
     @method_decorator(get_article(can_read=True, deleted_contents=True))
     def dispatch(self, request, article, *args, **kwargs):
         revision_id = request.GET.get("r", None)
@@ -842,27 +853,32 @@ class Preview(ArticleMixin, TemplateView):
 
 
 class DiffView(DetailView):
+    """A revision's changes from the one before it, as an HTML fragment: the history page
+    loads it (with HTMX) when the revision is opened. Only for a reader of the article.
+    """
+
     model = models.ArticleRevision
     pk_url_kwarg = "revision_id"
+    template_name = "wiki/includes/revision_diff.html"
+    context_object_name = "revision"
 
-    def render_to_response(self, context, **response_kwargs):
-        revision = self.get_object()
-        other_revision = revision.previous_revision
+    def get_queryset(self):
+        return models.ArticleRevision.objects.select_related("article", "previous_revision")
 
-        base_text = other_revision.content if other_revision is not None else ""
-        new_text = revision.content
+    def get_object(self, queryset=None):
+        revision = super().get_object(queryset)
+        if not revision.article.can_read(self.request.user):
+            raise PermissionDenied
+        return revision
 
-        differ = difflib.Differ(charjunk=difflib.IS_CHARACTER_JUNK)
-        diff = differ.compare(
-            base_text.splitlines(keepends=True),
-            new_text.splitlines(keepends=True),
-        )
-        other_changes = []
-
-        if not other_revision or other_revision.title != revision.title:
-            other_changes.append((_("New title"), revision.title))
-
-        return object_to_json_response({"diff": list(diff), "other_changes": other_changes})
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        revision = self.object
+        previous = revision.previous_revision
+        context["previous"] = previous
+        context["lines"] = diff_lines(previous.content if previous else "", revision.content)
+        context["new_title"] = previous is None or previous.title != revision.title
+        return context
 
 
 class MergeView(View):
@@ -871,7 +887,7 @@ class MergeView(View):
     template_error_name = "wiki/error.html"
     urlpath = None
 
-    @method_decorator(xframe_options_sameorigin)
+    @method_decorator(vary_on_headers("HX-Request"))
     @method_decorator(get_article(can_write=True))
     def dispatch(self, request, article, revision_id, *args, **kwargs):
         return super().dispatch(request, article, revision_id, *args, **kwargs)
@@ -934,7 +950,8 @@ class MergeView(View):
             "merge": True,
             "content": content,
         }
-        return render(request, self.template_name, c)
+        template = PREVIEW_FRAGMENT if request.htmx else self.template_name
+        return render(request, template, c)
 
 
 class CreateRootView(FormView):

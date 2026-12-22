@@ -10804,15 +10804,23 @@ msgstr "Torna a"
 
 #: wiki/templates/wiki/history.html
 msgid ""
-"Click each revision to see a list of edited lines. Click the Preview button "
-"to see how the article looked at this stage. At the bottom of this page, you "
-"can change to a particular revision or merge an old revision with the current"
-" one."
+"Open each revision's changes to see a list of edited lines. Click the Preview "
+"button to see how the article looked at this stage. At the bottom of this "
+"page, you can change to a particular revision or merge an old revision with "
+"the current one."
 msgstr ""
-"Fai clic su ogni revisione per vedere l'elenco delle righe modificate. Fai "
-"clic sul pulsante Anteprima per vedere com'era l'articolo in quel momento. In"
-" fondo a questa pagina puoi passare a una revisione specifica o unire una "
-"vecchia revisione con quella attuale."
+"Apri le modifiche di ogni revisione per vedere l'elenco delle righe "
+"modificate. Fai clic sul pulsante Anteprima per vedere com'era l'articolo in "
+"quel momento. In fondo a questa pagina puoi passare a una revisione specifica "
+"o unire una vecchia revisione con quella attuale."
+
+#: wiki/templates/wiki/history.html
+msgid "Show changes"
+msgstr "Mostra le modifiche"
+
+#: wiki/templates/wiki/includes/revision_diff.html
+msgid "(no changes)"
+msgstr "(nessuna modifica)"
 
 #: wiki/templates/wiki/history.html
 msgid "Preview this revision"

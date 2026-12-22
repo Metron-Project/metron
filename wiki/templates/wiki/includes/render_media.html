@@ -1,0 +1,26 @@
+{% load sekizai_tags static %}
+{% comment %}
+    The CSS and JavaScript a rendered article needs: article.js and the plugins'
+    RenderMedia. Included where an article is rendered (render.html), and by the pages
+    that load article previews into a modal (edit, history): a fragment loaded with HTMX
+    can't add its own.
+{% endcomment %}
+{% addtoblock "js" %}
+<script src="{% static "wiki/js/article.js" %}"></script>
+{% endaddtoblock %}
+{% for plugin in plugins %}
+    {% if plugin.RenderMedia.css %}
+        {% addtoblock "css" %}
+        {% for media, url in plugin.RenderMedia.css.items %}
+            <link rel="stylesheet" href="{% static url %}" />
+        {% endfor %}
+    {% endaddtoblock %}
+{% endif %}
+{% if plugin.RenderMedia.js %}
+    {% addtoblock "js" %}
+    {% for url in plugin.RenderMedia.js %}
+        <script src="{% static url %}"></script>
+    {% endfor %}
+{% endaddtoblock %}
+{% endif %}
+{% endfor %}

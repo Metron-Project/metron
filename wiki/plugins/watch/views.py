@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponseBadRequest
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -27,19 +27,28 @@ class WatchView(LoginRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         article = self.article
         action = request.POST.get("action")
-        title = article.current_revision.title if article.current_revision else ""
         if action == "watch":
             services.watch(request.user, article)
+        elif action == "unwatch":
+            services.unwatch(request.user, article)
+        else:
+            return HttpResponseBadRequest()
+        if request.htmx:
+            # The button swaps itself for its new state: that says what happened.
+            return render(
+                request,
+                "wiki/plugins/watch/watch_button.html",
+                services.button_context(request, article, request.POST.get("next", "")),
+            )
+        title = article.current_revision.title if article.current_revision else ""
+        if action == "watch":
             messages.success(
                 request,
                 _("You are watching %(title)s: you will be told when someone else changes it.")
                 % {"title": title},
             )
-        elif action == "unwatch":
-            services.unwatch(request.user, article)
-            messages.success(request, _("You are no longer watching %(title)s.") % {"title": title})
         else:
-            return HttpResponseBadRequest()
+            messages.success(request, _("You are no longer watching %(title)s.") % {"title": title})
         return redirect(self._next(request, article))
 
     @staticmethod
