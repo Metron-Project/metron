@@ -1,4 +1,4 @@
-"""Email digests of review notifications, and the account setting for them (#713)."""
+"""Email digests of notifications, and the account setting for them (#713)."""
 
 from datetime import timedelta
 from io import StringIO
@@ -12,24 +12,22 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from moderation import digests
-from moderation.digests import due_users
-from moderation.models import Notification, Tier
-from moderation.notifications import notify
-from tests.moderation.helpers import client_for
+from notifications import digests
+from notifications.digests import due_users
+from notifications.models import Notification
+from notifications.services import notify
+from tests.notifications.conftest import PING
 from users.forms import CustomUserChangeForm
-from users.models import ReviewDigest
-
-Kind = Notification.Kind
+from users.models import NotificationDigest
 
 
 @pytest.fixture
-def subscriber(moderation_on, create_user):
+def subscriber(create_user):
     """Make a user who gets digests, with one unread notification."""
 
-    def make(digest=ReviewDigest.DAILY, **fields):
-        user = create_user(review_digest=digest, **fields)
-        notify(user, Kind.PROMOTED, tier=Tier.T1)
+    def make(digest=NotificationDigest.DAILY, **fields):
+        user = create_user(notification_digest=digest, **fields)
+        notify(user, PING)
         return user
 
     return make
@@ -37,7 +35,7 @@ def subscriber(moderation_on, create_user):
 
 def run(*args):
     out = StringIO()
-    call_command("send_review_digests", *args, stdout=out)
+    call_command("send_notification_digests", *args, stdout=out)
     return out.getvalue()
 
 
@@ -47,30 +45,30 @@ def run(*args):
 @pytest.mark.parametrize(
     ("digest", "last_sent", "due"),
     [
-        (ReviewDigest.OFF, None, False),
-        (ReviewDigest.DAILY, None, True),
+        (NotificationDigest.OFF, None, False),
+        (NotificationDigest.DAILY, None, True),
         # Up to 12 hours early still counts: e.g. the day after a late catch-up run.
-        (ReviewDigest.DAILY, timedelta(hours=19), True),
-        (ReviewDigest.DAILY, timedelta(hours=12), True),
-        (ReviewDigest.DAILY, timedelta(hours=11), False),
-        (ReviewDigest.WEEKLY, timedelta(days=6, hours=12), True),
-        (ReviewDigest.WEEKLY, timedelta(days=6), False),
+        (NotificationDigest.DAILY, timedelta(hours=19), True),
+        (NotificationDigest.DAILY, timedelta(hours=12), True),
+        (NotificationDigest.DAILY, timedelta(hours=11), False),
+        (NotificationDigest.WEEKLY, timedelta(days=6, hours=12), True),
+        (NotificationDigest.WEEKLY, timedelta(days=6), False),
     ],
 )
-def test_who_is_due(moderation_on, create_user, digest, last_sent, due):
+def test_who_is_due(create_user, digest, last_sent, due):
     now = timezone.now()
     user = create_user(
-        review_digest=digest,
-        review_digest_sent_at=None if last_sent is None else now - last_sent,
+        notification_digest=digest,
+        notification_digest_sent_at=None if last_sent is None else now - last_sent,
     )
 
     assert (user in due_users(now)) is due
 
 
-def test_inactive_users_and_those_without_email_are_not_due(moderation_on, create_user):
+def test_inactive_users_and_those_without_email_are_not_due(create_user):
     now = timezone.now()
-    inactive = create_user(review_digest=ReviewDigest.DAILY, is_active=False)
-    no_email = create_user(review_digest=ReviewDigest.DAILY)
+    inactive = create_user(notification_digest=NotificationDigest.DAILY, is_active=False)
+    no_email = create_user(notification_digest=NotificationDigest.DAILY)
     no_email.email = ""
     no_email.save()
 
@@ -80,35 +78,37 @@ def test_inactive_users_and_those_without_email_are_not_due(moderation_on, creat
 # Sending.
 
 
-def test_a_digest_lists_the_unread_notifications(subscriber, mailoutbox, settings):
+def test_a_digest_lists_the_unread_notifications(subscriber, create_user, mailoutbox, settings):
     settings.SITE_URL = "https://metron.example"
     user = subscriber()
-    notify(user, Kind.DEMOTED, tier=Tier.T0)
+    actor = create_user()
+    notify(user, PING, actor=actor)
 
     output = run()
 
     [email] = mailoutbox
     assert email.to == [user.email]
-    assert email.subject == "Your Metron review notifications"
-    assert "You have been promoted to T1: edits reviewed after going live." in email.body
-    assert "You have been moved down to T0: edits held for review." in email.body
+    assert email.subject == "Your Metron notifications"
+    assert "Ping from nobody." in email.body
+    assert f"Ping from {actor}." in email.body
     # Links start with settings.SITE_URL.
-    assert "https://metron.example" + reverse("moderation:mine") in email.body
+    assert "https://metron.example/ping/" in email.body
+    assert "https://metron.example" + reverse("notifications:list") in email.body
     assert "https://metron.example" + reverse("change_profile") in email.body
     [(html, mimetype)] = email.alternatives
     assert mimetype == "text/html"
-    assert "You have been promoted to" in html
-    assert "Sent 1 review digest(s); 0 failed." in output
+    assert f"Ping from {actor}." in html
+    assert "Sent 1 notification digest(s); 0 failed." in output
     assert not Notification.objects.filter(recipient=user, emailed_at__isnull=True).exists()
     user.refresh_from_db()
-    assert user.review_digest_sent_at is not None
+    assert user.notification_digest_sent_at is not None
 
 
 def test_each_notification_is_emailed_once(subscriber, mailoutbox):
     user = subscriber()
     run()
     # Due again, but nothing new since.
-    user.review_digest_sent_at = timezone.now() - timedelta(days=2)
+    user.notification_digest_sent_at = timezone.now() - timedelta(days=2)
     user.save()
 
     run()
@@ -125,11 +125,11 @@ def test_read_notifications_are_not_emailed(subscriber, mailoutbox):
     assert not mailoutbox
     user.refresh_from_db()
     # Nothing was sent, so the period doesn't restart.
-    assert user.review_digest_sent_at is None
+    assert user.notification_digest_sent_at is None
 
 
 def test_users_who_turned_digests_off_get_nothing(subscriber, mailoutbox):
-    subscriber(digest=ReviewDigest.OFF)
+    subscriber(digest=NotificationDigest.OFF)
 
     run()
 
@@ -141,7 +141,7 @@ def test_base_url(subscriber, mailoutbox):
 
     run("--base-url", "https://example.org/")
 
-    assert "https://example.org" + reverse("moderation:mine") in mailoutbox[0].body
+    assert "https://example.org/ping/" in mailoutbox[0].body
 
 
 def test_dry_run_sends_and_marks_nothing(subscriber, mailoutbox):
@@ -154,14 +154,32 @@ def test_dry_run_sends_and_marks_nothing(subscriber, mailoutbox):
     assert Notification.objects.filter(emailed_at__isnull=True).count() == 1
 
 
-def test_nothing_is_sent_while_moderation_is_off(subscriber, mailoutbox, settings):
+def test_digests_are_sent_while_moderation_is_off(subscriber, mailoutbox, settings):
     subscriber()
     settings.MODERATION_ENABLED = False
 
-    output = run()
+    run()
 
-    assert "off" in output
+    assert len(mailoutbox) == 1
+
+
+def test_hidden_notifications_are_not_emailed(create_user, mailoutbox):
+    user = create_user(notification_digest=NotificationDigest.DAILY)
+    notify(user, "test.hidden")
+
+    run()
+
     assert not mailoutbox
+
+
+def test_the_old_command_name_still_works(subscriber, mailoutbox):
+    subscriber()
+    out, err = StringIO(), StringIO()
+
+    call_command("send_review_digests", stdout=out, stderr=err)
+
+    assert len(mailoutbox) == 1
+    assert "deprecated" in err.getvalue()
 
 
 def test_a_failed_send_keeps_the_notifications_for_next_time(subscriber, mailoutbox):
@@ -179,24 +197,20 @@ def test_a_failed_send_keeps_the_notifications_for_next_time(subscriber, mailout
     with patch.object(EmailMultiAlternatives, "send", send):
         output = run()
 
-    assert "Sent 1 review digest(s); 1 failed." in output
+    assert "Sent 1 notification digest(s); 1 failed." in output
     assert [email.to for email in mailoutbox] == [[working.email]]
     assert Notification.objects.filter(recipient=failing, emailed_at__isnull=True).exists()
     failing.refresh_from_db()
-    assert failing.review_digest_sent_at is None
+    assert failing.notification_digest_sent_at is None
 
 
 # The account setting.
 
 
-def test_the_setting_is_offered_while_moderation_is_on(moderation_on, create_user):
-    assert "review_digest" in CustomUserChangeForm(instance=create_user()).fields
-
-
-def test_the_setting_is_hidden_while_moderation_is_off(settings, create_user):
+def test_the_setting_is_offered_while_moderation_is_off(settings, create_user):
     settings.MODERATION_ENABLED = False
 
-    assert "review_digest" not in CustomUserChangeForm(instance=create_user()).fields
+    assert "notification_digest" in CustomUserChangeForm(instance=create_user()).fields
 
 
 def _profile_data(user, **fields):
@@ -210,23 +224,25 @@ def _profile_data(user, **fields):
     }
 
 
-def test_the_setting_can_be_changed(moderation_on, create_user):
+def test_the_setting_can_be_changed(create_user, client_for):
     user = create_user()
 
-    client_for(user).post(reverse("change_profile"), _profile_data(user, review_digest="weekly"))
+    client_for(user).post(
+        reverse("change_profile"), _profile_data(user, notification_digest="weekly")
+    )
 
     user.refresh_from_db()
-    assert user.review_digest == ReviewDigest.WEEKLY
+    assert user.notification_digest == NotificationDigest.WEEKLY
 
 
-def test_leaving_the_setting_out_keeps_it(moderation_on, create_user):
-    user = create_user(review_digest=ReviewDigest.DAILY)
+def test_leaving_the_setting_out_keeps_it(create_user, client_for):
+    user = create_user(notification_digest=NotificationDigest.DAILY)
 
     client_for(user).post(reverse("change_profile"), _profile_data(user, bio="New bio"))
 
     user.refresh_from_db()
     assert user.bio == "New bio"
-    assert user.review_digest == ReviewDigest.DAILY
+    assert user.notification_digest == NotificationDigest.DAILY
 
 
 def test_overlapping_runs_send_one_digest(subscriber, mailoutbox):
@@ -271,10 +287,10 @@ def test_notifications_deleted_after_the_claim_send_nothing(subscriber, mailoutb
     output = run()
 
     assert not mailoutbox
-    assert "Sent 0 review digest(s)" in output
+    assert "Sent 0 notification digest(s)" in output
     user.refresh_from_db()
     # Released: the next digest isn't held back a period.
-    assert user.review_digest_sent_at is None
+    assert user.notification_digest_sent_at is None
 
 
 def test_a_user_row_held_elsewhere_is_waited_for_not_skipped(subscriber):
@@ -290,4 +306,4 @@ def test_a_user_row_held_elsewhere_is_waited_for_not_skipped(subscriber):
     ]
     assert "SKIP LOCKED" not in user_lock
     user.refresh_from_db()
-    assert user.review_digest_sent_at is not None
+    assert user.notification_digest_sent_at is not None

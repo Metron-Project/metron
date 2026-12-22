@@ -213,3 +213,22 @@ def test_mark_all_read_needs_a_post(user, client_for):
 
     assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED
 
+
+# Navbar.
+
+
+def test_navbar_shows_the_unread_count_while_moderation_is_off(user, client_for, settings):
+    settings.MODERATION_ENABLED = False
+    notify(user, PING)
+
+    response = client_for(user).get("/")
+
+    content = response.content.decode()
+    assert reverse("notifications:list") in content
+    assert "Notifications: 1 unread" in content
+
+
+def test_navbar_has_no_link_for_anonymous_users(client):
+    response = client.get("/")
+
+    assert reverse("notifications:list") not in response.content.decode()

@@ -3,6 +3,8 @@
 from datetime import timedelta
 
 import pytest
+from django.apps import apps
+from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
@@ -372,8 +374,12 @@ def test_detail_query_count(
 ):
     make_pull_list_issue(pull_list_series, 1, store_in_days=3, foc_in_days=2)
     make_pull_list_issue(pull_list_series_2, 1, store_in_days=5, foc_in_days=12)
-    # session, request.user, pull list, series on list, next store dates, upcoming issues.
-    # The pull list reuses request.user, and the unfiltered, uncapped page derives its
-    # counts and FOC banner from the loaded issues instead of querying again.
-    with django_assert_num_queries(6):
+    # Content types are looked up once per process, then cached: prime them, so only
+    # this page's queries are counted.
+    ContentType.objects.get_for_models(*apps.get_models())
+    # session, request.user, pull list, series on list, next store dates, upcoming issues,
+    # and the navbar's unread notification count. The pull list reuses request.user, and
+    # the unfiltered, uncapped page derives its counts and FOC banner from the loaded
+    # issues instead of querying again.
+    with django_assert_num_queries(7):
         logged_in_client.get(DETAIL_URL)

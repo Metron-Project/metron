@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from moderation import views
 
@@ -7,11 +8,10 @@ urlpatterns = [
     path("", views.ReviewQueueView.as_view(), name="queue"),
     path("mine/", views.MyContributionsView.as_view(), name="mine"),
     path("flags/", views.FlagQueueView.as_view(), name="flags"),
-    path("notifications/", views.NotificationListView.as_view(), name="notifications"),
+    # Moved to the notifications app.
     path(
-        "notifications/read/",
-        views.MarkNotificationsReadView.as_view(),
-        name="notifications_read",
+        "notifications/",
+        RedirectView.as_view(pattern_name="notifications:list", permanent=True),
     ),
     path("flags/<int:pk>/resolve/", views.ResolveFlagView.as_view(), name="resolve_flag"),
     path("<int:pk>/", views.ChangeSetDetailView.as_view(), name="detail"),

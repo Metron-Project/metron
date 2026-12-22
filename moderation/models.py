@@ -1,7 +1,7 @@
 """Models for the contribution review system (discussion #690)."""
 
 from django.conf import settings
-from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -83,6 +83,11 @@ class ChangeSet(models.Model):
     #: The changed object; ``None`` for a held create until it is approved.
     object_id = models.PositiveIntegerField(null=True, blank=True)
     content_object = GenericForeignKey("content_type", "object_id")
+    #: Its notifications (``notifications.Notification``), deleted with it. Notifications
+    #: are filtered on it as ``review_changeset``.
+    notifications = GenericRelation(
+        "notifications.Notification", related_query_name="review_changeset"
+    )
     mode = models.CharField(max_length=4, choices=Mode)
     status = models.CharField(max_length=9, choices=Status, default=Status.PENDING)
     #: A Publisher, Series or Imprint change (see ``HIGH_IMPACT_MODELS``).
@@ -332,66 +337,3 @@ class ScoreEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user}: {self.get_reason_display()}"
-
-
-class Notification(models.Model):
-    """An in-app notice to one user about the review system: their change was decided
-    or commented on, their tier changed, or their change or review was flagged.
-
-    Stores what happened, not its text: ``moderation.notifications.message`` words it in
-    the reader's language when shown.
-    """
-
-    class Kind(models.TextChoices):
-        APPROVED = "approved", _("Change approved")
-        REJECTED = "rejected", _("Change rejected")
-        REVERTED = "reverted", _("Change reverted")
-        COMMENTED = "commented", _("Comment on a change")
-        PROMOTED = "promoted", _("Promoted")
-        DEMOTED = "demoted", _("Demoted")
-        CHANGE_FLAGGED = "change_flagged", _("Change flagged")
-        DECISION_FLAGGED = "decision_flagged", _("Review decision flagged")
-        FLAG_UPHELD = "flag_upheld", _("Flag upheld")
-        FLAG_DISMISSED = "flag_dismissed", _("Flag dismissed")
-
-    recipient = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="review_notifications"
-    )
-    kind = models.CharField(max_length=16, choices=Kind)
-    #: The changeset it is about; ``None`` for a tier change.
-    changeset = models.ForeignKey(
-        ChangeSet,
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="notifications",
-    )
-    #: Who did it (the reviewer, commenter, ...), if anyone.
-    actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="+",
-    )
-    #: The new tier, for a promotion or demotion.
-    tier = models.PositiveSmallIntegerField(choices=Tier, null=True, blank=True)
-    created_on = models.DateTimeField(db_default=Now())
-    read_at = models.DateTimeField(null=True, blank=True)
-    #: When it went out in an email digest, if it has.
-    emailed_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ["-created_on", "-pk"]
-        verbose_name = _("Review Notification")
-        verbose_name_plural = _("Review Notifications")
-        indexes = [
-            models.Index(fields=["recipient", "read_at"], name="notification_unread_idx"),
-        ]
-
-    def __str__(self) -> str:
-        return f"{self.recipient}: {self.get_kind_display()}"
-
-    @property
-    def is_read(self) -> bool:
-        return self.read_at is not None

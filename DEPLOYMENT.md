@@ -31,7 +31,8 @@ with Quadlet (systemd-managed containers).
 - [Updating the application](#updating-the-application)
 - [History cleanup](#history-cleanup)
 - [Upload cleanup](#upload-cleanup)
-- [Review notification digests](#review-notification-digests)
+- [Notification digests](#notification-digests)
+  - [Upgrading from the review digest timer](#upgrading-from-the-review-digest-timer)
 - [OpenCollective donor sync](#opencollective-donor-sync)
   - [Initial setup](#initial-setup)
   - [Automated sync with a systemd timer](#automated-sync-with-a-systemd-timer)
@@ -666,39 +667,40 @@ systemctl --user list-timers metron-upload-cleanup.timer
 
 ---
 
-## Review notification digests
+## Notification digests
 
-Users can ask for a daily or weekly email listing their unread review notifications
-(**Review notification emails** on their profile). `send_review_digests` sends the ones that
+Users can ask for a daily or weekly email listing their unread notifications
+(**Notification emails** on their profile). `send_notification_digests` sends the ones that
 are due: at most one email per user per day or week, and only when there is something new.
 Each notification is emailed once. Run it once a day. A run up to 12 hours early still
 counts as a day later, so after a late catch-up run (the timer's `Persistent=true`, after
 downtime) the next on-time run still sends. Two runs within 12 hours of each other can't
 both send a user's daily digest, and runs that overlap don't send it twice.
 
-It sends nothing while `MODERATION_ENABLED` is off. Links in the email start with
+It runs whether or not `MODERATION_ENABLED` is on; while it is off, the review system
+sends no notifications, so none of them are emailed. Links in the email start with
 `SITE_URL` from the environment file (default `https://metron.cloud`); `--base-url`
-overrides it for one run. `--dry-run` lists who would get a
-digest without sending anything.
+overrides it for one run. `--dry-run` lists who would get a digest without sending
+anything.
 
-Create the service unit at `~/.config/systemd/user/metron-review-digests.service`:
+Create the service unit at `~/.config/systemd/user/metron-notification-digests.service`:
 
 ```ini
 [Unit]
-Description=Email review notification digests
+Description=Email notification digests
 After=metron-web.service
 Requires=metron-web.service
 
 [Service]
 Type=oneshot
-ExecStart=podman exec metron-web python manage.py send_review_digests
+ExecStart=podman exec metron-web python manage.py send_notification_digests
 ```
 
-Create the timer unit at `~/.config/systemd/user/metron-review-digests.timer`:
+Create the timer unit at `~/.config/systemd/user/metron-notification-digests.timer`:
 
 ```ini
 [Unit]
-Description=Daily review notification digests
+Description=Daily notification digests
 
 [Timer]
 OnCalendar=*-*-* 13:00:00 UTC
@@ -712,14 +714,28 @@ Enable and start the timer:
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user enable --now metron-review-digests.timer
+systemctl --user enable --now metron-notification-digests.timer
 
 # Verify it is scheduled
-systemctl --user list-timers metron-review-digests.timer
+systemctl --user list-timers metron-notification-digests.timer
 
 # Preview who would get a digest now
-podman exec metron-web python manage.py send_review_digests --dry-run
+podman exec metron-web python manage.py send_notification_digests --dry-run
 ```
+
+### Upgrading from the review digest timer
+
+The command used to be `send_review_digests`, run by `metron-review-digests.timer`. The
+old name still works, with a deprecation warning, so an existing timer keeps sending after
+the upgrade. Switch to the new units above, then remove the old ones:
+
+```bash
+systemctl --user disable --now metron-review-digests.timer
+rm ~/.config/systemd/user/metron-review-digests.{service,timer}
+systemctl --user daemon-reload
+```
+
+`send_review_digests` will be removed in a later release.
 
 ---
 

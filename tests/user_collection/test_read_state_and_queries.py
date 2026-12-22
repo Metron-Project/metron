@@ -254,9 +254,13 @@ class TestMissingIssuesDetail:
         assert (resp.context["total_issues"], resp.context["owned_issues"]) == (2, 1)
         assert resp.context["missing_count"] == 1
         assert resp.context["completion_percentage"] == 50.0
-        # Only the paginator's count; the totals are computed in the series query.
+        # Only the paginator's count; the totals are computed in the series query. (The
+        # navbar's unread notification count isn't the page's.)
         top_level_counts = [
-            q for q in captured.captured_queries if q["sql"].startswith("SELECT COUNT(*)")
+            q
+            for q in captured.captured_queries
+            if q["sql"].startswith("SELECT COUNT(*)")
+            and "notifications_notification" not in q["sql"]
         ]
         assert len(top_level_counts) == 1
 

@@ -1,8 +1,8 @@
-"""Email digests of review notifications (#713).
+"""Email digests of notifications (#713).
 
-Users who opt in (``CustomUser.review_digest``) get at most one email per period, listing
-their review notifications that are still unread and haven't been emailed.
-``send_review_digests`` sends them; schedule it daily (see ``DEPLOYMENT.md``).
+Users who opt in (``CustomUser.notification_digest``) get at most one email per period,
+listing their notifications that are still unread and haven't been emailed.
+``send_notification_digests`` sends them; schedule it daily (see ``DEPLOYMENT.md``).
 """
 
 from datetime import timedelta
@@ -16,12 +16,15 @@ from django.urls import reverse
 from django.utils import translation
 from django.utils.translation import gettext as _
 
-from moderation import notifications
-from moderation.models import Notification
-from users.models import CustomUser, ReviewDigest
+from notifications import services
+from notifications.models import Notification
+from users.models import CustomUser, NotificationDigest
 
 #: How long each digest setting waits between emails.
-PERIODS = {ReviewDigest.DAILY: timedelta(days=1), ReviewDigest.WEEKLY: timedelta(days=7)}
+PERIODS = {
+    NotificationDigest.DAILY: timedelta(days=1),
+    NotificationDigest.WEEKLY: timedelta(days=7),
+}
 #: Slack, so a run that comes early still counts: e.g. the day after a late catch-up run
 #: (a timer's ``Persistent=true`` after downtime), the on-time run still sends. Short of
 #: the shortest period, so two runs on one day can't both send.
@@ -32,8 +35,8 @@ def _due(now):
     due = Q()
     for frequency, period in PERIODS.items():
         cutoff = now - period + SLACK
-        due |= Q(review_digest=frequency) & (
-            Q(review_digest_sent_at__isnull=True) | Q(review_digest_sent_at__lte=cutoff)
+        due |= Q(notification_digest=frequency) & (
+            Q(notification_digest_sent_at__isnull=True) | Q(notification_digest_sent_at__lte=cutoff)
         )
     return due
 
@@ -45,7 +48,7 @@ def due_users(now):
 
 def pending(user):
     """``user``'s notifications for a digest: unread, not yet emailed, and showable."""
-    return notifications.unread(user).filter(emailed_at__isnull=True).order_by("created_on", "pk")
+    return services.unread(user).filter(emailed_at__isnull=True).order_by("created_on", "pk")
 
 
 def _claim(user, now):
@@ -58,7 +61,8 @@ def _claim(user, now):
     while the email goes out.
 
     Returns:
-        The claimed notifications' pks and the user's previous ``review_digest_sent_at``,
+        The claimed notifications' pks and the user's previous
+        ``notification_digest_sent_at``,
         or ``None`` if there is nothing to send.
     """
     with transaction.atomic():
@@ -68,7 +72,7 @@ def _claim(user, now):
         locked = list(
             CustomUser.objects.select_for_update()
             .filter(_due(now), pk=user.pk)
-            .values_list("review_digest_sent_at", flat=True)
+            .values_list("notification_digest_sent_at", flat=True)
         )
         if not locked:
             return None
@@ -81,7 +85,7 @@ def _claim(user, now):
         if not pks:
             return None
         Notification.objects.filter(pk__in=pks).update(emailed_at=now)
-        CustomUser.objects.filter(pk=user.pk).update(review_digest_sent_at=now)
+        CustomUser.objects.filter(pk=user.pk).update(notification_digest_sent_at=now)
     return pks, previous
 
 
@@ -89,8 +93,8 @@ def _release(user, pks, now, previous):
     """Undo ``_claim`` after a failed send, so the next run sends them."""
     with transaction.atomic():
         Notification.objects.filter(pk__in=pks, emailed_at=now).update(emailed_at=None)
-        CustomUser.objects.filter(pk=user.pk, review_digest_sent_at=now).update(
-            review_digest_sent_at=previous
+        CustomUser.objects.filter(pk=user.pk, notification_digest_sent_at=now).update(
+            notification_digest_sent_at=previous
         )
 
 
@@ -101,17 +105,17 @@ def _email(user, items, base_url):
             "user": user,
             "items": [
                 {
-                    "message": notifications.message(item),
-                    "url": base_url + notifications.url(item),
+                    "message": services.message(item),
+                    "url": base_url + services.url(item),
                 }
                 for item in items
             ],
-            "notifications_url": base_url + reverse("moderation:notifications"),
+            "notifications_url": base_url + reverse("notifications:list"),
             "settings_url": base_url + reverse("change_profile"),
         }
-        subject = _("Your Metron review notifications")
-        text = render_to_string("moderation/emails/review_digest.txt", context)
-        html = render_to_string("moderation/emails/review_digest.html", context)
+        subject = _("Your Metron notifications")
+        text = render_to_string("notifications/emails/digest.txt", context)
+        html = render_to_string("notifications/emails/digest.html", context)
     email = EmailMultiAlternatives(subject=subject, body=text, to=[user.email])
     email.attach_alternative(html, "text/html")
     return email
@@ -132,12 +136,10 @@ def send_digest(user, now, base_url):
         return 0
     pks, previous = claimed
     items = list(
-        Notification.objects.filter(pk__in=pks)
-        .select_related("actor", "changeset__content_type")
-        .order_by("created_on", "pk")
+        services.for_display(Notification.objects.filter(pk__in=pks)).order_by("created_on", "pk")
     )
     if not items:
-        # Deleted since they were claimed (e.g. with their changeset): nothing to send.
+        # Deleted since they were claimed (e.g. with what they were about): nothing to send.
         _release(user, pks, now, previous)
         return 0
     try:
