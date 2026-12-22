@@ -1,20 +1,15 @@
+from functools import cache
+
 from django.urls import get_callable
 
 from wiki.conf import settings
 
-_EditorClass = None
-_editor = None
 
-
+@cache
 def get_editor_class():
-    global _EditorClass
-    if not _EditorClass:
-        _EditorClass = get_callable(settings.EDITOR)
-    return _EditorClass
+    return get_callable(settings.EDITOR)
 
 
+@cache
 def get_editor():
-    global _editor
-    if not _editor:
-        _editor = get_editor_class()()
-    return _editor
+    return get_editor_class()()

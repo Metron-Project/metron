@@ -53,7 +53,7 @@ class MacroPattern(markdown.inlinepatterns.Pattern):
 
             if value is None:
                 value = True
-            if isinstance(value, str) and value.startswith("'") and len(value) > 2:
+            if isinstance(value, str) and value.startswith("'") and len(value) > len("''"):
                 value = value[1:-1]
                 value = value.replace("\\\\", "¤KEEPME¤")
                 value = value.replace("\\", "")
@@ -89,7 +89,7 @@ class MacroPattern(markdown.inlinepatterns.Pattern):
         "help_text": _("Insert a table of contents matching the headings."),
         "example_code": "[TOC] or [TOC toc_depth:1]",
         "args": {
-            "title": _("Title to insert in the Table of Contents’ <div>. Defaults to Contents."),
+            "title": _("Title to insert in the Table of Contents' <div>. Defaults to Contents."),
             "baselevel": _("Base level for headers. Defaults to 1."),
             "separator": _(
                 "Word separator. Character which replaces white space in id. Defaults to “-”."

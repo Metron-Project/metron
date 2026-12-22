@@ -3,7 +3,7 @@ Extend the shipped Markdown extension 'wikilinks'
 """
 
 import re
-import xml.etree.ElementTree
+import xml.etree.ElementTree as ET
 
 from django.urls import reverse
 from markdown.extensions import Extension, wikilinks
@@ -53,7 +53,7 @@ class WikiLinks(wikilinks.WikiLinksInlineProcessor):
         label = m.group(1).strip()
         url = self.config["build_url"](label, base_url, end_url, self.md)
         # a = markdown.util.etree.Element("a")
-        a = xml.etree.ElementTree.Element("a")
+        a = ET.Element("a")
         a.text = label
         a.set("href", url)
         if html_class:

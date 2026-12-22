@@ -63,7 +63,7 @@ def which_article(path=None, article_id=None, **kwargs):
 
 
 # TODO: This decorator is too complex (C901)
-def get_article(  # noqa: max-complexity 19
+def get_article(  # noqa: PLR0913, PLR0917
     func=None,
     can_read=True,
     can_write=False,
@@ -99,7 +99,7 @@ def get_article(  # noqa: max-complexity 19
     Also see: wiki.views.mixins.ArticleMixin
     """
 
-    def wrapper(request, *args, **kwargs):
+    def wrapper(request, *args, **kwargs):  # noqa: PLR0911, PLR0912
         path = kwargs.pop("path", None)
         article_id = kwargs.pop("article_id", None)
         try:

@@ -331,7 +331,8 @@ class TextInputPrepend(forms.TextInput):
 
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
-        context["prepend"] = mark_safe(self.prepend)
+        # The article's path, made of slugs: no markup.
+        context["prepend"] = mark_safe(self.prepend)  # noqa: S308
         return context
 
 

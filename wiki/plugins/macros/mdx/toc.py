@@ -34,7 +34,7 @@ def process_value(org_val, new_val):
         if isinstance(org_val, str):
             return new_val
         return org_val
-    except Exception:
+    except AttributeError, TypeError, ValueError:
         return org_val
 
 

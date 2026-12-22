@@ -1,5 +1,4 @@
-import hashlib
-import random
+import uuid
 from pathlib import Path
 
 from django.conf import settings as django_settings
@@ -13,8 +12,11 @@ from wiki.models.article import Article, BaseRevisionMixin
 from wiki.models.pluginbase import ReusablePlugin
 from wiki.plugins.attachments import settings
 
+#: The length of an obscured upload folder's name (a uuid4's hex).
+OBSCURED_DIR_LENGTH = 32
 
-class IllegalFileExtension(Exception):
+
+class IllegalFileExtension(Exception):  # noqa: N818 (used throughout the wiki and its plugins)
     """File extension on upload is not allowed"""
 
 
@@ -34,7 +36,8 @@ class Attachment(ReusablePlugin):
         ),
     )
 
-    original_filename = models.CharField(
+    # Nullable in existing rows: changing it would need a data migration.
+    original_filename = models.CharField(  # noqa: DJ001
         max_length=256,
         verbose_name=_("original filename"),
         blank=True,
@@ -99,8 +102,7 @@ def upload_path(instance, filename):
     upload_path = settings.UPLOAD_PATH
     upload_path = upload_path.replace("%aid", str(instance.attachment.article.id))
     if settings.UPLOAD_PATH_OBSCURIFY:
-        m = hashlib.md5(str(random.randint(0, 100000000000000)).encode("ascii"))
-        upload_path = str(Path(upload_path) / m.hexdigest())
+        upload_path = str(Path(upload_path) / uuid.uuid4().hex)
 
     if settings.APPEND_EXTENSION:
         filename += ".upload"
@@ -127,6 +129,12 @@ class AttachmentRevision(BaseRevisionMixin, models.Model):
         # Matches label of upcoming 0.1 release
         db_table = "wiki_attachments_attachmentrevision"
 
+    def __str__(self):
+        return (
+            f"{self.attachment.article.current_revision.title}: "
+            f"{self.attachment.original_filename} (r{self.revision_number})"
+        )
+
     def get_filename(self):
         """Used to retrieve the filename of a revision.
         But attachment.original_filename should always be used in the frontend
@@ -144,12 +152,6 @@ class AttachmentRevision(BaseRevisionMixin, models.Model):
         except ValueError, OSError:
             return None
 
-    def __str__(self):
-        return (
-            f"{self.attachment.article.current_revision.title}: "
-            f"{self.attachment.original_filename} (r{self.revision_number})"
-        )
-
 
 @disable_signal_for_loaddata
 def on_revision_delete(instance, *args, **kwargs):
@@ -164,7 +166,7 @@ def on_revision_delete(instance, *args, **kwargs):
 
     # Check for empty folders in the path. Delete the first two.
     max_depth = 1
-    if len(path) != 0 and len(path[-1]) == 32:
+    if len(path) != 0 and len(path[-1]) == OBSCURED_DIR_LENGTH:
         # Path was (most likely) obscurified so we should look 2 levels down
         max_depth = 2
 

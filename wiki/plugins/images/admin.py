@@ -7,7 +7,7 @@ from wiki.plugins.images import models
 class ImageForm(forms.ModelForm):
     class Meta:
         model = models.Image
-        exclude = ()
+        fields = "__all__"  # noqa: DJ007 (the admin edits every field)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

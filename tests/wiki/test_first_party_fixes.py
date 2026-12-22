@@ -9,10 +9,11 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory
 
-from wiki.models import Article, URLPath
+from wiki.models import Article, ArticleRevision, URLPath
 from wiki.plugins.attachments import settings as attachment_settings
 from wiki.plugins.attachments.forms import AttachmentArchiveForm
-from wiki.plugins.attachments.models import Attachment
+from wiki.plugins.attachments.models import OBSCURED_DIR_LENGTH, Attachment
+from wiki.plugins.images.models import Image, ImageRevision
 from wiki.templatetags.wiki_tags import get_content_snippet
 
 pytestmark = pytest.mark.django_db
@@ -43,6 +44,28 @@ def test_a_snippet_keeps_entities_readable():
 
     # Unescaped, then escaped once: not "&amp;amp;".
     assert "Salt &amp; pepper" in snippet
+
+
+# Programming errors raise ValueError, not AssertionError.
+
+
+def test_adding_a_revision_to_an_unsaved_article_without_saving_is_refused():
+    with pytest.raises(ValueError, match="save=True"):
+        Article().add_revision(ArticleRevision(title="x"), save=False)
+
+
+def test_adding_a_revision_to_an_unsaved_plugin_without_saving_is_refused():
+    with pytest.raises(ValueError, match="save=True"):
+        Image().add_revision(ImageRevision(), save=False)
+
+
+def test_deleting_an_article_path_with_children_is_refused():
+    root = URLPath.create_root(title="Root")
+    parent = URLPath.create_urlpath(root, "parent", title="Parent")
+    URLPath.create_urlpath(parent, "child", title="Child")
+
+    with pytest.raises(ValueError, match="children"):
+        parent.delete()
 
 
 # Unzipping an archive into attachments.
@@ -82,3 +105,5 @@ def test_an_archive_is_unzipped_into_attachments(create_user, settings, tmp_path
     ]
     contents = sorted(revision.file.read() for revision in revisions)
     assert contents == [b"first", b"second"]
+    # Stored under an obscured folder, a uuid4's hex.
+    assert len(revisions[0].file.name.split("/")[-2]) == OBSCURED_DIR_LENGTH

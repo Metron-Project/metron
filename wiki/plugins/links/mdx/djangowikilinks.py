@@ -36,8 +36,10 @@ class WikiPathExtension(markdown.extensions.Extension):
             "html_class": ["wikipath", "CSS hook. Leave blank for none."],
             "default_level": [
                 2,
-                "The level that most articles are created at."
-                " Relative links will tend to start at that level.",
+                (
+                    "The level that most articles are created at."
+                    " Relative links will tend to start at that level."
+                ),
             ],
         }
 
@@ -66,7 +68,7 @@ class WikiPath(markdown.inlinepatterns.Pattern):
         self.config = config
 
     # TODO: This method is too complex (C901)
-    def handleMatch(self, m):  # noqa: max-complexity 11
+    def handleMatch(self, m):  # noqa: PLR0912
         wiki_path = m.group("wikipath")
         absolute = False
         if wiki_path.startswith("/"):

@@ -60,8 +60,6 @@ class TestQueryUrlPathView:
 
     def test_query_no_match_returns_empty(self, rf, wiki_root):
         """A query with no matching articles returns an empty list."""
-        resp = self._call_view(
-            rf, wiki_root.article.pk, query="zzz-no-such-article-xyz"
-        )
+        resp = self._call_view(rf, wiki_root.article.pk, query="zzz-no-such-article-xyz")
         data = json.loads(resp.content)
         assert data == []

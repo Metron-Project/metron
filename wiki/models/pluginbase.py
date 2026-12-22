@@ -48,6 +48,9 @@ class ArticlePlugin(models.Model):
 
     created = models.DateTimeField(auto_now_add=True)
 
+    def __str__(self):
+        return f"{type(self).__name__} #{self.pk} on article #{self.article_id}"
+
     # Permission methods - you should override these, if they don't fit your
     # logic.
     def can_read(self, user):
@@ -172,11 +175,11 @@ class RevisionPlugin(ArticlePlugin):
         Sets the properties of a revision and ensures its the current
         revision.
         """
-        assert self.id or save, (
-            "RevisionPluginRevision.add_revision: Sorry, you cannot add a"
-            "revision to a plugin that has not been saved "
-            "without using save=True"
-        )
+        if not (self.id or save):
+            raise ValueError(
+                "RevisionPlugin.add_revision: you cannot add a revision to a plugin that "
+                "has not been saved without using save=True"
+            )
         if not self.id:
             self.save()
         revisions = self.revision_set.all()
@@ -210,6 +213,9 @@ class RevisionPluginRevision(BaseRevisionMixin, models.Model):
         # if it lives outside the wiki app.
         get_latest_by = "revision_number"
         ordering = ("-created",)
+
+    def __str__(self):
+        return f"Revision {self.revision_number} of plugin #{self.plugin_id}"
 
 
 ######################################################
