@@ -5,8 +5,6 @@ from wiki.core.plugins import registry
 from wiki.core.plugins.base import BasePlugin
 from wiki.plugins.images import forms, models, settings, views
 from wiki.plugins.images.markdown_extensions import ImageExtension
-from wiki.plugins.notifications.settings import ARTICLE_EDIT
-from wiki.plugins.notifications.util import truncate_title
 
 
 class ImagePlugin(BasePlugin):
@@ -18,20 +16,6 @@ class ImagePlugin(BasePlugin):
         "form_class": forms.SidebarForm,
         "get_form_kwargs": (lambda a: {"instance": models.Image(article=a)}),
     }
-
-    # List of notifications to construct signal handlers for. This
-    # is handled inside the notifications plugin.
-    notifications = [
-        {
-            "model": models.ImageRevision,
-            "message": lambda obj: _("An image was added: %s") % truncate_title(obj.get_filename()),
-            "key": ARTICLE_EDIT,
-            "created": False,
-            # Ignore if there is a previous revision... the image isn't new
-            "ignore": lambda revision: bool(revision.previous_revision),
-            "get_article": lambda obj: obj.article,
-        }
-    ]
 
     class RenderMedia:
         js = [

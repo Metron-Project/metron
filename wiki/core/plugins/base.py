@@ -30,16 +30,6 @@ class BasePlugin:
     }
     article_tab = None  # (_('Attachments'), "fa fa-file")
     article_view = None  # A view for article_id/plugin/slug/
-    # A list of notification handlers to be subscribed if the notification
-    # system is active
-    notifications = []
-    # Example
-    #        [{'model': models.AttachmentRevision,
-    #          'message': lambda obj: _("A file was changed: %s") % obj.get_filename(),
-    #          'key': ARTICLE_EDIT,
-    #          'created': True,
-    #          'get_article': lambda obj: obj.attachment.article}
-    #            ]
 
     markdown_extensions = []
 

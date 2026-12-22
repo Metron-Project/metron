@@ -5,7 +5,6 @@ from django.template import Engine
 
 class Tags:
     required_installed_apps = "required_installed_apps"
-    obsolete_installed_apps = "obsolete_installed_apps"
     context_processors = "context_processors"
     fields_in_custom_user_model = "fields_in_custom_user_model"
 
@@ -17,11 +16,6 @@ REQUIRED_INSTALLED_APPS = (
     ("django.contrib.humanize", "django.contrib.humanize", "E003"),
     ("django.contrib.contenttypes", "django.contrib.contenttypes", "E004"),
     ("django.contrib.sites", "django.contrib.sites", "E005"),
-)
-
-OBSOLETE_INSTALLED_APPS = (
-    # obsolete module name, new module name, error code
-    ("django_notify", "django_nyt", "E006"),
 )
 
 REQUIRED_CONTEXT_PROCESSORS = (
@@ -45,20 +39,6 @@ def check_for_required_installed_apps(app_configs, **kwargs):
             errors.append(
                 Error(
                     f"needs {app[1]} in INSTALLED_APPS",
-                    id=f"wiki.{app[2]}",
-                )
-            )
-    return errors
-
-
-def check_for_obsolete_installed_apps(app_configs, **kwargs):
-    errors = []
-    for app in OBSOLETE_INSTALLED_APPS:
-        if apps.is_installed(app[0]):
-            errors.append(
-                Error(
-                    f"You need to change from {app[0]} to {app[1]}"
-                    " in INSTALLED_APPS and your urlconfig.",
                     id=f"wiki.{app[2]}",
                 )
             )

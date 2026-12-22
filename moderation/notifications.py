@@ -1,9 +1,7 @@
 """In-app notifications for the review system (#704).
 
 One recipient each, stored as what happened (``Notification.Kind``) and worded when
-shown, so each reader sees them in their own language. The wiki keeps using
-``django_nyt``, whose subscriptions and stored message text don't fit notices addressed
-to a single contributor.
+shown, so each reader sees them in their own language.
 """
 
 from django.db.models import Q
