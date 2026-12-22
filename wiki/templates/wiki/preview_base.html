@@ -1,0 +1,25 @@
+{% load sekizai_tags static django_simple_bulma %}
+<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE }}">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        {% comment %}
+            A bare page for article previews, shown in a frame on the edit and history pages:
+            no navbar or footer. The site's styles, as on its other pages.
+        {% endcomment %}
+        {% bulma %}
+        {% font_awesome %}
+        <link rel="stylesheet" href="{% static 'site/css/base.css' %}">
+        <link rel="stylesheet" href="{% static 'wiki/css/wiki.css' %}">
+        {% render_block "css" %}
+    </head>
+    <body>
+        <main class="section">
+            {% block wiki_body %}{% endblock %}
+        </main>
+        <script src="{% static "wiki/js/jquery-3.6.0.min.js" %}"></script>
+        <script src="{% static "wiki/js/core.js" %}"></script>
+        {% render_block "js" %}
+    </body>
+</html>
