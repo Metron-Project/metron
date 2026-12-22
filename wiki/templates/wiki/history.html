@@ -4,7 +4,6 @@
     {% trans "History" %}: {{ article.current_revision.title }}
 {% endblock %}
 {% block wiki_contents_tab %}
-    {% include "wiki/includes/modals.html" %}
     <div class="content">
         <p>
             {% trans "Open each revision's changes to see a list of edited lines. Click the Preview button to see how the article looked at this stage. At the bottom of this page, you can change to a particular revision or merge an old revision with the current one." %}
@@ -51,9 +50,12 @@
                                             </div>
                                         {% else %}
                                             <div class="control">
-                                                <button type="submit"
+                                                <button type="button"
                                                         class="button"
-                                                        onclick="$('#previewModal').addClass('is-active'); this.form.target='previewWindow'; this.form.r.value='{{ revision.id }}'; this.form.action='{% url 'wiki:preview_revision' article.id %}'; $('#previewModal .switch-to-revision').attr('href', '{% url 'wiki:change_revision' path=urlpath.path article_id=article.id revision_id=revision.id %}'); setTimeout(function() { if (typeof resizeBulmaModalIframe === 'function') resizeBulmaModalIframe(); }, 150);">
+                                                        hx-get="{% url 'wiki:preview_revision' article.id %}?r={{ revision.id }}"
+                                                        hx-target="#previewContent"
+                                                        data-switch-href="{% url 'wiki:change_revision' path=urlpath.path article_id=article.id revision_id=revision.id %}"
+                                                        hx-on::before-request="wikiHistory.openPreview(this)">
                                                     <span class="icon">
                                                         <i class="fa fa-eye"></i>
                                                     </span>
@@ -102,11 +104,9 @@
             {% if revisions.count > 1 and article|can_write:user and not article.current_revision.locked %}
                 <div class="field is-grouped is-grouped-right">
                     <div class="control">
-                        <button type="submit"
-                                name="preview"
-                                value="1"
+                        <button type="button"
                                 class="button"
-                                onclick="$('#mergeModal').addClass('is-active'); this.form.target='mergeWindow'; this.form.action=$('input[type=radio]:checked').attr('merge-button-href'); $('.merge-revision-commit').attr('href', $('input[type=radio]:checked').attr('merge-button-commit-href')); setTimeout(function() { if (typeof resizeBulmaModalIframe === 'function') resizeBulmaModalIframe(); }, 150);">
+                                onclick="wikiHistory.previewMerge(this.form)">
                             <span class="icon">
                                 <i class="fa fa-random"></i>
                             </span>
@@ -118,7 +118,7 @@
                                 name="save"
                                 value="1"
                                 class="button is-link"
-                                onclick="this.form.target='_self'; this.form.action=$('input[type=radio]:checked').attr('switch-button-href')">
+                                onclick="return wikiHistory.switchTo(this.form)">
                             <span class="icon">
                                 <i class="fa fa-flag"></i>
                             </span>
@@ -128,18 +128,16 @@
                 </div>
             {% endif %}
         </div>
-        <input type="hidden" name="r" value="" />
         <div class="modal" id="previewModal">
             <div class="modal-background"></div>
             <div class="modal-card">
                 <section class="modal-card-body">
-                    <iframe name="previewWindow"
-                            frameborder="0"
-                            style="width: 100%;
-                                   min-height: 400px"></iframe>
+                    <div id="previewContent" aria-live="polite">
+                        <progress class="progress is-small is-link" max="100"></progress>
+                    </div>
                 </section>
                 <footer class="modal-card-foot">
-                    <button class="button" onclick="$('#previewModal').removeClass('is-active')">
+                    <button class="button" type="button" onclick="wikiHistory.close(this)">
                         <span class="icon">
                             <i class="fa fa-arrow-circle-left"></i>
                         </span>
@@ -175,13 +173,12 @@
                             <span class="icon"><i class="fa fa-info-circle"></i></span> {% trans "When you merge a revision with the current, all data will be retained from both versions and merged at its approximate location from each revision." %} <strong>{% trans "After this, it's important to do a manual review." %}</strong>
                         </p>
                     </div>
-                    <iframe name="mergeWindow"
-                            frameborder="0"
-                            style="width: 100%;
-                                   min-height: 200px"></iframe>
+                    <div id="mergeContent" aria-live="polite">
+                        <progress class="progress is-small is-link" max="100"></progress>
+                    </div>
                 </section>
                 <footer class="modal-card-foot">
-                    <button class="button" onclick="$('#mergeModal').removeClass('is-active')">
+                    <button class="button" type="button" onclick="wikiHistory.close(this)">
                         <span class="icon">
                             <i class="fa fa-arrow-circle-left"></i>
                         </span>
@@ -206,4 +203,39 @@
             </div>
         </div>
     </form>
+    {% addtoblock "js" %}
+    <script>
+    // The history page's previews load into its modals with HTMX.
+    const wikiHistory = {
+        selected(form) {
+            return form.querySelector("input[name=revision_id]:checked");
+        },
+        open(id) {
+            document.getElementById(id).classList.add("is-active");
+        },
+        close(button) {
+            button.closest(".modal").classList.remove("is-active");
+        },
+        openPreview(button) {
+            this.open("previewModal");
+            const link = document.querySelector("#previewModal .switch-to-revision");
+            if (link) link.setAttribute("href", button.dataset.switchHref);
+        },
+        previewMerge(form) {
+            const revision = this.selected(form);
+            if (!revision) return;
+            this.open("mergeModal");
+            const link = document.querySelector("#mergeModal .merge-revision-commit");
+            if (link) link.setAttribute("href", revision.getAttribute("merge-button-commit-href"));
+            htmx.ajax("GET", revision.getAttribute("merge-button-href"), {target: "#mergeContent"});
+        },
+        switchTo(form) {
+            const revision = this.selected(form);
+            if (!revision) return false;
+            form.action = revision.getAttribute("switch-button-href");
+            return true;
+        },
+    };
+    </script>
+{% endaddtoblock %}
 {% endblock %}

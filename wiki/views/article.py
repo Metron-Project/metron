@@ -11,7 +11,6 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _, ngettext
-from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.generic import DetailView, FormView, ListView, RedirectView, TemplateView, View
 
 from wiki import editors, forms, models
@@ -791,10 +790,21 @@ class ChangeRevisionView(RedirectView):
         )
 
 
+#: An article preview's content alone, for the modal the edit and history pages load it
+#: into with HTMX.
+PREVIEW_FRAGMENT = "wiki/includes/preview_content.html"
+
+
 class Preview(ArticleMixin, TemplateView):
+    """A preview of an article as edited (POST) or of one of its revisions (GET ``r``): its
+    content alone for an HTMX request, otherwise a page of its own.
+    """
+
     template_name = "wiki/preview_inline.html"
 
-    @method_decorator(xframe_options_sameorigin)
+    def get_template_names(self):
+        return [PREVIEW_FRAGMENT] if self.request.htmx else [self.template_name]
+
     @method_decorator(get_article(can_read=True, deleted_contents=True))
     def dispatch(self, request, article, *args, **kwargs):
         revision_id = request.GET.get("r", None)
@@ -875,7 +885,6 @@ class MergeView(View):
     template_error_name = "wiki/error.html"
     urlpath = None
 
-    @method_decorator(xframe_options_sameorigin)
     @method_decorator(get_article(can_write=True))
     def dispatch(self, request, article, revision_id, *args, **kwargs):
         return super().dispatch(request, article, revision_id, *args, **kwargs)
@@ -938,7 +947,8 @@ class MergeView(View):
             "merge": True,
             "content": content,
         }
-        return render(request, self.template_name, c)
+        template = PREVIEW_FRAGMENT if request.htmx else self.template_name
+        return render(request, template, c)
 
 
 class CreateRootView(FormView):
