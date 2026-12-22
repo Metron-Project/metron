@@ -55,7 +55,7 @@
         </div>
     {% else %}
         {% trans "No notifications yet." as empty_title %}{% trans "You will be told here when your changes are reviewed or flagged." as empty_text %}
-        {% include "moderation/partials/empty_state.html" with icon="fa-bell-slash" title=empty_title text=empty_text %}
+        {% include "partials/empty_state.html" with icon="fa-bell-slash" title=empty_title text=empty_text %}
     {% endif %}
 {% endblock content %}
 {% block pagination %}
