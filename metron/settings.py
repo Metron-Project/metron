@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     "wiki.plugins.attachments.apps.AttachmentsConfig",
     "wiki.plugins.images.apps.ImagesConfig",
     "wiki.plugins.macros.apps.MacrosConfig",
+    "wiki.plugins.watch.apps.WatchConfig",
     "django_htmx",
     "heggra",
     "izaya",

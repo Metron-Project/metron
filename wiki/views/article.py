@@ -23,6 +23,7 @@ from wiki.core.paginator import WikiPaginator
 from wiki.core.plugins import registry as plugin_registry
 from wiki.core.utils import object_to_json_response
 from wiki.decorators import get_article
+from wiki.signals import article_revision_changed, article_viewed
 from wiki.views.mixins import ArticleMixin
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class ArticleView(ArticleMixin, TemplateView):
 
     @method_decorator(get_article(can_read=True))
     def dispatch(self, request, article, *args, **kwargs):
+        article_viewed.send(sender=type(self), request=request, article=article)
         return super().dispatch(request, article, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -520,6 +522,8 @@ class Deleted(Delete):
                     return redirect("wiki:get", path=self.urlpath.path)
                 return redirect("wiki:get", article_id=article.id)
 
+        # Opening a deleted article shows it here.
+        article_viewed.send(sender=type(self), request=request, article=article)
         return super().dispatch1(request, article, *args, **kwargs)
 
     def get_initial(self):
@@ -767,8 +771,17 @@ class ChangeRevisionView(RedirectView):
             article=self.article,
             id=self.kwargs["revision_id"],
         )
+        previous = self.article.current_revision
         self.article.current_revision = revision
         self.article.save()
+        if revision != previous:
+            article_revision_changed.send(
+                sender=type(self),
+                request=self.request,
+                article=self.article,
+                revision=revision,
+                previous=previous,
+            )
         messages.success(
             self.request,
             _("The article %(title)s is now set to display revision #%(revision_number)d")
