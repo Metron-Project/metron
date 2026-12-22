@@ -1,6 +1,7 @@
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
+from api.v1_0.serializers.fields import ResourceURLField
 from api.v1_0.serializers.issue import IssueListSeriesSerializer
 from api.v1_0.serializers.publisher import BasicPublisherSerializer
 from api.v1_0.serializers.reading_list import UserSerializer
@@ -8,6 +9,21 @@ from api.v1_0.serializers.series import SeriesTypeSerializer
 from comicsdb.models import Issue, Series
 from metron.choices import CURRENCY_CHOICES
 from user_collection.models import CollectionItem, ReadDate
+
+
+def issue_or_error(issue_id: int) -> Issue:
+    """Return the issue for a validated `issue_id`, or raise a validation error.
+
+    Validators use this to hand the view the Issue itself, so the view doesn't
+    fetch it a second time. Its series is joined because the response
+    serializers (CollectionIssueSerializer) include it.
+    """
+    try:
+        return Issue.objects.select_related("series").get(pk=issue_id)
+    except Issue.DoesNotExist:
+        raise serializers.ValidationError(
+            _("Issue with id %(id)s does not exist.") % {"id": issue_id}
+        ) from None
 
 
 class ReadDateSerializer(serializers.ModelSerializer):
@@ -92,12 +108,7 @@ class CollectionAddItemSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate_issue_id(self, value):
-        """Verify issue exists."""
-        if not Issue.objects.filter(pk=value).exists():
-            raise serializers.ValidationError(
-                _("Issue with id %(id)s does not exist.") % {"id": value}
-            )
-        return value
+        return issue_or_error(value)
 
 
 class CollectionRatingUpdateSerializer(serializers.ModelSerializer):
@@ -122,10 +133,7 @@ class CollectionReadSerializer(serializers.ModelSerializer):
     grading_company = serializers.CharField(source="get_grading_company_display", read_only=True)
     read_dates = ReadDateSerializer(many=True, read_only=True)
     read_count = serializers.IntegerField(source="get_read_count", read_only=True)
-    resource_url = serializers.SerializerMethodField("get_resource_url")
-
-    def get_resource_url(self, obj: CollectionItem) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
+    resource_url = ResourceURLField()
 
     class Meta:
         model = CollectionItem
@@ -210,14 +218,7 @@ class ScrobbleRequestSerializer(serializers.Serializer):
     rating = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=5)
 
     def validate_issue_id(self, value):
-        """Verify issue exists."""
-        try:
-            Issue.objects.get(pk=value)
-        except Issue.DoesNotExist as err:
-            raise serializers.ValidationError(
-                _("Issue with id %(id)s does not exist.") % {"id": value}
-            ) from err
-        return value
+        return issue_or_error(value)
 
 
 class ScrobbleResponseSerializer(serializers.ModelSerializer):

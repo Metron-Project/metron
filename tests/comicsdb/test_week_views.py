@@ -1,6 +1,6 @@
 """Tests for the release-week issue lists (this week, next week, future)."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from django.urls import reverse
 from django.utils import timezone
@@ -160,17 +160,10 @@ def test_next_week_list_shows_next_week_issues(
     """Test that NextWeekList shows issues for next week."""
     client, user = auto_login_user()
 
-    # Get current and next week info
     today = timezone.localdate()
-    year, week, _ = today.isocalendar()
-
-    # Calculate next week
-    if week != 52:
-        next_week = week + 1
-        next_year = year
-    else:
-        next_week = 1
-        next_year = year + 1
+    # Count from this week's Monday in days, not ISO week numbers: some ISO years
+    # have 53 weeks, so "week 52 is followed by week 1" isn't always true.
+    this_monday = today - timedelta(days=today.weekday())
 
     # Create series
     series = Series.objects.create(
@@ -194,9 +187,7 @@ def test_next_week_list_shows_next_week_issues(
         edited_by=user,
     )
 
-    # Use strptime to create a date that's guaranteed to be in the next week
-    # The '1' in the format string gives the date for Monday of that week
-    next_week_date = datetime.strptime(f"{next_year}-{next_week}-1", "%G-%V-%u").date()
+    next_week_date = this_monday + timedelta(weeks=1)
 
     next_week_issue = Issue.objects.create(
         series=series,
@@ -208,14 +199,7 @@ def test_next_week_list_shows_next_week_issues(
     )
 
     # Create issue for two weeks ahead (week after next)
-    if next_week != 52:
-        two_weeks_week = next_week + 1
-        two_weeks_year = next_year
-    else:
-        two_weeks_week = 1
-        two_weeks_year = next_year + 1
-
-    two_weeks_date = datetime.strptime(f"{two_weeks_year}-{two_weeks_week}-1", "%G-%V-%u").date()
+    two_weeks_date = this_monday + timedelta(weeks=2)
     Issue.objects.create(
         series=series,
         number="3",

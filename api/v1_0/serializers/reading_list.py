@@ -6,6 +6,7 @@ from django.utils.translation import get_language, gettext as _, override
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from api.v1_0.serializers.fields import ResourceURLField
 from api.v1_0.serializers.issue import IssueListSeriesSerializer
 from comicsdb.models import Issue
 from reading_lists.forms import MAX_ISSUE_ORDER_LENGTH
@@ -83,7 +84,7 @@ class ReadingListReadSerializer(serializers.ModelSerializer):
     attribution_source = serializers.CharField(
         source="get_attribution_source_display", read_only=True
     )
-    resource_url = serializers.SerializerMethodField("get_resource_url")
+    resource_url = ResourceURLField()
     items_url = serializers.SerializerMethodField()
     average_rating = serializers.FloatField(read_only=True)
     rating_count = serializers.IntegerField(read_only=True)
@@ -107,9 +108,6 @@ class ReadingListReadSerializer(serializers.ModelSerializer):
     def get_next(self, obj: ReadingList) -> dict | None:
         _previous, next_list = self._visible_nav(obj)
         return ReadingListNavSerializer(next_list).data if next_list else None
-
-    def get_resource_url(self, obj: ReadingList) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
 
     def get_items_url(self, obj: ReadingList) -> str:
         """Get the URL to the paginated items endpoint."""

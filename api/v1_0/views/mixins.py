@@ -1,9 +1,9 @@
-"""Shared mixins and base classes for the v1.0 API viewsets: response caching,
-user tracking and per-action serializer selection."""
+"""Shared mixins, base classes and helpers for the v1.0 API viewsets: response
+caching, user tracking, per-action serializer selection and pagination."""
 
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.http import Http404
+from djmoney.money import Money
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -12,6 +12,25 @@ from rest_framework_condition import last_modified
 
 from api.cache import DETAIL_CACHE_TTL, LIST_CACHE_TTL, detail_cache_key, list_cache_key
 from api.v1_0.serializers import IssueListSerializer
+
+
+def paginated_response(view, queryset, serializer_class) -> Response:
+    """Respond with one page of `queryset`, serialized with `serializer_class`.
+
+    For actions that list something other than the viewset's own queryset.
+    Without a paginator (none is configured today) the whole queryset is
+    returned, as DRF's ListModelMixin does.
+    """
+    context = view.get_serializer_context()
+    page = view.paginate_queryset(queryset)
+    if page is None:
+        return Response(serializer_class(queryset, many=True, context=context).data)
+    return view.get_paginated_response(serializer_class(page, many=True, context=context).data)
+
+
+def money_or_none(amount, currency: str) -> Money | None:
+    """A validated optional price and its currency as Money, or None without an amount."""
+    return Money(amount, currency) if amount else None
 
 
 def mark_cache_status(response: Response, *, hit: bool) -> Response:
@@ -238,13 +257,7 @@ class CachedDetailActionMixin(CachedObjectMixin):
             if cached is not None:
                 return mark_cache_status(Response(cached), hit=True)
 
-        obj = self.get_object()
-        queryset = build_queryset(obj)
-        page = self.paginate_queryset(queryset)
-        if page is None:
-            raise Http404
-        serializer = serializer_class(page, many=True, context={"request": self.request})
-        response = self.get_paginated_response(serializer.data)
+        response = paginated_response(self, build_queryset(self.get_object()), serializer_class)
         if key is not None:
             cache.set(key, response.data, DETAIL_CACHE_TTL)
             response = mark_cache_status(response, hit=False)

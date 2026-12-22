@@ -1,5 +1,4 @@
 from django.utils import timezone
-from djmoney.money import Money
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -17,9 +16,14 @@ from api.v1_0.serializers import (
     ScrobbleRequestSerializer,
     ScrobbleResponseSerializer,
 )
-from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
+from api.v1_0.views.mixins import (
+    ActionSerializerMixin,
+    ConditionalRetrieveModelMixin,
+    money_or_none,
+    paginated_response,
+)
 from comicsdb.filters.collection import CollectionFilter
-from comicsdb.models import Issue, Series
+from comicsdb.models import Series
 from user_collection.models import CollectionItem
 from user_collection.services import missing_issues_in_series, series_with_missing_issues
 from user_collection.stats import collection_summary
@@ -70,7 +74,7 @@ class CollectionViewSet(
         """Only return collection items belonging to the authenticated user."""
         return (
             CollectionItem.objects.filter(user=self.request.user)
-            .select_related("issue__series__series_type", "issue__series__publisher")
+            .select_related("user", "issue__series__series_type", "issue__series__publisher")
             .prefetch_related("read_dates")
             .order_by("issue__series__sort_name", "issue__cover_date", "pk")
         )
@@ -91,9 +95,7 @@ class CollectionViewSet(
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        issue = Issue.objects.get(pk=data["issue_id"])
-        purchase_price = data.get("purchase_price")
-        purchase_price_currency = data.get("purchase_price_currency", "USD")
+        issue = data["issue_id"]  # validation already turned the id into the Issue
         item, created = CollectionItem.objects.get_or_create(
             user=request.user,
             issue=issue,
@@ -103,14 +105,16 @@ class CollectionViewSet(
                 "grade": data.get("grade"),
                 "grading_company": data.get("grading_company", ""),
                 "purchase_date": data.get("purchase_date"),
-                "purchase_price": Money(purchase_price, purchase_price_currency)
-                if purchase_price
-                else None,
+                "purchase_price": money_or_none(
+                    data.get("purchase_price"), data.get("purchase_price_currency", "USD")
+                ),
                 "purchase_store": data.get("purchase_store", ""),
                 "storage_location": data.get("storage_location", ""),
                 "notes": data.get("notes", ""),
             },
         )
+        # An existing item comes back without its issue loaded; reuse ours.
+        item.issue = issue
         response_serializer = CollectionReadSerializer(item, context={"request": request})
         return Response(
             response_serializer.data,
@@ -161,15 +165,9 @@ class CollectionViewSet(
     @action(detail=False, methods=["get"])
     def missing_series(self, request):
         """Return series where the user has some issues but is missing others."""
-        queryset = series_with_missing_issues(request.user)
-
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = MissingSeriesSerializer(page, many=True, context={"request": request})
-            return self.get_paginated_response(serializer.data)
-
-        serializer = MissingSeriesSerializer(queryset, many=True, context={"request": request})
-        return Response(serializer.data)
+        return paginated_response(
+            self, series_with_missing_issues(request.user), MissingSeriesSerializer
+        )
 
     @extend_schema(
         responses={200: MissingIssueSerializer(many=True), 404: {"type": "object"}},
@@ -188,15 +186,9 @@ class CollectionViewSet(
         """Return specific missing issues for a series (404 if there's no such series)."""
         if not Series.objects.filter(pk=series_id).exists():
             raise NotFound(f"Series with id {series_id} not found.")
-        queryset = missing_issues_in_series(request.user, series_id)
-
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = MissingIssueSerializer(page, many=True, context={"request": request})
-            return self.get_paginated_response(serializer.data)
-
-        serializer = MissingIssueSerializer(queryset, many=True, context={"request": request})
-        return Response(serializer.data)
+        return paginated_response(
+            self, missing_issues_in_series(request.user, series_id), MissingIssueSerializer
+        )
 
     @extend_schema(
         request=ScrobbleRequestSerializer,
@@ -204,7 +196,6 @@ class CollectionViewSet(
             201: ScrobbleResponseSerializer,
             200: ScrobbleResponseSerializer,
             400: {"type": "object"},
-            404: {"type": "object"},
         },
         description="Mark an issue as read (scrobble). Auto-creates collection item if needed.",
     )
@@ -222,28 +213,19 @@ class CollectionViewSet(
         Returns:
         - 201: Created new collection item
         - 200: Updated existing collection item
-        - 400: Validation error
-        - 404: Issue not found
+        - 400: Validation error, including an issue_id that matches no issue
         """
 
         serializer = ScrobbleRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        issue_id = serializer.validated_data["issue_id"]
+        issue = serializer.validated_data["issue_id"]  # validation turned the id into the Issue
         rating = serializer.validated_data.get("rating")
         date_read = serializer.validated_data.get("date_read")
 
         # Default date_read to now if not provided
         if date_read is None:
             date_read = timezone.now()
-
-        try:
-            issue = Issue.objects.get(pk=issue_id)
-        except Issue.DoesNotExist:
-            return Response(
-                {"detail": f"Issue with id {issue_id} not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         # Get or create collection item
         collection_item, created = CollectionItem.objects.get_or_create(
@@ -254,6 +236,7 @@ class CollectionViewSet(
                 "book_format": CollectionItem.BookFormat.DIGITAL,
             },
         )
+        collection_item.issue = issue  # an existing item comes back without it loaded
 
         # Add read date (this will also set is_read=True and date_read)
         collection_item.add_read_date(date_read)

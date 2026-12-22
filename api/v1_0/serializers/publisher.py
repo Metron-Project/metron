@@ -2,6 +2,7 @@ from django_countries.serializers import CountryFieldMixin
 from rest_framework import serializers
 
 from api.v1_0.serializers.attribution import AttributionSerializer
+from api.v1_0.serializers.fields import ResourceURLField
 from comicsdb.models import Publisher
 
 
@@ -12,10 +13,7 @@ class PublisherListSerializer(serializers.ModelSerializer):
 
 
 class PublisherSerializer(CountryFieldMixin, serializers.ModelSerializer):
-    resource_url = serializers.SerializerMethodField("get_resource_url")
-
-    def get_resource_url(self, obj: Publisher) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
+    resource_url = ResourceURLField()
 
     def update(self, instance: Publisher, validated_data):
         """

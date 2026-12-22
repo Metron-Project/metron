@@ -28,7 +28,11 @@ from api.v1_0.serializers.reading_list import (
     missing_issues_message,
     unknown_items_message,
 )
-from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
+from api.v1_0.views.mixins import (
+    ActionSerializerMixin,
+    ConditionalRetrieveModelMixin,
+    paginated_response,
+)
 from comicsdb.filters.reading_list import ReadingListFilter
 from reading_lists.forms import MAX_ISSUE_ORDER_LENGTH
 from reading_lists.models import ReadingList, ReadingListItem
@@ -238,11 +242,7 @@ class ReadingListViewSet(
         queryset = reading_list.reading_list_items.select_related(
             "issue__series", "issue__series__series_type"
         ).order_by("order")
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = ReadingListItemSerializer(page, many=True, context={"request": request})
-            return self.get_paginated_response(serializer.data)
-        raise Http404
+        return paginated_response(self, queryset, ReadingListItemSerializer)
 
     @extend_schema(
         request=ReadingListAddItemsSerializer,

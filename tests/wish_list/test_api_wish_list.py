@@ -166,3 +166,21 @@ def test_wish_list_list_no_unordered_object_list_warning(api_client, wish_list_u
         warnings.simplefilter("error", UnorderedObjectListWarning)
         resp = api_client.get(reverse("api:wish_list-list"))
     assert resp.status_code == status.HTTP_200_OK
+
+
+def test_acquire_item_non_integer_id_returns_404(api_client, wish_list_user, wish_list):
+    api_client.force_authenticate(user=wish_list_user)
+    resp = api_client.post("/api/wish_list/items/abc/acquire/", {}, format="json")
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_remove_item_non_integer_id_returns_404(api_client, wish_list_user, wish_list):
+    api_client.force_authenticate(user=wish_list_user)
+    resp = api_client.delete("/api/wish_list/items/abc/remove/")
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_wish_list_items_url_points_at_items_action(api_client, wish_list_user, wish_list):
+    api_client.force_authenticate(user=wish_list_user)
+    resp = api_client.get(reverse("api:wish_list-list"))
+    assert resp.data["results"][0]["items_url"] == "http://testserver/api/wish_list/items/"

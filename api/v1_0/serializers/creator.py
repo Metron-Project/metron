@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from api.v1_0.serializers.attribution import AttributionSerializer
+from api.v1_0.serializers.fields import ResourceURLField
 from comicsdb.models import Creator, Credits, Role
 
 
@@ -11,10 +12,7 @@ class CreatorListSerializer(serializers.ModelSerializer):
 
 
 class CreatorSerializer(serializers.ModelSerializer):
-    resource_url = serializers.SerializerMethodField("get_resource_url")
-
-    def get_resource_url(self, obj: Creator) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
+    resource_url = ResourceURLField()
 
     def update(self, instance: Creator, validated_data):
         """

@@ -1,8 +1,10 @@
 from rest_framework import serializers
 
 from api.v1_0.serializers.attribution import AttributionSerializer
+from api.v1_0.serializers.fields import ResourceURLField
 from api.v1_0.serializers.genre import GenreSerializer
 from api.v1_0.serializers.imprint import BasicImprintSerializer
+from api.v1_0.serializers.mixins import ManyToManyWriteMixin
 from api.v1_0.serializers.publisher import BasicPublisherSerializer
 from comicsdb.models import Series, SeriesType
 
@@ -44,44 +46,11 @@ class AssociatedSeriesSerializer(serializers.ModelSerializer):
         fields = ("id", "series")
 
 
-class SeriesSerializer(serializers.ModelSerializer):
+class SeriesSerializer(ManyToManyWriteMixin, serializers.ModelSerializer):
+    m2m_fields = ("genres", "associated")
     issue_count = serializers.IntegerField(read_only=True)
-    resource_url = serializers.SerializerMethodField("get_resource_url")
+    resource_url = ResourceURLField()
     status = serializers.ChoiceField(choices=Series.Status.choices)
-
-    def get_resource_url(self, obj: Series) -> str:
-        return self.context["request"].build_absolute_uri(obj.get_absolute_url())
-
-    def create(self, validated_data):
-        """
-        Create and return a new `Series` instance, given the validated data.
-        """
-        genres_data = validated_data.pop("genres", None)
-        assoc_data = validated_data.pop("associated", None)
-        series = Series.objects.create(**validated_data)
-        if genres_data:
-            series.genres.add(*genres_data)
-        if assoc_data:
-            series.associated.add(*assoc_data)
-        return series
-
-    def update(self, instance: Series, validated_data):
-        """
-        Update and return an existing `Series` instance, given the validated data.
-        """
-        genres_data = validated_data.pop("genres", None)
-        assoc_data = validated_data.pop("associated", None)
-
-        for attr, value in validated_data.items():
-            setattr(instance, attr, value)
-
-        if genres_data is not None:
-            instance.genres.set(genres_data)
-        if assoc_data is not None:
-            instance.associated.set(assoc_data)
-
-        instance.save()
-        return instance
 
     class Meta:
         model = Series

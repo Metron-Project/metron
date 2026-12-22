@@ -36,6 +36,7 @@ from comicsdb.models import (
     Universe,
 )
 from comicsdb.views.mixins import SearchMixin
+from metron.cache_backends import incr_counter
 from metron.utils import HCAPTCHA_UNAVAILABLE, get_recaptcha_auth
 from user_collection.models import CollectionItem
 from users.forms import CustomUserChangeForm, CustomUserCreationForm, DeleteAccountForm
@@ -63,9 +64,7 @@ def _signup_ip_count(request):
 
 
 def _record_signup(request, username):
-    key = _signup_ip_key("signup_count", request)
-    cache.add(key, 0, timeout=SIGNUP_IP_WINDOW)
-    cache.incr(key)
+    incr_counter(cache, _signup_ip_key("signup_count", request), timeout=SIGNUP_IP_WINDOW)
     # Only the first signup from this IP/day wins - cache.add is a no-op if
     # a username is already recorded.
     cache.add(_signup_ip_key("signup_first_user", request), username, timeout=SIGNUP_IP_WINDOW)

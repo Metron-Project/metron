@@ -15,6 +15,7 @@ import hashlib
 from django.core.cache import cache
 from django.utils.translation import gettext_lazy as _
 
+from metron.cache_backends import incr_counter
 from users.utils import client_ip
 
 FAILURE_WINDOW = 15 * 60  # seconds
@@ -43,13 +44,8 @@ def is_locked(request, username) -> bool:
 
 def record_failure(request, username) -> None:
     for key in _keys(request, username):
-        # The window starts at the first failure; add() is a no-op once it exists.
-        cache.add(key, 0, timeout=FAILURE_WINDOW)
-        try:
-            cache.incr(key)
-        except ValueError:
-            # Expired between add() and incr(); start a fresh window.
-            cache.add(key, 1, timeout=FAILURE_WINDOW)
+        # The window starts at the first failure.
+        incr_counter(cache, key, timeout=FAILURE_WINDOW)
 
 
 def record_success(request, username) -> None:

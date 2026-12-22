@@ -1,7 +1,5 @@
 from django.db.models import Count
-from django.http import Http404
 from django.shortcuts import get_object_or_404
-from djmoney.money import Money
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -15,8 +13,12 @@ from api.v1_0.serializers.wish_list import (
     WishListItemReadSerializer,
     WishListSerializer,
 )
-from api.v1_0.views.mixins import ActionSerializerMixin, ConditionalRetrieveModelMixin
-from comicsdb.models import Issue
+from api.v1_0.views.mixins import (
+    ActionSerializerMixin,
+    ConditionalRetrieveModelMixin,
+    money_or_none,
+    paginated_response,
+)
 from wish_list.models import WishList, WishListItem
 
 
@@ -46,12 +48,8 @@ class WishListViewSet(
         wish_list = WishList.objects.for_user(request.user)
         queryset = wish_list.wish_list_items.select_related(
             "issue__series__series_type", "issue__series__publisher"
-        ).order_by("priority", "issue__series__sort_name")
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = WishListItemListSerializer(page, many=True, context={"request": request})
-            return self.get_paginated_response(serializer.data)
-        raise Http404
+        ).order_by("priority", "issue__series__sort_name", "pk")
+        return paginated_response(self, queryset, WishListItemListSerializer)
 
     @extend_schema(
         request=WishListAddItemSerializer,
@@ -63,10 +61,8 @@ class WishListViewSet(
         serializer = WishListAddItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        issue = Issue.objects.get(pk=data["issue_id"])
+        issue = data["issue_id"]  # validation already turned the id into the Issue
         wish_list = WishList.objects.for_user(request.user)
-        max_price = data.get("max_price")
-        max_price_currency = data.get("max_price_currency", "USD")
         item, created = WishListItem.objects.get_or_create(
             wish_list=wish_list,
             issue=issue,
@@ -74,9 +70,12 @@ class WishListViewSet(
                 "priority": data.get("priority", 3),
                 "notes": data.get("notes", ""),
                 "desired_grade": data.get("desired_grade"),
-                "max_price": Money(max_price, max_price_currency) if max_price else None,
+                "max_price": money_or_none(
+                    data.get("max_price"), data.get("max_price_currency", "USD")
+                ),
             },
         )
+        item.issue = issue  # an existing item comes back without it loaded
         response_serializer = WishListItemReadSerializer(item, context={"request": request})
         return Response(
             response_serializer.data,
@@ -91,7 +90,7 @@ class WishListViewSet(
     @action(
         detail=False,
         methods=["post"],
-        url_path=r"items/(?P<item_pk>[^/.]+)/acquire",
+        url_path=r"items/(?P<item_pk>\d+)/acquire",
     )
     def acquire_item(self, request, item_pk=None):
         """Mark a wish list item as acquired and create a collection item."""
@@ -101,13 +100,11 @@ class WishListViewSet(
         serializer = AcquireWishListItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        purchase_price = data.get("purchase_price")
-        purchase_price_currency = data.get("purchase_price_currency", "USD")
         collection_item, created = item.acquire(
             purchase_date=data.get("purchase_date"),
-            purchase_price=Money(purchase_price, purchase_price_currency)
-            if purchase_price
-            else None,
+            purchase_price=money_or_none(
+                data.get("purchase_price"), data.get("purchase_price_currency", "USD")
+            ),
             purchase_store=data.get("purchase_store", ""),
             notes=data.get("notes", ""),
         )
@@ -128,7 +125,7 @@ class WishListViewSet(
     @action(
         detail=False,
         methods=["delete"],
-        url_path=r"items/(?P<item_pk>[^/.]+)/remove",
+        url_path=r"items/(?P<item_pk>\d+)/remove",
     )
     def remove_item(self, request, item_pk=None):
         """Remove an item from the authenticated user's wish list."""
