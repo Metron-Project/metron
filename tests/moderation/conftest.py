@@ -10,8 +10,9 @@ from simple_history.models import HistoricalRecords
 from comicsdb.models import Arc, Character, Creator, Credits, Issue, Publisher, Series
 from comicsdb.models.credits import Role
 from moderation import conf, held
-from moderation.models import ChangeSet, Notification, Tier
+from moderation.models import ChangeSet, Tier
 from moderation.services import get_profile, recalculate_tier
+from notifications.models import Notification
 from tests.moderation.helpers import client_for, gif, held_changeset, png
 
 

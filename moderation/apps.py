@@ -13,7 +13,9 @@ class ModerationConfig(AppConfig):
     def ready(self):
         # Deferred: these import models, which can't be loaded until the app registry is
         # ready. Importing checks registers the system checks.
-        from moderation import checks, held, live  # noqa: F401, PLC0415
+        from moderation import checks, held, live, notifications  # noqa: F401, PLC0415
+
+        notifications.register_kinds()
 
         if live.is_reviewed_edit not in KEEP_REPLACED_FILES:
             KEEP_REPLACED_FILES.append(live.is_reviewed_edit)

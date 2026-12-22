@@ -8700,7 +8700,7 @@ msgstr "T2: revisore"
 msgid "T3: senior reviewer"
 msgstr "T3: revisore senior"
 
-#: moderation/templates/moderation/notifications.html
+#: notifications/templates/notifications/list.html
 msgctxt "notification"
 msgid "New"
 msgstr "Nuova"
@@ -8737,13 +8737,13 @@ msgstr "Modifica segnalata"
 msgid "Review decision flagged"
 msgstr "Decisione di revisione segnalata"
 
-#: moderation/models.py
-msgid "Review Notification"
-msgstr "Notifica di revisione"
+#: notifications/models.py
+msgid "Notification"
+msgstr "Notifica"
 
-#: moderation/models.py
-msgid "Review Notifications"
-msgstr "Notifiche di revisione"
+#: notifications/registry.py
+msgid "You have a notification."
+msgstr "Hai una notifica."
 
 #: moderation/notifications.py
 #, python-format
@@ -8808,26 +8808,26 @@ msgstr "La tua modifica a %(object)s è stata segnalata come sbagliata."
 msgid "Your review of %(object)s was flagged as wrong."
 msgstr "La tua revisione di %(object)s è stata segnalata come sbagliata."
 
-#: moderation/templates/moderation/notifications.html templates/partials/navbar.html
+#: notifications/templates/notifications/list.html templates/partials/navbar.html
 msgid "Notifications"
 msgstr "Notifiche"
 
-#: moderation/templates/moderation/notifications.html
+#: notifications/templates/notifications/list.html
 msgid "Notifications - Metron"
 msgstr "Notifiche - Metron"
 
-#: moderation/templates/moderation/notifications.html
+#: notifications/templates/notifications/list.html
 #, python-format
 msgid "%(counter)s unread"
 msgid_plural "%(counter)s unread"
 msgstr[0] "%(counter)s non letta"
 msgstr[1] "%(counter)s non lette"
 
-#: moderation/templates/moderation/notifications.html
+#: notifications/templates/notifications/list.html
 msgid "Mark all as read"
 msgstr "Segna tutte come lette"
 
-#: moderation/templates/moderation/notifications.html
+#: notifications/templates/notifications/list.html
 msgid "No notifications yet."
 msgstr "Ancora nessuna notifica."
 
@@ -8883,49 +8883,48 @@ msgstr "Annullata"
 msgid "Withdrawn"
 msgstr "Ritirata"
 
-#: moderation/digests.py moderation/templates/moderation/emails/review_digest.html
-msgid "Your Metron review notifications"
-msgstr "Le tue notifiche di revisione su Metron"
+#: notifications/digests.py notifications/templates/notifications/emails/digest.html
+msgid "Your Metron notifications"
+msgstr "Le tue notifiche su Metron"
 
-#: moderation/templates/moderation/emails/review_digest.html
-#: moderation/templates/moderation/emails/review_digest.txt
-msgid "Here is what happened to your contributions on Metron:"
-msgstr "Ecco cosa è successo ai tuoi contributi su Metron:"
+#: notifications/templates/notifications/emails/digest.html
+#: notifications/templates/notifications/emails/digest.txt
+msgid "Here is what's new for you on Metron:"
+msgstr "Ecco le novità per te su Metron:"
 
-#: moderation/templates/moderation/emails/review_digest.html
+#: notifications/templates/notifications/emails/digest.html
 msgid "See all your notifications"
 msgstr "Vedi tutte le tue notifiche"
 
-#: moderation/templates/moderation/emails/review_digest.html
+#: notifications/templates/notifications/emails/digest.html
 #, python-format
 msgid ""
-"You get this email because you turned on review notification emails. To "
-"change how often you get them, or turn them off, <a href=\"%(settings_url)s"
-"\">update your profile</a>."
+"You get this email because you turned on notification emails. To change how "
+"often you get them, or turn them off, <a href=\"%(settings_url)s\">update "
+"your profile</a>."
 msgstr ""
-"Ricevi questa email perché hai attivato le email delle notifiche di "
-"revisione. Per cambiare la frequenza o disattivarle, <a href=\"%(settings_url)s"
-"\">aggiorna il tuo profilo</a>."
+"Ricevi questa email perché hai attivato le email delle notifiche. Per "
+"cambiare la frequenza o disattivarle, <a href=\"%(settings_url)s\">aggiorna "
+"il tuo profilo</a>."
 
-#: moderation/templates/moderation/emails/review_digest.html
-#: moderation/templates/moderation/emails/review_digest.txt
+#: notifications/templates/notifications/emails/digest.html
+#: notifications/templates/notifications/emails/digest.txt
 msgid "The Metron Team"
 msgstr "Il team di Metron"
 
-#: moderation/templates/moderation/emails/review_digest.txt
+#: notifications/templates/notifications/emails/digest.txt
 #, python-format
 msgid "See all your notifications: %(notifications_url)s"
 msgstr "Vedi tutte le tue notifiche: %(notifications_url)s"
 
-#: moderation/templates/moderation/emails/review_digest.txt
+#: notifications/templates/notifications/emails/digest.txt
 #, python-format
 msgid ""
-"You get this email because you turned on review notification emails. To "
-"change how often you get them, or turn them off, update your profile: "
-"%(settings_url)s"
+"You get this email because you turned on notification emails. To change how "
+"often you get them, or turn them off, update your profile: %(settings_url)s"
 msgstr ""
-"Ricevi questa email perché hai attivato le email delle notifiche di "
-"revisione. Per cambiare la frequenza o disattivarle, aggiorna il tuo profilo: "
+"Ricevi questa email perché hai attivato le email delle notifiche. Per "
+"cambiare la frequenza o disattivarle, aggiorna il tuo profilo: "
 "%(settings_url)s"
 
 #: users/models.py
@@ -8937,16 +8936,12 @@ msgid "Weekly"
 msgstr "Settimanale"
 
 #: users/models.py
-msgid "Review notification emails"
-msgstr "Email delle notifiche di revisione"
+msgid "Notification emails"
+msgstr "Email delle notifiche"
 
 #: users/models.py
-msgid ""
-"Get an email listing your unread review notifications: what happened to "
-"your changes, and to your tier."
-msgstr ""
-"Ricevi un'email con le tue notifiche di revisione non lette: cosa è successo "
-"alle tue modifiche e al tuo livello."
+msgid "Get an email listing your unread notifications."
+msgstr "Ricevi un'email con le tue notifiche non lette."
 
 #: moderation/models.py
 msgid "Flag upheld"
@@ -8992,9 +8987,13 @@ msgstr "La coda è vuota. I nuovi contributi compariranno qui."
 msgid "Flags filed on reviewed changes will show up here."
 msgstr "Le segnalazioni sulle modifiche revisionate compariranno qui."
 
-#: moderation/templates/moderation
-msgid "You will be told here when your changes are reviewed or flagged."
-msgstr "Qui verrai avvisato quando le tue modifiche saranno revisionate o segnalate."
+#: notifications/templates/notifications/list.html
+msgid ""
+"You will be told here when something happens that concerns you, such as "
+"when your changes are reviewed."
+msgstr ""
+"Qui verrai avvisato quando succede qualcosa che ti riguarda, ad esempio "
+"quando le tue modifiche vengono revisionate."
 
 #: moderation/templates/moderation
 msgid "No changes yet"

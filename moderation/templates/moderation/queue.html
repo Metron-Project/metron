@@ -104,7 +104,7 @@
         {% else %}
             {% trans "Nothing to review." as empty_title %}{% trans "The queue is empty. New contributions will show up here." as empty_text %}
         {% endif %}
-        {% include "moderation/partials/empty_state.html" with icon="fa-check-circle" title=empty_title text=empty_text %}
+        {% include "partials/empty_state.html" with icon="fa-check-circle" title=empty_title text=empty_text %}
     {% endif %}
 {% endblock content %}
 {% block pagination %}

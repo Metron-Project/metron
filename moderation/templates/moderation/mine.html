@@ -128,7 +128,7 @@
                     {% endfor %}
                 {% else %}
                     {% trans "No changes yet" as empty_title %}{% trans "You haven't made any changes that go through review yet." as empty_text %}
-                    {% include "moderation/partials/empty_state.html" with icon="fa-pen" title=empty_title text=empty_text %}
+                    {% include "partials/empty_state.html" with icon="fa-pen" title=empty_title text=empty_text %}
                 {% endif %}
             </section>
             {% if is_paginated %}

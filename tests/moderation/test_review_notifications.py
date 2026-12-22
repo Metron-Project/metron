@@ -6,8 +6,8 @@ import pytest
 
 from moderation import files
 from moderation.flags import file_flag, resolve
-from moderation.models import ChangeSet, Flag, Notification, ScoreEvent, Tier
-from moderation.notifications import message
+from moderation.models import ChangeSet, Flag, ScoreEvent, Tier
+from moderation.notifications import Kind, message
 from moderation.review import (
     _comment_recipients,
     add_comment,
@@ -17,9 +17,8 @@ from moderation.review import (
 )
 from moderation.scoring import award_points, penalize
 from moderation.services import get_profile
+from notifications.models import Notification
 from tests.moderation.helpers import changeset_for, held_changeset
-
-Kind = Notification.Kind
 
 
 @pytest.fixture
@@ -243,7 +242,7 @@ def test_upholding_with_revert_tells_the_contributor_and_demotes(approved_change
         (contributor, Kind.DEMOTED, None),
         (contributor, Kind.FLAG_UPHELD, resolver.pk),
     }
-    assert Notification.objects.get(kind=Kind.DEMOTED).tier == Tier.T0
+    assert Notification.objects.get(kind=Kind.DEMOTED).data == {"tier": Tier.T0}
 
 
 def test_earning_a_tier_is_a_promotion(moderation_on, create_user):
@@ -252,7 +251,7 @@ def test_earning_a_tier_is_a_promotion(moderation_on, create_user):
     award_points(user, 1_000)
 
     [notification] = Notification.objects.filter(recipient=user)
-    assert (notification.kind, notification.tier) == (Kind.PROMOTED, Tier.T1)
+    assert (notification.kind, notification.data) == (Kind.PROMOTED, {"tier": Tier.T1})
 
 
 def test_no_tier_change_no_notification(moderation_on, create_user):
