@@ -1,6 +1,6 @@
 {% load i18n sekizai_tags %}
 {% addtoblock "js" %}
-<script type="text/javascript">
+<script>
   $(document).ready( function() {
     $('.sidebar-form').each(function () {
       $(this).submit( function() {
@@ -40,7 +40,7 @@
             <div class="content">
                 {% if plugin.sidebar.template %}
                     {% with plugin_form as form and plugin as plugin %}
-                        <form method="POST"
+                        <form method="post"
                               class="sidebar-form"
                               action="?f={{ plugin_form.form_id }}"
                               enctype="multipart/form-data">

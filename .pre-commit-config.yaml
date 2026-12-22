@@ -9,6 +9,6 @@ repos:
     rev: v1.54.0
     hooks:
       - id: djlint-reformat-django
-        # wiki/ is a vendored third-party app.
-        exclude: ^wiki/
+        # Third-party JavaScript libraries and their demo pages.
+        exclude: ^wiki/(.+/)?static/
 #      - id: djlint-django

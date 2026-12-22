@@ -1,6 +1,6 @@
 {% load i18n wiki_tags wiki_images_tags humanize wiki_thumbnails sekizai_tags %}
 {% addtoblock "js" %}
-<script type="text/javascript">
+<script>
 var current_image_id = null;
 
 function insert_image(data) {
@@ -48,7 +48,7 @@ $(document).ready(function() {
 </script>
 {% endaddtoblock %}
 {% with article|images_for_article as images %}
-    <style type="text/css">#image-list .card:first-child {border-top:0;}</style>
+    <style>#image-list .card:first-child {border-top:0;}</style>
     <div style="max-height: 300px; overflow: auto;">
         {% for image in images %}
             {% with image.current_revision.imagerevision as revision %}
@@ -65,7 +65,7 @@ $(document).ready(function() {
                                     <p class="is-size-7 has-text-grey-dark mb-1">{% trans "Image id" %}: {{ image.id }}</p>
                                     <div class="buttons are-small">
                                         <a href="javascript:void(insert_image({{ image.id }}))"
-                                           class="button is-small  is-link">
+                                           class="button is-small is-link">
                                             <span class="icon is-small">
                                                 <i class="fa fa-edit"></i>
                                             </span>
@@ -73,7 +73,7 @@ $(document).ready(function() {
                                         </a>
                                         {% if image|can_write:user %}
                                             <a href="{% url 'wiki:images_add_revision' path=urlpath.path article_id=article.id image_id=image.id %}"
-                                               class="button is-small ">
+                                               class="button is-small">
                                                 <span class="icon is-small">
                                                     <i class="fa fa-upload"></i>
                                                 </span>
@@ -96,7 +96,7 @@ $(document).ready(function() {
         {% endfor %}
     </div>
     <p class="mt-3">
-        <a href="{% url 'wiki:images_index' path=urlpath.path article_id=article.id %}">{% trans "Manage images" %} &raquo;</a>
+        <a href="{% url 'wiki:images_index' path=urlpath.path article_id=article.id %}">{% trans "Manage images" %} »</a>
     </p>
     <hr />
     <h5 class="title is-6">{% trans "Add new image" %}</h5>
@@ -119,7 +119,8 @@ $(document).ready(function() {
                         {% for error in field.errors %}<div>{{ error }}</div>{% endfor %}
                     </div>
                 {% endif %}
-                {% if field.help_text %}<p id="hint_{{ field.auto_id }}" class="help">{{ field.help_text|safe }}</p>{% endif %}
+                {% if field.help_text %}<p id="hint_{{ field.auto_id }}"
+                                           class="help">{{ field.help_text|safe }}</p>{% endif %}
             </div>
         {% endfor %}
         <div class="field mt-3">

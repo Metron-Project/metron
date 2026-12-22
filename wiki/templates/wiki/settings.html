@@ -6,7 +6,7 @@
 {% block wiki_contents_tab %}
     {% for form in forms %}
         <div class="box{% if not forloop.last %} mb-5{% endif %}">
-            <form method="POST" class="settings-form" action="?f={{ form.action }}">
+            <form method="post" class="settings-form" action="?f={{ form.action }}">
                 <h3 class="title is-4 mb-4">{{ form.settings_form_headline }}</h3>
                 {% wiki_form form %}
                 <div class="field is-grouped mt-5">

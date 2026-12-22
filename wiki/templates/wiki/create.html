@@ -5,8 +5,8 @@
 {% endblock %}
 {% block wiki_contents %}
     {% addtoblock "js" %}
-    <script type="text/javascript" src="{% static "admin/js/urlify.js" %}"></script>
-    <script type="text/javascript">
+    <script src="{% static "admin/js/urlify.js" %}"></script>
+    <script>
   {% if not create_form.slug.value %}
   //<![CDATA[
   (function($) {
@@ -26,12 +26,11 @@
 {% endaddtoblock %}
 {% include "wiki/includes/editormedia.html" %}
 <h1 class="title is-2">{% trans "Add new article" %}</h1>
-<form method="POST">
+<form method="post">
     {% wiki_form create_form %}
     <div class="field is-grouped">
         <div class="control">
-            <a href="{% url 'wiki:get' path=parent_urlpath.path %}"
-               class="button">
+            <a href="{% url 'wiki:get' path=parent_urlpath.path %}" class="button">
                 <span class="icon">
                     <i class="fa fa-arrow-left"></i>
                 </span>
