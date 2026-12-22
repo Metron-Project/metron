@@ -1,6 +1,7 @@
 """What the wiki no longer has: its own accounts and the links plugin."""
 
 import pytest
+from django.core.management import CommandError, call_command
 from django.template.loader import render_to_string
 from django.urls import NoReverseMatch, reverse
 
@@ -25,3 +26,8 @@ def test_the_anonymous_notice_links_to_the_sites_own_accounts():
 
     assert f'href="{reverse("login")}"' in content
     assert f'href="{reverse("signup")}"' in content
+
+
+def test_the_old_digest_command_is_gone():
+    with pytest.raises(CommandError, match="Unknown command"):
+        call_command("send_review_digests")
