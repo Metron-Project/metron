@@ -58,8 +58,6 @@ a:focus-visible {
 
 /* Messages notification improvements */
 .messages {
-    position: relative;
-    z-index: 50;
     margin-bottom: 1.5rem;
 }
 
