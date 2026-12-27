@@ -14,7 +14,7 @@ from django.db import connection, transaction
 from django.urls import reverse
 
 from comicsdb.models import Character, Issue, Series, Team
-from moderation import diff
+from moderation import diff, held
 from moderation.models import ChangeSet
 from moderation.review import approve, revert_approved, revert_changeset
 from tests.moderation.conftest import issue_form_data
@@ -172,3 +172,74 @@ def test_backfill_covers_self_links(reprinted, trade_paperback):
 
     [row] = trade_paperback.history.get().associated.all()
     assert (row.from_series_id, row.to_series_id) == (trade_paperback.pk, reprinted.series_id)
+
+
+def correct():
+    with connection.schema_editor() as schema_editor:
+        import_module("comicsdb.migrations.0067_correct_latest_history_links").correct_links(
+            apps, schema_editor
+        )
+
+
+@pytest.fixture
+def linked_from_the_other_side(reprinted, trade_paperback):
+    """``reprinted``, edited since its first record, with a reprint link that only the
+    collection's history lists.
+    """
+    collection = Issue.objects.create(
+        series=trade_paperback,
+        number="1",
+        cover_date=reprinted.cover_date,
+        edited_by=reprinted.edited_by,
+        created_by=reprinted.created_by,
+    )
+    reprinted.save()
+    collection.reprints.add(reprinted)
+    reprinted.history.first().reprints.all().delete()
+    return collection
+
+
+def test_corrected_links_arent_part_of_the_next_edit(
+    linked_from_the_other_side, reprinted, character, team, reviewer, website_request
+):
+    correct()
+    reprinted.desc = "A new description"
+    reprinted.save()
+    changeset = changeset_for(reprinted)
+
+    [changes] = diff.object_changes(changeset)
+    assert [change.field for change in changes.changes] == ["desc"]
+    revert_changeset(changeset, reviewer)
+    assert list(reprinted.reprints.all()) == [linked_from_the_other_side]
+    assert list(reprinted.characters.all()) == [character]
+    assert list(reprinted.teams.all()) == [team]
+
+
+def test_correction_adds_one_record_that_isnt_an_edit(linked_from_the_other_side, reprinted):
+    count = reprinted.history.count()
+    edited = held.last_edited(Issue, reprinted.pk)
+    before = reprinted.history.first()
+
+    correct()
+    correct()
+
+    assert reprinted.history.count() == count + 1
+    # So a held change waiting on the issue can still be approved.
+    assert held.last_edited(Issue, reprinted.pk) == edited
+    added = reprinted.history.first()
+    assert added.history_id > before.history_id
+    assert added.history_user is None
+    assert [c.field for c in added.diff_against(before).changes] == ["reprints"]
+
+
+def test_correction_drops_links_to_deleted_objects(reprinted, character, team):
+    reprinted.save()
+    character.skip_history_when_saving = True
+    character.delete()
+    assert reprinted.history.first().characters.exists()
+
+    correct()
+
+    latest = reprinted.history.first()
+    assert not latest.characters.exists()
+    assert [row.team_id for row in latest.teams.all()] == [team.pk]
