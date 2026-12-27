@@ -9,12 +9,49 @@ from comicsdb.m2m_changes import changed_pks, linked_pks
 
 _PENDING_ATTR = "_symmetrical_history_pks"
 _RELATED_DELETE_ATTR = "_m2m_history_related_delete_pks"
+#: On a delete's ``origin``: the links it removes that aren't recorded yet.
+_UNRECORDED_ATTR = "_m2m_history_unrecorded_links"
+#: On an owner being recorded: links to list although their rows are gone.
+_STILL_LINKED_ATTR = "_m2m_history_still_linked"
 
 
 def _history_enabled(instance):
     return getattr(settings, "SIMPLE_HISTORY_ENABLED", True) and not hasattr(
         instance, "skip_history_when_saving"
     )
+
+
+def _note_links(field, instance, origin, using):
+    """Note on ``origin`` (what ``delete()`` was called on) the rows of M2M ``field``
+    linking its owners to ``instance``, which is about to be deleted.
+
+    Django removes the link rows of everything a delete covers before it sends the first
+    ``post_delete``. Without this, the first record written on an owner would show all of
+    its unlinks, and the others' none, so each couldn't be reviewed or reverted with the
+    object whose deletion caused it.
+    """
+    if origin is None:
+        return
+    noted = origin.__dict__.setdefault(_UNRECORDED_ATTR, {}).setdefault(field, {})
+    source, target = f"{field.m2m_field_name()}_id", f"{field.m2m_reverse_field_name()}_id"
+    rows = field.remote_field.through._default_manager.using(using)
+    for row in rows.filter(**{target: instance.pk}).values("id", source, target):
+        noted.setdefault(row[source], {})[instance.pk] = row
+
+
+def _take_still_linked(field, instance, origin):
+    """``{owner pk: (field, [link rows])}``: the noted links to objects whose own ``post_delete``
+    is still to come, now that ``instance``'s has."""
+    noted = getattr(origin, "__dict__", {}).get(_UNRECORDED_ATTR, {}).get(field, {})
+    still_linked = {}
+    for owner_pk, rows in list(noted.items()):
+        if rows.pop(instance.pk, None) is None:
+            continue
+        if rows:
+            still_linked[owner_pk] = field, list(rows.values())
+        else:
+            del noted[owner_pk]
+    return still_linked
 
 
 class M2MHistoricalRecords(HistoricalRecords):
@@ -32,6 +69,9 @@ class M2MHistoricalRecords(HistoricalRecords):
     This records a reverse-side change, and the deletion of a related object, on
     each owner actually linked or unlinked, with the related object's user, change
     reason and date, and none on the related object, whose own fields didn't change.
+
+    When one delete removes several objects linked to the same owner, each gets its own
+    record on the owner, showing only its own unlink (see ``_note_links``).
 
     Notes:
 
@@ -71,18 +111,20 @@ class M2MHistoricalRecords(HistoricalRecords):
             dispatch_uid=f"{uid}_post_delete",
         )
 
-    def _related_pre_delete(self, instance, field, using=None, **kwargs):
+    def _related_pre_delete(self, instance, field, using=None, origin=None, **kwargs):
         if not _history_enabled(instance):
             return
         # Deleting the related object cascades to the link rows without an
         # m2m_changed, so note its owners while the rows are still there.
         pending = instance.__dict__.setdefault(_RELATED_DELETE_ATTR, {})
         pending[field] = linked_pks(field.remote_field.through, instance, True, using=using)
+        _note_links(field, instance, origin, using)
 
-    def _related_post_delete(self, instance, field, owner, using=None, **kwargs):
+    def _related_post_delete(self, instance, field, owner, using=None, origin=None, **kwargs):
         owner_pks = instance.__dict__.get(_RELATED_DELETE_ATTR, {}).pop(field, None)
         if owner_pks and _history_enabled(instance):
-            self._record_on(instance, owner, owner_pks, using)
+            still_linked = _take_still_linked(field, instance, origin)
+            self._record_on(instance, owner, owner_pks, using, still_linked)
 
     def m2m_changed(self, instance, action, attr, pk_set, reverse, **kwargs):
         if not reverse:
@@ -101,9 +143,10 @@ class M2MHistoricalRecords(HistoricalRecords):
         if owner_pks:
             self._record_on(instance, kwargs["model"], owner_pks, kwargs.get("using"))
 
-    def _record_on(self, instance, model, pks, using):
+    def _record_on(self, instance, model, pks, using, still_linked=None):
         """Save a history record on each ``model`` object in ``pks``, as part of the
-        change made through ``instance``."""
+        change made through ``instance``. ``still_linked`` gives link rows to
+        list as well, by object pk (see ``_take_still_linked``)."""
         history_user = self.get_history_user(instance)
         change_reason = self.get_change_reason_for_object(instance, "~", using)
         history_date = getattr(instance, "_history_date", None)
@@ -115,7 +158,18 @@ class M2MHistoricalRecords(HistoricalRecords):
             # Lets post_create_historical_record receivers tell this record, a side effect
             # of an edit made through ``instance``, from an edit of ``obj`` itself.
             obj._history_cause = instance
+            if still_linked and obj.pk in still_linked:
+                setattr(obj, _STILL_LINKED_ATTR, still_linked[obj.pk])
             self.create_historical_record(obj, "~", using=using)
+
+    def create_historical_record_m2ms(self, history_instance, instance):
+        super().create_historical_record_m2ms(history_instance, instance)
+        field, rows = instance.__dict__.pop(_STILL_LINKED_ATTR, (None, ()))
+        if rows:
+            m2m_model = self.m2m_models[field]
+            m2m_model.objects.bulk_create(
+                [m2m_model(history=history_instance, **row) for row in rows]
+            )
 
 
 class SymmetricalHistoricalRecords(M2MHistoricalRecords):
@@ -170,8 +224,8 @@ class SymmetricalHistoricalRecords(M2MHistoricalRecords):
         if other_pks is not None:
             self._record_other_side(instance, field, other_pks, using)
 
-    def pre_delete(self, instance, **kwargs):
-        super().pre_delete(instance, **kwargs)
+    def pre_delete(self, instance, origin=None, **kwargs):
+        super().pre_delete(instance, origin=origin, **kwargs)
         if not _history_enabled(instance):
             return
         # Deleting the object cascades to the link rows without an m2m_changed, so
@@ -181,14 +235,17 @@ class SymmetricalHistoricalRecords(M2MHistoricalRecords):
             field.name: set(getattr(instance, field.name).using(using).values_list("pk", flat=True))
             for field in self._symmetrical_fields(type(instance))
         }
+        for field in self._symmetrical_fields(type(instance)):
+            _note_links(field, instance, origin, using)
 
-    def post_delete(self, instance, using=None, **kwargs):
-        super().post_delete(instance, using=using, **kwargs)
+    def post_delete(self, instance, using=None, origin=None, **kwargs):
+        super().post_delete(instance, using=using, origin=origin, **kwargs)
         pending = instance.__dict__.pop(_PENDING_ATTR, {})
         if not _history_enabled(instance):
             return
         for field in self._symmetrical_fields(type(instance)):
-            self._record_other_side(instance, field, pending.get(field.name), using)
+            still_linked = _take_still_linked(field, instance, origin)
+            self._record_other_side(instance, field, pending.get(field.name), using, still_linked)
 
     def _symmetrical_fields(self, model):
         return [
@@ -197,7 +254,7 @@ class SymmetricalHistoricalRecords(M2MHistoricalRecords):
             if field.remote_field.symmetrical
         ]
 
-    def _record_other_side(self, instance, field, other_pks, using):
+    def _record_other_side(self, instance, field, other_pks, using, still_linked=None):
         """Save a history record on each object in ``other_pks``, as part of the
         change made through ``instance``."""
         # An object linked to itself was already recorded as the edited object.
@@ -205,4 +262,4 @@ class SymmetricalHistoricalRecords(M2MHistoricalRecords):
         if not other_pks:
             return
 
-        self._record_on(instance, field.related_model, other_pks, using)
+        self._record_on(instance, field.related_model, other_pks, using, still_linked)

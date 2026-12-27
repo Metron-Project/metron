@@ -50,6 +50,9 @@ class ObjectChanges:
     #: Not the root object or one of its children, but changed by the same edits: the
     #: other side of a link, or a deletion a delete of the root cascaded to.
     secondary: bool = False
+    #: For a secondary object, the objects whose edit or deletion can have changed its
+    #: links, as ``(model, pk)``: the root, and any the changeset deleted.
+    causes: frozenset = frozenset()
     #: ``delta``'s results, by the history ids of the two records.
     _deltas: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
@@ -125,6 +128,10 @@ class ObjectChanges:
         """What the changeset's own records changed, each against the record just before
         it, as ``_changed_fields`` returns: a value another edit saved in between, and
         a later save of the contributor's carried over unchanged, isn't theirs.
+
+        A secondary object was changed only by a link to one of ``causes``. Anything else
+        its record differs in was changed earlier without a record of its own, e.g. the
+        links of an object whose first record was written without them.
         """
         fields = {}
         for previous, record in self.with_previous():
@@ -133,11 +140,24 @@ class ObjectChanges:
             if previous is None and record.history_type == "~":
                 continue  # Tracked only from here: nothing to compare it with.
             for name, ids in self.record_changes(previous, record).items():
+                if self.secondary and name != ALL_FIELDS:
+                    ids = self._caused_links(name, ids)  # noqa: PLW2901
+                    if not ids:
+                        continue
                 if ids is None:
                     fields.setdefault(name, None)
                 else:
                     fields[name] = (fields.get(name) or set()) | ids
         return fields
+
+    def _caused_links(self, name, ids):
+        """The ``ids`` that changed in M2M field ``name`` that are ``causes``; empty for a
+        field that isn't M2M (``ids`` is ``None``).
+        """
+        if ids is None:
+            return set()
+        related = self.model._meta.get_field(name).related_model
+        return {pk for pk in ids if (related, pk) in self.causes}
 
     @cached_property
     def changes(self):
@@ -291,6 +311,11 @@ def object_changes(changeset):
                     secondary=(model, pk) != root_key and live.root_of(own[0]) != root_key,
                 )
             )
+
+    causes = frozenset({root_key} | {(c.model, c.pk) for c in objects if c.deleted})
+    for changes in objects:
+        if changes.secondary:
+            changes.causes = causes
 
     def order(changes):
         if (changes.model, changes.pk) == root_key:
