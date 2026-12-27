@@ -243,3 +243,55 @@ def test_correction_drops_links_to_deleted_objects(reprinted, character, team):
     latest = reprinted.history.first()
     assert not latest.characters.exists()
     assert [row.team_id for row in latest.teams.all()] == [team.pk]
+
+
+@pytest.fixture
+def two_characters(issue, character, create_user):
+    user = create_user()
+    batman = Character.objects.create(name="Batman", slug="batman", edited_by=user, created_by=user)
+    issue.characters.add(character, batman)
+    return [character, batman]
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_each_object_deleted_together_can_be_reverted(
+    issue, two_characters, website_request, reviewer, order
+):
+    pks = [character.pk for character in two_characters]
+    ChangeSet.objects.all().delete()
+
+    Character.objects.filter(pk__in=pks).delete()
+
+    for index in order:
+        changeset = ChangeSet.objects.get(object_id=pks[index])
+        [other_side] = [c for c in diff.object_changes(changeset) if c.secondary]
+        assert other_side.own_fields == {"characters": {pks[index]}}
+        revert_changeset(changeset, reviewer)
+        assert issue.characters.filter(pk=pks[index]).exists()
+    assert set(issue.characters.values_list("pk", flat=True)) == set(pks)
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_each_collection_deleted_together_can_be_reverted(
+    reprinted, trade_paperback, website_request, reviewer, order
+):
+    pks = []
+    for number in ("1", "2"):
+        collection = Issue.objects.create(
+            series=trade_paperback,
+            number=number,
+            cover_date=reprinted.cover_date,
+            edited_by=reprinted.edited_by,
+            created_by=reprinted.created_by,
+        )
+        collection.reprints.add(reprinted)
+        pks.append(collection.pk)
+    ChangeSet.objects.all().delete()
+
+    Issue.objects.filter(pk__in=pks).delete()
+
+    assert not reprinted.history.first().reprints.exists()
+    for index in order:
+        revert_changeset(ChangeSet.objects.get(object_id=pks[index]), reviewer)
+        assert reprinted.reprints.filter(pk=pks[index]).exists()
+    assert set(reprinted.reprints.values_list("pk", flat=True)) == set(pks)
