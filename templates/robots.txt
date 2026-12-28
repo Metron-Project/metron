@@ -1421,3 +1421,11 @@ User-agent: Applebot
 Disallow: /
 User-agent: Applebot-Extended
 Disallow: /
+User-agent: SERankingBacklinksBot
+Disallow: /
+User-agent: RiverBot
+Disallow: /
+User-agent: ElevenlabsCrawler/1.0
+Disallow: /
+User-agent: bingbot/2.0
+Disallow: /
