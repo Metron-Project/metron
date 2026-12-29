@@ -8,6 +8,11 @@ from comicsdb.files import ReplaceImageMixin
 from comicsdb.models.issue import Issue
 from comicsdb.validators import clean_upc, validate_upc_format
 
+# Most variants an issue can have. The issue form posts 8 fields for each, and Django refuses
+# a request with more than DATA_UPLOAD_MAX_NUMBER_FIELDS (1000) of them with a bare 400 (#770).
+MAX_VARIANTS = 100
+TOO_MANY_VARIANTS = _("An issue can't have more than %(max)s variant covers.")
+
 
 class Variant(ReplaceImageMixin, models.Model):
     issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="variants")

@@ -2390,7 +2390,7 @@ Variant covers for issues.
 
 **Fields:**
 
-- `issue` - Parent issue ID
+- `issue` - Parent issue ID. An issue can have at most 100 variants; adding one past that returns a 400.
 - `name` - Variant name
 - `price` - Cover price amount as a decimal string (e.g. `"3.99"`). See `price_currency` for the currency.
 - `price_currency` - ISO 4217 currency code for the cover price (e.g. `"USD"`, `"GBP"`, `"EUR"`, `"ITL"`)
