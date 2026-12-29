@@ -10,7 +10,7 @@ from pytest_django.asserts import assertTemplateUsed
 from comicsdb.forms.issue import MINIMUM_YEAR
 from comicsdb.models import Rating
 from comicsdb.models.issue import Issue
-from comicsdb.models.variant import Variant
+from comicsdb.models.variant import MAX_VARIANTS, Variant
 from comicsdb.views.issue import IssueCreate
 from issue_ratings.models import IssueRating
 from wish_list.models import WishList, WishListItem
@@ -553,3 +553,80 @@ def test_issue_update_form_has_no_error_summary(auto_login_user, basic_issue):
     resp = client.get(reverse("issue:update", kwargs={"slug": basic_issue.slug}))
     assert resp.status_code == HTML_OK_CODE
     assert b'id="section-errors"' not in resp.content
+
+
+def _post_variants(client, issue, *, new=0, deleted=0):
+    """Post the issue's form as a browser would, adding and deleting variants."""
+    variants = list(issue.variants.all())
+    data = {
+        "series": issue.series.pk,
+        "number": issue.number,
+        "cover_date": issue.cover_date,
+        "rating": issue.rating.pk,
+        "page": "36",
+        **{
+            f"{prefix}-{field}": "0"
+            for prefix in ("credits", "attribution")
+            for field in ("TOTAL_FORMS", "INITIAL_FORMS")
+        },
+        "variants-TOTAL_FORMS": str(len(variants) + new),
+        "variants-INITIAL_FORMS": str(len(variants)),
+    }
+    for i, variant in enumerate([*variants, *[None] * new]):
+        data |= {
+            f"variants-{i}-id": variant.pk if variant else "",
+            f"variants-{i}-issue": issue.pk,
+            f"variants-{i}-name": variant.name if variant else f"New {i}",
+            f"variants-{i}-price_0": "",
+            f"variants-{i}-price_1": "USD",
+            f"variants-{i}-sku": "",
+            f"variants-{i}-upc": "",
+            # A browser posts a field for an image input left alone, too.
+            f"variants-{i}-image": "",
+        }
+        if not variant:
+            image = BytesIO()
+            Image.new("RGB", (1, 1)).save(image, format="PNG")
+            data[f"variants-{i}-image"] = SimpleUploadedFile("v.png", image.getvalue(), "image/png")
+        elif i < deleted:
+            data[f"variants-{i}-DELETE"] = "on"
+    return client.post(reverse("issue:update", kwargs={"slug": issue.slug}), data=data)
+
+
+@pytest.mark.parametrize(
+    ("existing", "new", "deleted", "saved"),
+    [
+        (MAX_VARIANTS, 0, 0, True),
+        (MAX_VARIANTS - 1, 1, 0, True),
+        (MAX_VARIANTS, 1, 0, False),
+        (MAX_VARIANTS, 1, 1, True),
+        # Issues already over the limit can be edited and trimmed, but not added to.
+        (MAX_VARIANTS + 4, 0, 0, True),
+        (MAX_VARIANTS + 4, 0, 2, True),
+        (MAX_VARIANTS + 4, 1, 0, False),
+    ],
+)
+def test_issue_update_limits_variants(
+    settings, tmp_path, auto_login_user, basic_issue, existing, new, deleted, saved
+):
+    """An issue can't gain variants past the limit, which keeps its form postable (#770)."""
+    settings.MEDIA_ROOT = tmp_path
+    Variant.objects.bulk_create(
+        Variant(issue=basic_issue, name=f"Variant {i:03}", image=f"variants/{i}.jpg")
+        for i in range(existing)
+    )
+    client, _ = auto_login_user()
+
+    resp = _post_variants(client, basic_issue, new=new, deleted=deleted)
+
+    basic_issue.refresh_from_db()
+    if saved:
+        assert resp.status_code == HTML_REDIRECT_CODE
+        assert basic_issue.page == 36
+        assert basic_issue.variants.count() == existing + new - deleted
+    else:
+        assert resp.status_code == HTML_OK_CODE
+        assert basic_issue.variants.count() == existing
+        content = resp.content.decode()
+        assert 'href="#section-variants"' in content
+        assert f"have more than {MAX_VARIANTS} variant covers." in content

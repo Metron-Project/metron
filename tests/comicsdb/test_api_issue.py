@@ -19,6 +19,7 @@ from comicsdb.models.credits import Role
 from comicsdb.models.series import Series
 from comicsdb.models.team import Team
 from comicsdb.models.universe import Universe
+from comicsdb.models.variant import MAX_VARIANTS
 from issue_ratings.models import IssueRating
 
 
@@ -149,6 +150,33 @@ def test_variant_serializer_create_legacy_upc(basic_issue):
     assert not serializer.is_valid()
     assert set(serializer.errors) == {"upc"}
     assert serializer.errors["upc"][0].code == "upc_invalid_check_digit"
+
+
+def test_variant_serializer_limits_variants(basic_issue):
+    other_issue = Issue.objects.create(
+        series=basic_issue.series,
+        number="999",
+        cover_date=basic_issue.cover_date,
+        created_by=basic_issue.created_by,
+        edited_by=basic_issue.edited_by,
+    )
+    Variant.objects.bulk_create(
+        Variant(issue=basic_issue, image=f"variants/{i}.jpg") for i in range(MAX_VARIANTS)
+    )
+    image = BytesIO()
+    PILImage.new("RGB", (1, 1)).save(image, format="PNG")
+    image = SimpleUploadedFile("variant.png", image.getvalue(), "image/png")
+    other = Variant.objects.create(issue=other_issue, image="variants/test.jpg")
+    for serializer in (
+        VariantSerializer(data={"issue": basic_issue.pk, "image": image}),
+        VariantSerializer(other, data={"issue": basic_issue.pk}, partial=True),
+    ):
+        assert not serializer.is_valid()
+        assert serializer.errors["issue"][0].code == "too_many_variants"
+
+    # Variants the issue already has can still be changed.
+    data = {"issue": basic_issue.pk, "name": "Cover B"}
+    assert VariantSerializer(basic_issue.variants.first(), data=data, partial=True).is_valid()
 
 
 def test_staff_user_patch_cover_date_rechecks_variant_upcs(

@@ -1681,6 +1681,11 @@ msgstr "Elemento"
 msgid "#%(id)s (deleted)"
 msgstr "#%(id)s (eliminato)"
 
+#: comicsdb/models/variant.py
+#, python-format
+msgid "An issue can't have more than %(max)s variant covers."
+msgstr "Un albo non può avere più di %(max)s copertine varianti."
+
 #: comicsdb/models/variant.py:28
 msgid "variant"
 msgstr "variante"

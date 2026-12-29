@@ -10,6 +10,7 @@ from sorl.thumbnail.admin.current import AdminImageMixin
 from comicsdb.admin.util import AttributionInline, CreatedOnDateListFilter
 from comicsdb.forms.issue import SolicitationFlagFormMixin
 from comicsdb.models import Creator, Credits, Issue, Rating, Role, Variant
+from comicsdb.models.variant import MAX_VARIANTS
 from comicsdb.release_week import release_week_bounds
 
 MAX_STORIES = 1
@@ -43,6 +44,7 @@ class CreditsInline(admin.TabularInline):
 class VariantInline(admin.TabularInline):
     model = Variant
     extra = 1
+    max_num = MAX_VARIANTS
 
 
 class IssueAdminForm(SolicitationFlagFormMixin, ModelForm):
