@@ -1,3 +1,5 @@
+import re
+
 from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
 from django.db import models
@@ -27,7 +29,26 @@ def tier_for_amount(cents: int) -> str | None:
     return None
 
 
+# Both names deliver to the same inbox, whatever dots or "+tag" the local part has.
+GMAIL_DOMAINS = frozenset({"gmail.com", "googlemail.com"})
+
+
 class CustomUserManager(BaseUserManager):
+    def with_same_inbox(self, email):
+        """Users whose address reaches the same inbox as ``email``.
+
+        Compares case-insensitively. For Gmail it also ignores what Gmail does: dots
+        and any "+tag" in the local part, and gmail.com versus googlemail.com.
+        """
+        local, _sep, domain = email.rpartition("@")
+        base = local.partition("+")[0].replace(".", "")
+        if domain.lower() not in GMAIL_DOMAINS or not base:
+            return self.filter(email__iexact=email)
+        # Stored addresses keep their dots and tags, so allow for them in the pattern.
+        local_pattern = r"\.*".join(re.escape(char) for char in base)
+        domain_pattern = "|".join(re.escape(name) for name in sorted(GMAIL_DOMAINS))
+        return self.filter(email__iregex=rf"^\.*{local_pattern}\.*(\+.*)?@({domain_pattern})$")
+
     def _create_user(self, username, email, password=None, **extra_fields):
         if not username:
             raise ValueError("Users must have a username.")

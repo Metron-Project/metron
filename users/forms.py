@@ -49,7 +49,7 @@ def validate_email_allowed(
     With ``remote=False`` only the local checks run, and the caller must call
     validate_email_remotely() itself once it's ok to spend a (metered) lookup.
     """
-    others = CustomUser.objects.filter(email__iexact=email)
+    others = CustomUser.objects.with_same_inbox(email)
     if exclude_pk is not None:
         others = others.exclude(pk=exclude_pk)
     if others.exists():

@@ -6,6 +6,7 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from users.forms import validate_email_allowed
+from users.models import CustomUser
 
 CHECK = "users.forms.check_email_domain"
 CLEAN = {
@@ -101,3 +102,46 @@ def test_address_without_domain_is_rejected():
     message, mock_check = _error("no-at-sign")
     assert message == "Email address is not valid."
     mock_check.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("existing", "email"),
+    [
+        ("janedoe@gmail.com", "j.ane.doe@gmail.com"),
+        ("j.a.n.e.doe@gmail.com", "janedoe+abc123@gmail.com"),
+        ("jane.doe+one@gmail.com", "janedoe+two@gmail.com"),
+        ("jane.doe+one@gmail.com", "JaneDoe@Gmail.com"),
+        ("janedoe@googlemail.com", "jane.doe@gmail.com"),
+        ("janedoe@example.org", "JaneDoe@Example.org"),
+    ],
+)
+@pytest.mark.parametrize("is_active", [True, False])
+def test_same_inbox_is_rejected(existing, email, is_active):
+    CustomUser.objects.create_user(username="jane", email=existing, is_active=is_active)
+    message, mock_check = _error(email)
+    assert message == "Email already exists"
+    mock_check.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("existing", "email"),
+    [
+        ("janedoe@gmail.com", "janedoe2@gmail.com"),
+        ("janedoe@gmail.com", "xjanedoe@gmail.com"),
+        ("janedoe@gmail.com", "janedoe@example.org"),
+        # Regex characters in an address are taken literally.
+        ("janedoe@gmail.com", "jane*doe@gmail.com"),
+        # Other providers may treat dots and tags as distinct mailboxes.
+        ("janedoe@example.org", "jane.doe@example.org"),
+        ("janedoe@example.org", "janedoe+tag@example.org"),
+    ],
+)
+def test_different_inbox_is_allowed(existing, email):
+    CustomUser.objects.create_user(username="jane", email=existing)
+    message, _mock = _error(email)
+    assert message is None
+
+
+def test_user_can_switch_to_alias_of_own_address():
+    user = CustomUser.objects.create_user(username="jane", email="janedoe@gmail.com")
+    validate_email_allowed("jane.doe+metron@gmail.com", exclude_pk=user.pk)
