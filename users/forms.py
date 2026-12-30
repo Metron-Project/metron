@@ -3,7 +3,12 @@ from typing import Any
 
 from disposable_email_domains import blocklist as DISPOSABLE_DOMAINS  # noqa: N812
 from django.contrib.admin.forms import AdminAuthenticationForm
-from django.contrib.auth.forms import AuthenticationForm, UserChangeForm, UserCreationForm
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    PasswordResetForm,
+    UserChangeForm,
+    UserCreationForm,
+)
 from django.core.exceptions import ValidationError
 from django.forms import (
     CharField,
@@ -49,10 +54,7 @@ def validate_email_allowed(
     With ``remote=False`` only the local checks run, and the caller must call
     validate_email_remotely() itself once it's ok to spend a (metered) lookup.
     """
-    others = CustomUser.objects.with_same_inbox(email)
-    if exclude_pk is not None:
-        others = others.exclude(pk=exclude_pk)
-    if others.exists():
+    if CustomUser.objects.is_inbox_taken(email, exclude_pk=exclude_pk):
         LOGGER.warning("'%s' already exists", email)
         raise ValidationError(_("Email already exists"))
 
@@ -272,6 +274,18 @@ class DeleteAccountForm(Form):
         if not result:
             raise ValidationError(_("Your password was entered incorrectly."))
         return password
+
+
+class InboxPasswordResetForm(PasswordResetForm):
+    """Find accounts by inbox, like signup does, so any alias of the address works.
+
+    Signup rejects an alias of a registered address without saying which one is
+    registered. The email always goes to the address stored on the account.
+    """
+
+    def get_users(self, email):
+        users = CustomUser.objects.with_same_inbox(email).filter(is_active=True)
+        return (user for user in users if user.has_usable_password())
 
 
 class ThrottledLoginFormMixin:

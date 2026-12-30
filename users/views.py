@@ -366,7 +366,7 @@ def confirm_email_change(request, token):
         return redirect("home")
 
     new_email = data["new_email"]
-    if CustomUser.objects.with_same_inbox(new_email).exclude(pk=user.pk).exists():
+    if CustomUser.objects.is_inbox_taken(new_email, exclude_pk=user.pk):
         messages.error(request, _("That email address is already in use by another account."))
         return redirect("home")
 

@@ -197,6 +197,13 @@ class TestEmailChangeConfirmation:
         assert user.email == NEW_EMAIL
         assert user.email_confirmed is True
 
+    def test_link_rejected_if_inbox_was_taken_since(self, requested_change, test_email):
+        client, user = requested_change
+        CustomUser.objects.create_user(username="taken", email="new-add.ress+x@gmail.com")
+        client.get(_confirm_url_from(mail.outbox[0]))
+        user.refresh_from_db()
+        assert user.email == test_email
+
     def test_link_works_without_being_logged_in(self, requested_change, client):
         _client, user = requested_change
         client.logout()

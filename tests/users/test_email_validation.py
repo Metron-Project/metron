@@ -1,9 +1,11 @@
 """Tests for users.forms.validate_email_allowed, shared by signup and email changes."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from users.forms import validate_email_allowed
 from users.models import CustomUser
@@ -113,6 +115,12 @@ def test_address_without_domain_is_rejected():
         ("jane.doe+one@gmail.com", "JaneDoe@Gmail.com"),
         ("janedoe@googlemail.com", "jane.doe@gmail.com"),
         ("janedoe@example.org", "JaneDoe@Example.org"),
+        # Quoting the local part doesn't change the mailbox.
+        ("janedoe@gmail.com", '"janedoe"@gmail.com'),
+        ("janedoe@gmail.com", '"jane.doe+tag"@gmail.com'),
+        ("janedoe@gmail.com", r'"jane\doe"@gmail.com'),
+        ('"jane.doe+tag"@gmail.com', "janedoe@gmail.com"),
+        (r'"jane\doe"@gmail.com', "janedoe@gmail.com"),
     ],
 )
 @pytest.mark.parametrize("is_active", [True, False])
@@ -145,3 +153,38 @@ def test_different_inbox_is_allowed(existing, email):
 def test_user_can_switch_to_alias_of_own_address():
     user = CustomUser.objects.create_user(username="jane", email="janedoe@gmail.com")
     validate_email_allowed("jane.doe+metron@gmail.com", exclude_pk=user.pk)
+
+
+def _old_signup(**kwargs):
+    return CustomUser.objects.create_user(
+        username="jane",
+        email="janedoe@gmail.com",
+        **{
+            "is_active": False,
+            "email_confirmed": False,
+            "date_joined": timezone.now() - timedelta(days=30),
+            **kwargs,
+        },
+    )
+
+
+@pytest.mark.parametrize("email", ["janedoe@gmail.com", "jane.doe@gmail.com"])
+def test_expired_unactivated_signup_does_not_block(email):
+    _old_signup()
+    message, _mock = _error(email)
+    assert message is None
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"date_joined": timezone.now()},  # Activation link still valid.
+        {"email_confirmed": True},  # Activated, then suspended.
+        {"last_login": timezone.now()},  # Suspended; predates email_confirmed.
+        {"is_active": True},
+    ],
+)
+def test_other_accounts_still_block(kwargs):
+    _old_signup(**kwargs)
+    message, _mock = _error("jane.doe@gmail.com")
+    assert message == "Email already exists"
