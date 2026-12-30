@@ -1,3 +1,7 @@
+import re
+from datetime import timedelta
+
+from django.conf import settings
 from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
 from django.db import models
@@ -27,7 +31,48 @@ def tier_for_amount(cents: int) -> str | None:
     return None
 
 
+# Both names deliver to the same inbox, whatever dots or "+tag" the local part has.
+GMAIL_DOMAINS = frozenset({"gmail.com", "googlemail.com"})
+
+
 class CustomUserManager(BaseUserManager):
+    def with_same_inbox(self, email):
+        """Users whose address reaches the same inbox as ``email``.
+
+        Compares case-insensitively. For Gmail it also ignores dots, any "+tag" and
+        quoting in the local part, and gmail.com versus googlemail.com.
+        """
+        local, _sep, domain = email.rpartition("@")
+        base = re.sub(r'[."\\]', "", local.partition("+")[0])
+        if domain.lower() not in GMAIL_DOMAINS or not base:
+            return self.filter(email__iexact=email)
+        # Stored addresses are kept as entered, so allow for all of that in the pattern.
+        ignored = r'[."\\]*'
+        local_pattern = ignored.join(re.escape(char) for char in base)
+        domain_pattern = "|".join(re.escape(name) for name in sorted(GMAIL_DOMAINS))
+        return self.filter(
+            email__iregex=rf"^{ignored}{local_pattern}{ignored}(\+.*)?@({domain_pattern})$"
+        )
+
+    def is_inbox_taken(self, email, exclude_pk=None):
+        """Whether another account already uses the inbox ``email`` delivers to.
+
+        Signups that were never activated stop counting once their activation link has
+        expired: the link can't be resent, so they'd block the inbox's owner for good.
+        """
+        # The link's token is made just after date_joined, so allow some slack to be
+        # sure it's no longer valid.
+        expired = timezone.now() - timedelta(seconds=settings.PASSWORD_RESET_TIMEOUT, hours=1)
+        others = self.with_same_inbox(email).exclude(
+            is_active=False,
+            email_confirmed=False,
+            last_login__isnull=True,
+            date_joined__lt=expired,
+        )
+        if exclude_pk is not None:
+            others = others.exclude(pk=exclude_pk)
+        return others.exists()
+
     def _create_user(self, username, email, password=None, **extra_fields):
         if not username:
             raise ValueError("Users must have a username.")
