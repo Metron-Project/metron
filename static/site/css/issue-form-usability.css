@@ -122,3 +122,31 @@ html {
         flex: 1;
     }
 }
+
+/* ---- Required field indicator (forms that set required_css_class = "required") */
+.label.required::after {
+    content: " *";
+    color: var(--bulma-danger);
+}
+
+/* ---- Series language select: supported languages, <hr>, caption, disabled rest.
+   The caption <span> and <hr> only render in a customizable select. */
+@supports (appearance: base-select) {
+    select.language-select,
+    select.language-select::picker(select) {
+        appearance: base-select;
+    }
+}
+
+.language-select__caption {
+    display: block;
+    padding: 0.25em 0.75em;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--bulma-text-weak);
+}
+
+select.language-select option:disabled {
+    color: var(--bulma-text-weak);
+}

@@ -1,0 +1,6 @@
+{% load i18n %}<select name="{{ widget.name }}"{% include "django/forms/widgets/attrs.html" %}>{% for option in widget.supported_options %}
+  {% include option.template_name with widget=option %}{% endfor %}{% if widget.unsupported_options %}
+  <hr>
+  <span class="language-select__caption">{% translate "Not yet supported" %}</span>{% for option in widget.unsupported_options %}
+  {% include option.template_name with widget=option %}{% endfor %}{% endif %}
+</select>
